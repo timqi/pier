@@ -181,6 +181,7 @@ function nameField(value: string, label: string, save: (v: string) => void, edit
   const input = textInput(value, "Name", edit);
   input.maxLength = 40;
   input.setAttribute("aria-label", label);
+  input.dataset.ownEscape = ""; // not the floated list's: it stays open (menu.ts)
   input.onkeydown = (ev) => {
     if (ev.isComposing) return;
     if (ev.key === "Enter" && input.value.trim()) { ev.preventDefault(); save(input.value.trim()); }
@@ -192,9 +193,10 @@ function nameField(value: string, label: string, save: (v: string) => void, edit
 
 const error = (text: string): HTMLElement => h("p", "px-2 pt-1 text-xs text-red-600", text);
 
-/** The floated list is one panel with the slot menu, so what the menu led to is shown by opening it again. */
+/** What the menu led to, shown on the surface that asked: the floated list
+ *  still under the menu, or opened again when the bar's ⋯ asked. */
 function reopen(root: HTMLElement | null): void {
-  if (root === rail) draw(true);
+  if (root === rail || shown(floated)) draw(true);
   else openChains();
 }
 
@@ -306,7 +308,10 @@ export function openChains(): void {
   const root = h("div", "chain-list w-[min(20rem,calc(100vw-2rem))] max-sm:w-full font-sans");
   floated = root;
   fill(root);
-  openPanel(anchor, root, "Bots").setAttribute("aria-label", "Bots");
+  const panel = openPanel(anchor, root, "Bots");
+  panel.setAttribute("aria-label", "Bots");
+  // A slot's menu and Appearance open over the grid, anchored to the slot, which Escape or a pick returns to (menu.ts).
+  panel.dataset.holdsMenus = "";
   root.querySelector<HTMLElement>("[aria-current]")?.focus({ preventScroll: true });
 }
 

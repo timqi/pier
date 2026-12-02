@@ -83,7 +83,8 @@ function onKey(ev: KeyboardEvent): void {
       return;
     }
   }
-  if (ev.key !== "Escape") return;
+  // An IME's Esc cancels its composition; a field that owns its Esc (Rename's) answers it itself.
+  if (ev.key !== "Escape" || ev.isComposing || (ev.target as HTMLElement | null)?.dataset?.ownEscape !== undefined) return;
   // The topmost overlay consumes Escape: a panel anchored inside a modal
   // <dialog> must not dismiss the dialog underneath it on the way out.
   ev.preventDefault();

@@ -3,23 +3,37 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ChainInfo, ChainList } from "../types.js";
 import { fake, FakeElement, installPage } from "./dom.testkit.js";
 
-const menu = vi.hoisted(() => ({
-  panel: null as HTMLElement | null,
-  /** The slot menu's items, by label, as it last opened. */
-  items: new Map<string, () => void>(),
-  closeMenu: vi.fn(() => { menu.panel?.remove(); menu.panel = null; }),
-  openMenu: vi.fn((anchor: HTMLElement, items: { label: string; onSelect: () => void }[]) => {
-    anchor.setAttribute("aria-expanded", "true");
-    menu.items = new Map(items.map((i) => [i.label, i.onSelect]));
-  }),
-  openPanel: vi.fn((_anchor: HTMLElement, content: HTMLElement) => {
-    const panel = document.createElement("div");
-    panel.append(content);
-    document.body.append(panel);
-    menu.panel = panel;
-    return panel;
-  }),
-}));
+/** menu.ts's stack as far as the grid needs it: a panel opens over one that holds menus and
+ *  contains its anchor, replaces any other, and gives the focus back to its anchor on close. */
+const menu = vi.hoisted(() => {
+  const m = {
+    stack: [] as { panel: HTMLElement; anchor: HTMLElement }[],
+    get panel(): HTMLElement | null { return m.stack.at(-1)?.panel ?? null; },
+    /** The slot menu's items, by label, as it last opened. */
+    items: new Map<string, () => void>(),
+    closeMenu: vi.fn(() => {
+      const top = m.stack.pop();
+      if (!top) return;
+      if (top.panel.contains(document.activeElement)) top.anchor.focus();
+      top.anchor.removeAttribute("aria-expanded");
+      top.panel.remove();
+    }),
+    openPanel: vi.fn((anchor: HTMLElement, content: HTMLElement) => {
+      while (m.panel && !("holdsMenus" in m.panel.dataset && m.panel.contains(anchor))) m.closeMenu();
+      const panel = document.createElement("div");
+      panel.append(content);
+      document.body.append(panel);
+      m.stack.push({ panel, anchor });
+      anchor.setAttribute("aria-expanded", "true");
+      return panel;
+    }),
+    openMenu: vi.fn((anchor: HTMLElement, items: { label: string; onSelect: () => void }[]) => {
+      m.items = new Map(items.map((i) => [i.label, i.onSelect]));
+      m.openPanel(anchor, document.createElement("div"));
+    }),
+  };
+  return m;
+});
 vi.mock("./menu.js", async (actual) => ({ ...(await actual<typeof import("./menu.js")>()), ...menu }));
 const api = vi.hoisted(() => ({ sendJson: vi.fn<(url: string, body: unknown, method?: string) => Promise<Response>>() }));
 vi.mock("./api.js", async (actual) => ({ ...(await actual<typeof import("./api.js")>()), sendJson: api.sendJson }));
@@ -45,7 +59,7 @@ const stored = new Map<string, string>();
 let docked = true;
 
 beforeEach(async () => {
-  vi.resetModules(); vi.clearAllMocks(); chords.clear();
+  vi.resetModules(); vi.clearAllMocks(); chords.clear(); menu.stack.length = 0;
   installPage();
   // Laid out: the list redraws only a surface on screen.
   vi.spyOn(FakeElement.prototype, "getClientRects").mockReturnValue([{}]);
@@ -62,7 +76,8 @@ beforeEach(async () => {
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-const floated = (): FakeElement => fake(menu.panel);
+/** The floated grid: the bottom of the stack, a slot's menu or Appearance over it. */
+const floated = (): FakeElement => fake(menu.stack[0]?.panel ?? null);
 const names = (root: FakeElement) => root.querySelector("[data-list]")!.querySelectorAll(".bot-name").map((n) => n.textContent);
 const slot = (id: string, root = floated()) => root.querySelector(`[data-chain="${id}"]`)!;
 const marks = (id: string) => slot(id).querySelectorAll(".bot-badge").map((b) => b.className.replace("bot-badge ", ""));
@@ -184,17 +199,21 @@ it("opens a slot's menu, renames under the grid, opens the charter, and archives
   expect(slot("main").querySelectorAll("button")).toEqual([]);
   expect(menuOf("main").defaultPrevented).toBe(true);
   expect(menu.openMenu).toHaveBeenLastCalledWith(slot("main"), expect.anything(), "main");
+  // Over the grid, anchored to a slot still laid out: Escape or a pick goes back to it.
+  expect([menu.stack.length, slot("main").isConnected]).toEqual([2, true]);
   expect([...menu.items.keys()]).toEqual(["Rename…", "Appearance…", "Charter…", "Archive"]);
   menu.items.get("Charter…")!();
-  expect(menu.closeMenu).toHaveBeenCalled();
+  expect(menu.stack.length).toBe(1);
   expect(charter.openCharter).toHaveBeenCalledWith(expect.objectContaining({ id: "main", name: "main" }));
-  chains.openChains();
   menuOf("main");
-  // The menu took the floated list's panel; Rename… opens it again with the field below the grid.
+  // Rename… puts the field below the grid, in the list the menu closed back to.
   menu.items.get("Rename…")!();
+  expect(menu.stack.length).toBe(1);
   const input = floated().querySelector("input")!;
   expect(input.value).toBe("main");
   expect(input.getAttribute("aria-label")).toBe("Rename main");
+  // Its Esc is its own, not the floated list's (menu.ts).
+  expect(input.dataset.ownEscape).toBe("");
   expect(floated().querySelector(".field-label")!.textContent).toBe("Name");
   // Under the grid: the list root's second part.
   expect(floated().firstElementChild!.children.indexOf(input.closest("div.px-2")!)).toBe(1);
@@ -231,12 +250,13 @@ it("opens a slot's menu, renames under the grid, opens the charter, and archives
   // Declined: nothing forced. The last active bot's refusal is said in the list, opened again for it.
   confirm.mockReturnValueOnce(false);
   api.sendJson.mockResolvedValueOnce(Response.json({ error: "chain: ops has 1 open", open: 1 }, { status: 409 }));
-  chains.openChains();
   menuOf("ops");
   menu.items.get("Archive")!();
   await settled();
   expect(api.sendJson).toHaveBeenCalledTimes(5);
   api.sendJson.mockResolvedValueOnce(Response.json({ error: "chain: ops is the last active chain" }, { status: 400 }));
+  menu.closeMenu();
+  expect(menu.stack.length).toBe(0);
   menu.items.get("Archive")!();
   await settled();
   expect(floated().textContent).toContain("chain: ops is the last active chain");
@@ -284,7 +304,7 @@ it("writes a face's letter or emoji and colour at once, the preview following th
   menuOf("main");
   menu.items.get("Appearance…")!();
   expect(menu.openPanel).toHaveBeenLastCalledWith(main, expect.anything(), "Appearance");
-  const panel = floated();
+  const panel = fake(menu.panel);
   expect(panel.getAttribute("aria-label")).toBe("Appearance of main");
   expect(panel.querySelectorAll(".field-label").map((l) => l.textContent)).toEqual(["Letter or emoji", "Colour"]);
   const glyph = panel.querySelector("input")!;

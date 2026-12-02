@@ -173,6 +173,25 @@ describe("closing", () => {
     expect([isOpen(), doc.querySelectorAll(".popover").every((el) => "closing" in el.dataset)]).toEqual([false, true]);
   });
 
+  // An IME's Esc cancels the composition; Rename's field puts its grid back itself.
+  it("leaves Esc to an IME composing and to a field that owns its Esc", () => {
+    const panel = open();
+    const field = doc.createElement("input");
+    panel.append(field);
+    const esc = (target: FakeElement, isComposing = false): void => {
+      const ev = Object.assign(new Event("keydown"), { key: "Escape", isComposing });
+      Object.defineProperty(ev, "target", { value: target });
+      doc.dispatchEvent(ev);
+    };
+    esc(field, true);
+    expect(isOpen()).toBe(true);
+    field.dataset.ownEscape = "";
+    esc(field);
+    expect(isOpen()).toBe(true);
+    esc(panel);
+    expect(isOpen()).toBe(false);
+  });
+
   it("leaves nothing listening once closed", () => {
     open();
     menu.closeMenu();
