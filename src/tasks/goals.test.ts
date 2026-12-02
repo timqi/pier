@@ -299,6 +299,29 @@ describe("a goal", () => {
     }
   });
 
+  it("reads the worktree path from wt's pretty-printed JSON, a JSON line or pretty JSON among others, and names output with none", async () => {
+    const { service, cwd } = rig({});
+    // A fake `wt` ahead of the real one on PATH, printing what `out` holds.
+    const bin = mkdtempSync(join(tmpdir(), "pier-fake-wt-"));
+    const out = join(bin, "out");
+    writeFileSync(join(bin, "wt"), `#!/bin/sh\ncat '${out}'\n`, { mode: 0o755 });
+    const path = process.env.PATH;
+    process.env.PATH = `${bin}${delimiter}${path ?? ""}`;
+    try {
+      writeFileSync(out, '{\n  "action": "created",\n  "branch": "a",\n  "path": "/w/repo.a",\n  "created_branch": true\n}\n');
+      expect(await service.addWorktree(cwd, "a")).toBe("/w/repo.a");
+      writeFileSync(out, 'Creating worktree\n{"action":"created","path":"/w/repo.b"}\ndone\n');
+      expect(await service.addWorktree(cwd, "b")).toBe("/w/repo.b");
+      writeFileSync(out, 'Creating worktree\n{\n  "action": "created",\n  "path": "/w/repo.d"\n}\nRan post-create hook\n');
+      expect(await service.addWorktree(cwd, "d")).toBe("/w/repo.d");
+      writeFileSync(out, "{\n  \"action\": \"created\"\n}\n");
+      await expect(service.addWorktree(cwd, "c")).rejects.toThrow(/^wt: no worktree path in /);
+    } finally {
+      process.env.PATH = path;
+      service.stop();
+    }
+  });
+
   it("reads a stored `until` as a goal of 3 reviews", async () => {
     const { service, cwd } = rig({});
     const task = await service.create({

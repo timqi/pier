@@ -84,7 +84,19 @@ async function branchLog(cwd: string): Promise<string> {
   ].join("\n");
 }
 
-/** A fresh run's own worktree, `branch` off the one `cwd` has checked out: `.path` of `wt`'s JSON line. */
+/** `.path` of `wt --format json`: its whole stdout, pretty-printed since wt 0.82, else the line that is the JSON,
+ *  else first `{` to last `}` for multi-line JSON among log lines. */
+function wtPath(out: string): string | null {
+  for (const text of [out, ...out.split("\n"), out.slice(out.indexOf("{"), out.lastIndexOf("}") + 1)]) {
+    let parsed: unknown;
+    try { parsed = JSON.parse(text); } catch { continue; } // not the JSON candidate; none left throws below with the output
+    const path = (parsed as { path?: unknown } | null)?.path;
+    if (typeof path === "string" && path) return path;
+  }
+  return null;
+}
+
+/** A fresh run's own worktree, `branch` off the one `cwd` has checked out, at the path `wt` reports. */
 async function addWorktree(cwd: string, branch: string): Promise<string> {
   const from = await git(cwd, "branch", "--show-current");
   // Checked before `wt`, which would switch to a branch's existing worktree: whether that work is this run's is the launcher's call.
@@ -99,8 +111,8 @@ async function addWorktree(cwd: string, branch: string): Promise<string> {
     throw new Error(`branch ${branch} already exists${at ? `, checked out at ${at}` : ""}: name a new --worktree branch, or continue that work with --cwd ${at ?? "<a worktree on it>"} and no --worktree`);
   }
   const out = await exec("wt", cwd, ["switch", "-c", branch, "-b", from, "--no-cd", "-y", "--format", "json"]);
-  const path = (JSON.parse(out.split("\n")[0] || "null") as { path?: unknown } | null)?.path;
-  if (typeof path !== "string" || !path) throw new Error(`wt: no worktree path in ${JSON.stringify(out.slice(0, 200))}`);
+  const path = wtPath(out);
+  if (!path) throw new Error(`wt: no worktree path in ${JSON.stringify(out.slice(0, 200))}`);
   return path;
 }
 
