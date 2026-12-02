@@ -137,10 +137,6 @@ pier tools sync                 # install/update the managed CLI tools
   Settings → Models, packages in Console → Settings → Agent; any other key is
   edited on disk, then `pier reload`. A first boot with no file writes one:
   - `packages: []` — the list the Console's Add package writes into.
-  - `enableInstallTelemetry: false` — Pi's default is on, and the SDK reads it
-    to stamp attribution headers on OpenRouter, NVIDIA and Cloudflare requests;
-    a server instance is not a person to survey. (`enableAnalytics` is not
-    written: nothing on the SDK path reads it, and its default is already off.)
   - `retry: { maxRetries: 5, baseDelayMs: 5000 }` — Pi's default (3 retries,
     2s base) gives up on a provider 503 after ~14s; an unattended instance
     has nobody to re-ask, so the backoff runs ~155s instead.

@@ -27,14 +27,10 @@ const FILES = ["SYSTEM.md", "AGENTS.md", "settings.json", "models.json"];
 // go through writeDefaults, and are the only fields a snapshot carries. The
 // Console shows the file and never edits it; the rest of it is machine-local.
 const READONLY_FILES = ["settings.json"];
-/** What a first boot writes (docs/deploy.md says why each key): the list the
- *  Console installs into, Pi's attribution headers off — a server is not a
- *  person to survey — and a retry budget of minutes, because an unattended
- *  instance has nobody to re-ask after Pi's 14-second default gives up. Every
- *  other key stays Pi's default by omission. */
+/** An unattended instance has nobody to re-ask after Pi's 14-second retry
+ *  budget gives up. */
 const SEED_SETTINGS = {
   packages: [],
-  enableInstallTelemetry: false,
   retry: { maxRetries: 5, baseDelayMs: 5000 },
 };
 

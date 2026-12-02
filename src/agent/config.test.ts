@@ -134,7 +134,6 @@ describe("session defaults", () => {
   it("seeds a first boot's settings.json with exactly the keys Pier owns, and never an existing one", async () => {
     const seeded = {
       packages: [],
-      enableInstallTelemetry: false,
       retry: { maxRetries: 5, baseDelayMs: 5000 },
     };
     await store.seedSettings();
@@ -144,7 +143,7 @@ describe("session defaults", () => {
     await store.writeDefaults({ defaultModel: { provider: "proxy", id: "m" }, defaultThinkingLevel: null });
     expect(read()).toEqual({ ...seeded, defaultProvider: "proxy", defaultModel: "m" });
 
-    const theirs = '{"shellPath":"/bin/zsh",\n  "enableInstallTelemetry": true}';
+    const theirs = '{"shellPath":"/bin/zsh",\n  "packages": []}';
     writeFileSync(join(agentDir, "settings.json"), theirs);
     await store.seedSettings();
     expect(readFileSync(join(agentDir, "settings.json"), "utf8")).toBe(theirs);
