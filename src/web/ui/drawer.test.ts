@@ -349,7 +349,7 @@ it("tags other chains' rows, orders this chain's before them, and reopens an arc
   drawer.openDrawer();
   const reopenButton = (key: string) => item(key).querySelector(".open-item-reopen")!;
   expect(reopenButton("item:b/other")).toBeNull();
-  expect(reopenButton("item:z/old").textContent).toBe("Open in its chain");
+  expect(reopenButton("item:z/old").textContent).toBe("Open its bot");
   reopenButton("item:z/old").onclick?.();
   expect(reopen).toHaveBeenCalledWith("z", "old");
 });
@@ -357,7 +357,7 @@ it("tags other chains' rows, orders this chain's before them, and reopens an arc
 // Every chain's head reply counts on the app icon, and no head is an In progress row.
 it("counts each chain's unread head on the badge and leaves every head off the list", () => {
   const info = (id: string, head: string, unread: boolean) =>
-    ({ id, name: id, createdAt: 1, unread, waiting: 0, head: { sessionId: head, state: "idle" as const } });
+    ({ id, name: id, createdAt: 1, unread, waiting: 0, accent: "indigo", head: { sessionId: head, state: "idle" as const } });
   chains = [info("a", "ha", true), info("b", "hb", true), info("c", "hc", false)];
   sessions = [row("ha", { unread: true }), row("hb", { unread: true }), row("x", { unread: true })];
   drawer.renderDrawer();

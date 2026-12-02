@@ -50,17 +50,17 @@ it("opens at once, then shows the blocks, the total and a copy of the whole", as
   expect(dialog.textContent).toContain("~1.2k tokens · 4 blocks");
   // agent/ knows no chain: the charter is named here, by its path — a project's own
   // `chains/<x>/AGENTS.md`, read because the session works below it, keeps its name.
-  expect(walk(dialog).filter((el) => el.localName === "h3").map((el) => el.textContent)).toEqual(["Pier baseline", "Role · dispatcher", "AGENTS.md", "Chain charter"]);
+  expect(walk(dialog).filter((el) => el.localName === "h3").map((el) => el.textContent)).toEqual(["Pier baseline", "Role · dispatcher", "AGENTS.md", "Bot charter"]);
   expect(walk(dialog).filter((el) => el.localName === "pre").map((el) => el.textContent)).toEqual(["base", "# You are the main session", "repo rules", "Focus: parsers"]);
   expect(dialog.textContent).toContain("/p/home/chains/c1/AGENTS.md");
   await copy.onclick?.(new Event("click"));
   expect(clipboard.written).toEqual([prompt.text]);
 
   const toc = labelled(dialog, "Blocks")!;
-  expect(walk(toc).filter((el) => el.localName === "button").map((el) => el.textContent)).toEqual(["Pier baseline ~1", "Role · dispatcher ~7", "AGENTS.md ~3", "Chain charter ~4"]);
+  expect(walk(toc).filter((el) => el.localName === "button").map((el) => el.textContent)).toEqual(["Pier baseline ~1", "Role · dispatcher ~7", "AGENTS.md ~3", "Bot charter ~4"]);
   const sections = walk(dialog).filter((el) => el.localName === "section");
   const scrolled = vi.spyOn(sections[3]!, "scrollIntoView");
-  button(toc, /^Chain charter/)!.onclick?.(new Event("click"));
+  button(toc, /^Bot charter/)!.onclick?.(new Event("click"));
   expect(scrolled).toHaveBeenCalledWith({ block: "start" });
 
   walk(dialog).find((el) => el.getAttribute("aria-label") === "Close system prompt")!.onclick?.(new Event("click"));

@@ -1,11 +1,11 @@
-// The chain list: its rows, inline create and rename, archive's confirm, the archived fold and the chords.
+// The bot grid: its slots and badges, the slot menu, rename, Appearance, archive's confirm, the archived fold and the chords.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ChainInfo, ChainList } from "../types.js";
 import { fake, FakeElement, installPage } from "./dom.testkit.js";
 
 const menu = vi.hoisted(() => ({
   panel: null as HTMLElement | null,
-  /** The row menu's items, by label, as the last ⋯ opened it. */
+  /** The slot menu's items, by label, as it last opened. */
   items: new Map<string, () => void>(),
   closeMenu: vi.fn(() => { menu.panel?.remove(); menu.panel = null; }),
   openMenu: vi.fn((anchor: HTMLElement, items: { label: string; onSelect: () => void }[]) => {
@@ -29,7 +29,8 @@ const charter = vi.hoisted(() => ({ openCharter: vi.fn() }));
 vi.mock("./charter.js", () => charter);
 
 const chain = (id: string, over: Partial<ChainInfo> = {}): ChainInfo =>
-  ({ id, name: id, createdAt: 1, unread: false, waiting: 0, ...over });
+  ({ id, name: id, createdAt: 1, unread: false, waiting: 0, accent: "indigo", ...over });
+const accents = { indigo: "#0066df", amber: "#b45309", rose: "#be123c" };
 let list: ChainList | null;
 let current: string | null;
 /** Chains with an open item running or queued (main.ts reads the open items). */
@@ -51,8 +52,8 @@ beforeEach(async () => {
   vi.stubGlobal("window", { confirm, matchMedia: () => ({ matches: docked, addEventListener: vi.fn() }) });
   stored.clear();
   vi.stubGlobal("localStorage", { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => stored.set(k, v), removeItem: (k: string) => stored.delete(k) });
-  list = { chains: [chain("main", { waiting: 2 }), chain("ops", { createdAt: 2, head: { sessionId: "h", state: "streaming" } }),
-    chain("old", { archivedAt: 3 })] };
+  list = { chains: [chain("main", { waiting: 2 }), chain("ops", { createdAt: 2, accent: "amber", glyph: "🛠️", head: { sessionId: "h", state: "streaming" } }),
+    chain("old", { archivedAt: 3 })], accents };
   current = "main";
   running = [];
   chains = await import("./chains.js");
@@ -62,112 +63,120 @@ beforeEach(async () => {
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 const floated = (): FakeElement => fake(menu.panel);
-const names = (root: FakeElement) => root.querySelector("[data-list]")!.querySelectorAll(".chain-name").map((n) => n.textContent);
-const inRow = (id: string, sel: string) => floated().querySelector(`[data-chain="${id}"]`)!.querySelector(sel)!;
+const names = (root: FakeElement) => root.querySelector("[data-list]")!.querySelectorAll(".bot-name").map((n) => n.textContent);
+const slot = (id: string, root = floated()) => root.querySelector(`[data-chain="${id}"]`)!;
+const marks = (id: string) => slot(id).querySelectorAll(".bot-badge").map((b) => b.className.replace("bot-badge ", ""));
 const button = (root: FakeElement, text: string) => root.querySelectorAll("button").find((b) => b.textContent === text)!;
 const settled = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
 const key = (input: FakeElement, k: string) => input.onkeydown?.({ key: k, isComposing: false, preventDefault: vi.fn(), stopPropagation: vi.fn() });
+const press = (el: FakeElement, type: string, x = 0, pointerType = "touch") => {
+  const ev = Object.assign(new Event(type, { cancelable: true }), { pointerType, isPrimary: true, clientX: x, clientY: 0 });
+  el.dispatchEvent(ev);
+  return ev;
+};
+/** The slot menu as a right click or the keyboard's menu key asks for it. */
+const menuOf = (id: string, root = floated()) => {
+  const ev = new Event("contextmenu", { cancelable: true });
+  slot(id, root).dispatchEvent(ev);
+  return ev;
+};
 
-// One set of rows: dot, name, what waits, the current one marked; the rail is there once the list is read.
-it("lists the active chains in the server's order with their marks, the rail once the list is read", () => {
+// One grid: a face over a name per active bot, by creation; the current one marked; the rail is there once the list is read.
+it("lays the active bots out in the server's order with their faces, the rail once the list is read", () => {
   chains.renderChains();
   const rail = fake(document.querySelector("#chain-rail"));
   expect(rail.hasAttribute("data-on")).toBe(true);
+  expect(rail.querySelector(".rail-head")!.textContent).toBe("Bots");
   chains.openChains();
   // Titled, so a phone's sheet is named and closable as the menus' are (menu.ts).
-  expect(menu.openPanel).toHaveBeenLastCalledWith(document.querySelector("#chat-title"), expect.anything(), "Chains");
+  expect(menu.openPanel).toHaveBeenLastCalledWith(document.querySelector("#chat-title"), expect.anything(), "Bots");
   expect(names(floated())).toEqual(["main", "ops"]);
-  expect(inRow("main", ".chain-open").getAttribute("aria-current")).toBe("page");
-  expect(inRow("main", ".chain-open").textContent).toContain("2 waiting");
-  expect(inRow("ops", ".chain-dot").classList.contains("bg-sky-500")).toBe(true);
-  expect(inRow("main", ".chain-dot").classList.contains("bg-amber-500")).toBe(true);
+  expect(floated().querySelector("[data-list]")!.classList.contains("bot-grid")).toBe(true);
+  expect(slot("main").getAttribute("aria-current")).toBe("page");
+  expect(slot("ops").hasAttribute("aria-current")).toBe(false);
+  // The face: a letter on the bot's ramp, an emoji marked for its own size; the slot scopes the ramp.
+  const face = (id: string) => slot(id).querySelector(".bot-face")!;
+  expect([face("main").textContent, face("main").hasAttribute("data-emoji"), face("main").getAttribute("aria-hidden")]).toEqual(["M", false, "true"]);
+  expect([face("ops").textContent, face("ops").hasAttribute("data-emoji"), face("ops").dataset.accent]).toEqual(["🛠️", true, "amber"]);
+  expect(slot("ops").dataset.accent).toBe("amber");
   expect(button(floated(), "Archived · 1").getAttribute("aria-expanded")).toBe("false");
-  inRow("ops", ".chain-open").onclick?.();
+  slot("ops").onclick?.();
   expect(go).toHaveBeenCalledWith("ops");
   expect(menu.closeMenu).toHaveBeenCalled();
-  // The current chain's row goes too: it is the way back from Settings or an item view.
+  // The current bot's slot goes too: it is the way back from Settings or an item view.
   chains.openChains();
-  inRow("main", ".chain-open").onclick?.();
+  slot("main").onclick?.();
   expect(go).toHaveBeenLastCalledWith("main");
   list = null;
   chains.renderChains();
   expect(rail.hasAttribute("data-on")).toBe(false);
 });
 
-// New chain…: ↵ posts with a pending row, a refusal stays in the field with its sentence, Esc cancels.
-// An item under way marks its chain with the still running dot, under what the head and the waiting say.
-it("marks a chain with a running item by a still sky dot, below streaming, waiting and unread", () => {
-  list = { chains: [chain("main", { waiting: 2 }), chain("ops", { head: { sessionId: "h", state: "streaming" } }),
-    chain("seen", { unread: true }), chain("busy"), chain("idle")] };
+it("has no way to create a bot from the browser", () => {
+  chains.renderChains();
+  chains.openChains();
+  for (const root of [floated(), fake(document.querySelector("#chain-rail"))]) {
+    expect(root.textContent).not.toContain("New");
+    expect(root.querySelector("input")).toBeNull();
+    expect(root.querySelectorAll("button").filter((b) => !b.dataset.chain).map((b) => b.textContent)).toEqual(["Archived · 1"]);
+  }
+  expect(chords.has("shift+o")).toBe(false);
+});
+
+// Two corners: what waits on you top right (a count over an unread dot), what runs bottom right (replying over an item running).
+it("badges a slot's two corners and says them in its label", () => {
+  list = { chains: [chain("main", { waiting: 2, unread: true }), chain("ops", { head: { sessionId: "h", state: "streaming" } }),
+    chain("seen", { unread: true }), chain("busy"), chain("idle")], accents };
   running = ["main", "ops", "seen", "busy"];
   chains.openChains();
-  const dot = (id: string) => inRow(id, ".chain-dot").classList;
-  expect(dot("busy").contains("bg-sky-500") && dot("busy").contains("running-dot")).toBe(true);
-  for (const id of ["main", "ops", "seen", "idle"]) expect(dot(id).contains("running-dot")).toBe(false);
-  expect(dot("main").contains("bg-amber-500")).toBe(true);
-  expect(dot("seen").contains("bg-amber-500")).toBe(true);
-  expect(dot("ops").contains("bg-sky-500")).toBe(true);
-  expect(dot("idle").contains("bg-sky-500") || dot("idle").contains("bg-amber-500")).toBe(false);
+  expect(marks("main")).toEqual(["bot-count", "bot-running"]);
+  expect(slot("main").querySelector(".bot-count")!.textContent).toBe("2");
+  expect(marks("ops")).toEqual(["bot-replying"]);
+  expect(marks("seen")).toEqual(["bot-unread", "bot-running"]);
+  expect(marks("busy")).toEqual(["bot-running"]);
+  expect(marks("idle")).toEqual([]);
+  expect(slot("main").getAttribute("aria-label")).toBe("main · 2 waiting · an item running");
+  expect(slot("ops").getAttribute("aria-label")).toBe("ops · replying");
+  expect(slot("seen").getAttribute("aria-label")).toBe("seen · unread · an item running");
+  expect(slot("idle").getAttribute("aria-label")).toBe("idle");
+  // The badges are inside the face's box, so they sit on its corners.
+  expect(slot("main").querySelector(".bot-avatar")!.querySelectorAll(".bot-badge")).toHaveLength(2);
 });
 
-it("creates a chain inline, its refusal said under the field, and navigates to it", async () => {
+// The slot menu: right click, the menu key or a held finger; no ⋯ on a slot. Rename's field opens under the grid.
+it("opens a slot's menu, renames under the grid, opens the charter, and archives after the open count's confirm", async () => {
   chains.openChains();
-  button(floated(), "New chain…").onclick?.();
-  let input = floated().querySelector("input")!;
-  expect(input.getAttribute("aria-label")).toBe("New chain name");
-  input.value = "design";
-  api.sendJson.mockResolvedValueOnce(Response.json({ error: 'chain: "design" exists' }, { status: 409 }));
-  key(input, "Enter");
-  expect(names(floated())).toEqual(["design", "main", "ops"]);
-  await settled();
-  input = floated().querySelector("input")!;
-  expect(input.value).toBe("design");
-  expect(floated().textContent).toContain('chain: "design" exists');
-  api.sendJson.mockResolvedValueOnce(Response.json(chain("design"), { status: 201 }));
-  key(input, "Enter");
-  await settled();
-  expect(api.sendJson).toHaveBeenLastCalledWith("/api/chains", { name: "design" });
-  expect(refresh).toHaveBeenCalled();
-  expect(go).toHaveBeenCalledWith("design");
-  // ⌘⇧O takes the docked rail's field when the rail is on screen; Esc puts the button back.
-  const rail = fake(document.querySelector("#chain-rail"));
-  chords.get("shift+o")!();
-  expect(menu.panel).toBeNull();
-  input = rail.querySelector("input")!;
-  // The field holds the focus when Esc arrives, as in a browser.
-  input.focus();
-  key(input, "Escape");
-  expect(rail.querySelector("input")).toBeNull();
-  // The rail's New chain is its Chains head's +; New chain… is the floated list's last row.
-  expect(button(rail, "New chain…")).toBeUndefined();
-  rail.querySelector("[aria-label='New chain']")!.onclick?.();
-  expect(rail.querySelector("input")).not.toBeNull();
-});
-
-// A row's ⋯: Rename in place; Archive asks with the open count, then forces, the pane leaving an archived current chain.
-it("renames in place, opens the charter, and archives after the open count's confirm", async () => {
-  chains.openChains();
-  const more = () => inRow("main", ".chain-more");
-  more().onclick?.();
-  expect(menu.openMenu).toHaveBeenLastCalledWith(more(), expect.anything(), "main");
-  expect([...menu.items.keys()]).toEqual(["Rename…", "Charter…", "Archive"]);
+  expect(slot("main").querySelectorAll("button")).toEqual([]);
+  expect(menuOf("main").defaultPrevented).toBe(true);
+  expect(menu.openMenu).toHaveBeenLastCalledWith(slot("main"), expect.anything(), "main");
+  expect([...menu.items.keys()]).toEqual(["Rename…", "Appearance…", "Charter…", "Archive"]);
   menu.items.get("Charter…")!();
   expect(menu.closeMenu).toHaveBeenCalled();
   expect(charter.openCharter).toHaveBeenCalledWith(expect.objectContaining({ id: "main", name: "main" }));
   chains.openChains();
-  more().onclick?.();
-  // The menu took the floated list's panel; Rename… opens it again with the field in the row.
+  menuOf("main");
+  // The menu took the floated list's panel; Rename… opens it again with the field below the grid.
   menu.items.get("Rename…")!();
   const input = floated().querySelector("input")!;
   expect(input.value).toBe("main");
-  api.sendJson.mockResolvedValueOnce(Response.json(chain("main", { name: "Home" })));
-  input.value = "Home";
+  expect(input.getAttribute("aria-label")).toBe("Rename main");
+  expect(floated().querySelector(".field-label")!.textContent).toBe("Name");
+  // Under the grid: the list root's second part.
+  expect(floated().firstElementChild!.children.indexOf(input.closest("div.px-2")!)).toBe(1);
+  api.sendJson.mockResolvedValueOnce(Response.json({ error: 'chain: "ops" exists' }, { status: 409 }));
+  input.value = "ops";
   key(input, "Enter");
+  await settled();
+  expect(floated().textContent).toContain('chain: "ops" exists');
+  api.sendJson.mockResolvedValueOnce(Response.json(chain("main", { name: "Home" })));
+  const again = floated().querySelector("input")!;
+  again.value = "Home";
+  key(again, "Enter");
   await settled();
   expect(api.sendJson).toHaveBeenLastCalledWith("/api/chains/main", { name: "Home" }, "PATCH");
   expect(floated().querySelector("input")).toBeNull();
 
-  more().onclick?.();
+  menuOf("main");
   api.sendJson
     .mockResolvedValueOnce(Response.json({ error: "chain: main has 3 open — /status first", open: 3 }, { status: 409 }))
     .mockResolvedValueOnce(Response.json(chain("main", { archivedAt: 9 })));
@@ -177,18 +186,101 @@ it("renames in place, opens the charter, and archives after the open count's con
   expect(api.sendJson).toHaveBeenLastCalledWith("/api/chains/main", { archived: true, force: true }, "PATCH");
   expect(go).toHaveBeenCalledWith("ops");
 
-  // Declined: nothing forced. The last active chain's refusal is said in the list, opened again for it.
+  // Declined: nothing forced. The last active bot's refusal is said in the list, opened again for it.
   confirm.mockReturnValueOnce(false);
   api.sendJson.mockResolvedValueOnce(Response.json({ error: "chain: ops has 1 open", open: 1 }, { status: 409 }));
-  chains.openChains(); // archiving succeeded with the menu in the list's place; the bar's title says so
-  inRow("ops", ".chain-more").onclick?.();
+  chains.openChains();
+  menuOf("ops");
   menu.items.get("Archive")!();
   await settled();
-  expect(api.sendJson).toHaveBeenCalledTimes(4);
+  expect(api.sendJson).toHaveBeenCalledTimes(5);
   api.sendJson.mockResolvedValueOnce(Response.json({ error: "chain: ops is the last active chain" }, { status: 400 }));
   menu.items.get("Archive")!();
   await settled();
   expect(floated().textContent).toContain("chain: ops is the last active chain");
+});
+
+it("opens a slot's menu on a held finger and eats the click it would have been, not on a moved one or a mouse", () => {
+  vi.useFakeTimers();
+  try {
+    chains.openChains();
+    const ops = slot("ops");
+    press(ops, "pointerdown", 0, "mouse");
+    vi.advanceTimersByTime(500);
+    expect(menu.openMenu).not.toHaveBeenCalled();
+    press(ops, "pointerdown");
+    press(ops, "pointermove", 20);
+    vi.advanceTimersByTime(500);
+    expect(menu.openMenu).not.toHaveBeenCalled();
+    press(ops, "pointerdown");
+    vi.advanceTimersByTime(450);
+    expect(menu.openMenu).toHaveBeenLastCalledWith(ops, expect.anything(), "ops");
+    // The release's click is the hold's, not a pick.
+    const click = new Event("click", { cancelable: true });
+    document.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(true);
+    // Android's own hold, a contextmenu after it, opens nothing twice.
+    menuOf("ops");
+    expect(menu.openMenu).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// The bar's ⋯ carries the current bot's four entries: the same menu, asked from the bar.
+it("gives the bar's ⋯ the slot menu's entries", () => {
+  const items = chains.currentBotMenu(list!.chains[0]!, fake(document.querySelector("#chat-title")) as unknown as HTMLElement);
+  expect(items.map((i) => i.label)).toEqual(["Rename…", "Appearance…", "Charter…", "Archive"]);
+  items[2]!.onSelect();
+  expect(charter.openCharter).toHaveBeenCalledWith(list!.chains[0]);
+});
+
+// Appearance…: each change written at once; the face redraws from the list the change event re-reads.
+it("writes a face's letter or emoji and colour at once, the preview following the list", async () => {
+  chains.openChains();
+  const main = slot("main");
+  menuOf("main");
+  menu.items.get("Appearance…")!();
+  expect(menu.openPanel).toHaveBeenLastCalledWith(main, expect.anything(), "Appearance");
+  const panel = floated();
+  expect(panel.getAttribute("aria-label")).toBe("Appearance of main");
+  expect(panel.querySelectorAll(".field-label").map((l) => l.textContent)).toEqual(["Letter or emoji", "Colour"]);
+  const glyph = panel.querySelector("input")!;
+  expect([glyph.value, glyph.placeholder, glyph.getAttribute("aria-label")]).toEqual(["", "M", "Letter or emoji"]);
+  expect(panel.querySelector(".bot-face")!.textContent).toBe("M");
+
+  api.sendJson.mockResolvedValueOnce(Response.json(chain("main", { glyph: "🦊" })));
+  glyph.value = " 🦊 ";
+  glyph.oninput?.({ isComposing: false });
+  await settled();
+  expect(api.sendJson).toHaveBeenLastCalledWith("/api/chains/main", { glyph: "🦊" }, "PATCH");
+  expect(refresh).toHaveBeenCalledTimes(1);
+  // An IME's composition writes nothing until it ends.
+  glyph.oninput?.({ isComposing: true });
+  expect(api.sendJson).toHaveBeenCalledTimes(1);
+
+  const swatch = (name: string) => panel.querySelector(`[aria-label='${name}']`)!;
+  expect(panel.querySelectorAll("[role='radio']").map((b) => b.getAttribute("aria-label"))).toEqual(["indigo", "amber", "rose"]);
+  expect(swatch("indigo").getAttribute("aria-checked")).toBe("true");
+  api.sendJson.mockResolvedValueOnce(Response.json({ error: "chain: accent must be one of indigo" }, { status: 400 }));
+  swatch("rose").onclick?.();
+  await settled();
+  expect(api.sendJson).toHaveBeenLastCalledWith("/api/chains/main", { accent: "rose" }, "PATCH");
+  // Refused: said in the panel, the pick back on what the list holds.
+  expect(panel.querySelector("[role='alert']")!.textContent).toBe("chain: accent must be one of indigo");
+  expect(panel.querySelector("[aria-label='indigo']")!.getAttribute("aria-checked")).toBe("true");
+
+  // The change event's list redraws the preview.
+  list = { ...list!, chains: list!.chains.map((c) => (c.id === "main" ? { ...c, glyph: "🦊", accent: "rose" } : c)) };
+  chains.renderChains();
+  const face = panel.querySelector(".bot-face")!;
+  expect([face.textContent, face.dataset.accent, face.hasAttribute("data-emoji")]).toEqual(["🦊", "rose", true]);
+  // Cleared: back to the name's letter.
+  api.sendJson.mockResolvedValueOnce(Response.json(chain("main")));
+  glyph.value = "";
+  glyph.oninput?.({ isComposing: false });
+  await settled();
+  expect(api.sendJson).toHaveBeenLastCalledWith("/api/chains/main", { glyph: null }, "PATCH");
 });
 
 it("folds the archived chains under Archived · N, each with Unarchive", async () => {
@@ -212,7 +304,7 @@ it("cycles the active chains with ⌘⇧[ and ⌘⇧], wrapping, and stays on a 
   current = "ops";
   chords.get("shift+]")!();
   expect(go).toHaveBeenLastCalledWith("main");
-  list = { chains: list!.chains.filter((c) => c.id !== "ops") };
+  list = { chains: list!.chains.filter((c) => c.id !== "ops"), accents };
   chords.get("shift+]")!();
   expect(go).toHaveBeenCalledTimes(3);
 });
@@ -232,7 +324,7 @@ it("⌘B hides and shows the docked rail, remembered, and opens the floated list
   chains.renderChains();
   expect(retitle).toHaveBeenCalledTimes(1);
   // Hidden with the focus in it: the focus goes to the bar's title, the list's way in again.
-  rail.querySelector('[data-chain="ops"]')!.querySelector(".chain-open")!.focus();
+  slot("ops", rail).focus();
   chords.get("b")!();
   expect(rail.hasAttribute("data-on")).toBe(false);
   expect(stored.get("pier.rail")).toBe("off");
@@ -246,7 +338,7 @@ it("⌘B hides and shows the docked rail, remembered, and opens the floated list
   expect(rail.hasAttribute("data-on")).toBe(true);
   expect(stored.has("pier.rail")).toBe(false);
   expect(retitle).toHaveBeenCalledTimes(3);
-  expect(document.activeElement).toBe(rail.querySelector('[data-chain="main"]')!.querySelector(".chain-open"));
+  expect(document.activeElement).toBe(slot("main", rail));
   docked = false;
   expect(chains.sidebarDocked()).toBe(false);
   chords.get("b")!();
@@ -255,8 +347,8 @@ it("⌘B hides and shows the docked rail, remembered, and opens the floated list
   docked = true;
 });
 
-// The rail's arrows walk the section the focus is in — Chains, or the Items the drawer fills — never across them.
-it("walks the arrows within the focused rail section, Chains or Items", () => {
+// The rail's arrows walk the section the focus is in — Bots, or the Items the drawer fills — never across them.
+it("walks the arrows within the focused rail section, Bots or Items", () => {
   chains.renderChains();
   const rail = fake(document.querySelector("#chain-rail"));
   const items = fake(document.querySelector("#rail-items"));
@@ -266,11 +358,10 @@ it("walks the arrows within the focused rail section, Chains or Items", () => {
   list.append(row("auth"), row("deploy"));
   items.append(list);
   const down = () => { const ev = Object.assign(new Event("keydown", { cancelable: true }), { key: "ArrowDown", altKey: false, metaKey: false, shiftKey: false, ctrlKey: false }); rail.dispatchEvent(ev); return ev.defaultPrevented; };
-  // A chain row is its pick and its ⋯, two stops; the walk wraps within the Chains section.
-  rail.querySelector('[data-chain="ops"]')!.querySelector(".chain-more")!.focus();
+  // A slot is one stop; the walk wraps within the Bots section.
+  slot("ops", rail).focus();
   expect(down()).toBe(true);
-  expect(fake(document.activeElement).closest("[data-chain]")!.dataset.chain).toBe("main");
-  expect(fake(document.activeElement).classList.contains("chain-open")).toBe(true);
+  expect(document.activeElement).toBe(slot("main", rail));
   items.querySelectorAll("button")[0]!.focus();
   expect(down()).toBe(true);
   expect(fake(document.activeElement).textContent).toBe("deploy");

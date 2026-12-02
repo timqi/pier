@@ -86,7 +86,7 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
   const tree = h("span", "open-item-tree min-w-0 text-neutral-500");
   const stage = h("span", "open-item-stage flex items-center gap-1.5 text-xs", status, phrase, tree);
   const metadata = h("span", "open-item-meta block text-xs text-neutral-500");
-  const reopen = h("button", "open-item-reopen cursor-pointer text-xs text-indigo-700 hover:underline", "Open in its chain");
+  const reopen = h("button", "open-item-reopen cursor-pointer text-xs text-indigo-700 hover:underline", "Open its bot");
   reopen.setAttribute("type", "button");
   const main = h("button", "session-open flex w-full min-w-0 items-start gap-2 text-left", dot,
     h("span", "open-item-text min-w-0 flex-1", h("span", "flex items-start gap-1.5", title, tag), stage, metadata));

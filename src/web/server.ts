@@ -561,25 +561,20 @@ export function createServer(
   const chains = continuous.chains;
   const openRows = (): OpenItem[] => openItems?.().items ?? [];
   const chainsChanged = (): void => hub.emitWorkspace({ type: "chains-changed" });
-  const chainInfo = (row: ChainRow, open: OpenItem[]): ChainInfo => {
+  const faces = () => chains.faces(settings.get().accent);
+  const chainInfo = (row: ChainRow, open: OpenItem[], face = faces().get(row.id)!): ChainInfo => {
     const head = continuous.members(row.id)[0]?.sessionId;
-    const lastUserAt = continuous.lastUserAt(row.id);
     return {
-      id: row.id, name: row.name, createdAt: row.createdAt,
+      id: row.id, name: row.name, createdAt: row.createdAt, ...face,
       ...(row.archivedAt === null ? {} : { archivedAt: row.archivedAt }),
-      ...(lastUserAt === undefined ? {} : { lastUserAt }),
       ...(head ? { head: { sessionId: head, state: router.stateOf(head) ?? "idle" } } : {}),
       unread: head !== undefined && state.unread(head),
       waiting: chainCounts(open.filter((i) => i.chain?.id === row.id)).waiting,
     };
   };
-  // Creating a chain is a user act too: it rises to the top until another is spoken to.
-  const recency = (c: ChainInfo): number => Math.max(c.lastUserAt ?? 0, c.createdAt);
   const chainList = (): ChainList => {
-    const open = openRows();
-    const rows = chains.list().map((row) => chainInfo(row, open));
-    const active = rows.filter((c) => c.archivedAt === undefined).sort((a, b) => recency(b) - recency(a));
-    return { chains: [...active, ...rows.filter((c) => c.archivedAt !== undefined)] };
+    const [open, all] = [openRows(), faces()];
+    return { chains: chains.list().map((row) => chainInfo(row, open, all.get(row.id))), accents: ACCENTS };
   };
   const chainRefused = (c: Context, err: unknown): Response => {
     if (err instanceof ChainInvalid) return c.json({ error: err.message }, 400);
@@ -606,13 +601,19 @@ export function createServer(
     const id = c.req.param("id");
     const body = await c.req.json().catch(() => null);
     if (!chains.get(id)) return c.json({ error: `chain: no chain ${id}` }, 404);
-    if (typeof body?.name !== "string" && typeof body?.archived !== "boolean") return c.json({ error: "name or archived required" }, 400);
+    // Raw: setFace judges both, for this route and `pier chain` alike.
+    const face = { accent: body?.accent as unknown, glyph: body?.glyph as unknown };
+    const restyle = face.accent !== undefined || face.glyph !== undefined;
+    if (typeof body?.name !== "string" && typeof body?.archived !== "boolean" && !restyle) {
+      return c.json({ error: "name, archived, accent or glyph required" }, 400);
+    }
     try {
       // One write, the archive judged first: a refused one leaves the rename unwritten and names the chain as it is.
       const row = chains.transact(() => {
         let row = chains.get(id)!;
         if (body.archived === true) row = chains.archive(id, body.force === true);
         if (body.archived === false) row = chains.unarchive(id);
+        if (restyle) row = chains.setFace(id, face);
         return typeof body.name === "string" ? chains.rename(id, body.name) : row;
       });
       chainsChanged();
@@ -896,6 +897,7 @@ export function createServer(
     validateCustomTools,
     onUnlocked,
     onSettingsChanged: () => recycle("instance settings"),
+    onAccentChanged: chainsChanged,
     passkeys,
     subscribed,
   });

@@ -23,21 +23,25 @@ export interface ConfigSyncStatus {
 }
 
 /** One row of `GET /api/chains`: `head` absent before the chain's first message,
- *  `waiting` its open items waiting on you, `unread` its head's reply not viewed yet. */
+ *  `waiting` its open items waiting on you, `unread` its head's reply not viewed yet;
+ *  `accent` an `accents` key, resolved, `glyph` absent for the name's first letter. */
 export interface ChainInfo {
   id: string;
   name: string;
   createdAt: number;
   archivedAt?: number;
-  lastUserAt?: number;
   head?: { sessionId: string; state: "idle" | "streaming" };
   unread: boolean;
   waiting: number;
+  accent: string;
+  glyph?: string;
 }
 
-/** `GET /api/chains`: active chains first, newest user message first, then the archived. */
+/** `GET /api/chains`: active chains by creation, then the archived; `accents` the
+ *  presets a bot may wear, each with its 600 step's hex. */
 export interface ChainList {
   chains: ChainInfo[];
+  accents: Readonly<Record<string, string>>;
 }
 
 /** `GET` and `PUT /api/chains/:id/charter`: `text` empty for none; the `PUT` adds `head`,

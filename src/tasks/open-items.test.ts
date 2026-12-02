@@ -512,7 +512,7 @@ describe("the open items", () => {
       saved("c", { targetSessionId: "w3", invokedBySessionId: "d1", state: "queued", queuedAt: 3 }),
     );
     r.workers("l1", "running");
-    r.db.exec("INSERT INTO chains VALUES ('design', 'design', 1, NULL)");
+    r.db.exec("INSERT INTO chains(id, name, created_at, archived_at) VALUES ('design', 'design', 1, NULL)");
     r.item("main's", "", ["a"], 1);
     r.item("design's", "", ["b"], 2, "design");
     const [main, design, empty] = r.lists([{ id: "main", members: ["h1"] }, { id: "design", members: ["d1"] }, { id: "idle", members: [] }]);
@@ -1155,7 +1155,7 @@ describe("the open items", () => {
     const router = new Router(hub, (key) => Promise.resolve(sessions.get(key.conversationId)!));
     for (const s of sessions.values()) router.attach({ channelId: "web", conversationId: s.id }, s);
     const db = openDb(":memory:");
-    db.exec("INSERT INTO chains VALUES ('design', 'design', 1, NULL)");
+    db.exec("INSERT INTO chains(id, name, created_at, archived_at) VALUES ('design', 'design', 1, NULL)");
     const store = new TaskStore(db);
     const service = new TaskService(store, {} as AgentFactory, router, hub, {
       modelMenu: () => [],

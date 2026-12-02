@@ -61,10 +61,13 @@ describe("normalizeAccent", () => {
 
   it("has a light and a dark ramp in style.css for every preset", () => {
     const css = readFileSync(new URL("./web/ui/style.css", import.meta.url), "utf8");
+    // Scoped to any element, not only <html>: a bot's slot wears its own (chains.ts).
     for (const name of Object.keys(ACCENTS).filter((n) => n !== "indigo")) {
-      expect(css).toContain(`html[data-accent="${name}"] {`);
-      expect(css).toContain(`html[data-theme="dark"][data-accent="${name}"] {`);
+      expect(css).toContain(`\n[data-accent="${name}"] {`);
+      expect(css).toContain(`html[data-theme="dark"][data-accent="${name}"], html[data-theme="dark"] [data-accent="${name}"] {`);
     }
+    expect(css).toContain('html, [data-accent="indigo"] {');
+    expect(css).toContain('html[data-theme="dark"], html[data-theme="dark"] [data-accent="indigo"] {');
   });
 });
 
@@ -132,7 +135,8 @@ describe("chain mode", () => {
   it("is gone: the migration deletes the switch's row and nothing reads one", () => {
     const path = dbPath();
     const before = openDb(path);
-    before.exec("INSERT INTO settings(key, value) VALUES ('chainMode', '1'); PRAGMA user_version = 42");
+    before.exec("ALTER TABLE chains DROP COLUMN accent; ALTER TABLE chains DROP COLUMN glyph;" +
+      " INSERT INTO settings(key, value) VALUES ('chainMode', '1'); PRAGMA user_version = 42");
     before.close();
     const db = openDb(path);
     expect(db.prepare("SELECT * FROM settings WHERE key = 'chainMode'").all()).toEqual([]);

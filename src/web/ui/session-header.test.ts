@@ -25,12 +25,14 @@ vi.mock("./drawer.js", () => ({
   // Marked so the chip's title proves it uses the drawer's words, which
   // drawer.test.ts owns, rather than spelling its own second copy.
 }));
-const chains = vi.hoisted(() => ({ openChains: vi.fn(), toggleSidebar: vi.fn(), SIDEBAR_KEY: "b", sidebarDocked: vi.fn(() => false) }));
+const chains = vi.hoisted(() => ({
+  openChains: vi.fn(), toggleSidebar: vi.fn(), SIDEBAR_KEY: "b", sidebarDocked: vi.fn(() => false),
+  botFace: vi.fn(() => Object.assign(document.createElement("span"), { className: "bot-face" })),
+  currentBotMenu: vi.fn((_c: unknown, _a: unknown) => ["Rename…", "Appearance…", "Charter…", "Archive"].map((label) => ({ label, onSelect: vi.fn() }))),
+}));
 vi.mock("./chains.js", () => chains);
 const systemPrompt = vi.hoisted(() => ({ openSystemPrompt: vi.fn() }));
 vi.mock("./system-prompt.js", () => systemPrompt);
-const charter = vi.hoisted(() => ({ openCharter: vi.fn() }));
-vi.mock("./charter.js", () => charter);
 
 const model: ModelRef = { provider: "test", id: "test-model" };
 const levels: ThinkingLevel[] = ["low", "high"];
@@ -155,7 +157,7 @@ const back = () => fake(document.querySelector("#bar-back"));
 it("titles the conversation by its chain, the title opening the chain list", async () => {
   conversation = true;
   current = session(0);
-  chain = { id: "c1", name: "Design", createdAt: 1, unread: false, waiting: 0 };
+  chain = { id: "c1", name: "Design", createdAt: 1, unread: false, waiting: 0, accent: "indigo" };
   header.renderHeader();
   expect(title().textContent).toBe("Design");
   expect(title().getAttribute("aria-haspopup")).toBe("dialog");
@@ -240,19 +242,19 @@ it("offers the same ⋯ items on the conversation and on a child", async () => {
   expect((await menuItems()).map((i) => i.label)).toEqual(labels);
 });
 
-// The charter is the chain's: offered in its conversation only, before its first reply too.
-it("offers the chain's Charter… in its conversation, not on a child", async () => {
-  chain = { id: "c1", name: "Parsers", createdAt: 0, unread: false, waiting: 0 };
+// The bot's own four entries are its slot's menu: offered in its conversation only, before its first reply too.
+it("offers the bot's slot menu in its conversation, not on a child", async () => {
+  chain = { id: "c1", name: "Parsers", createdAt: 0, unread: false, waiting: 0, accent: "amber" };
   conversation = true;
   header.renderHeader();
   const items = await menuItems();
-  expect(items.map((i) => i.label)).toEqual(["Session info", "System prompt", "Browse files", "Model & reasoning…", "Charter…", "Sidebar", "Settings"]);
-  const entry = items.find((i) => i.label === "Charter…")!;
-  expect(entry).toMatchObject({ separatorBefore: true });
-  expect(entry).not.toHaveProperty("disabled");
-  expect(items.find((i) => i.label === "Sidebar")!.separatorBefore).toBe(false);
-  entry.onSelect();
-  expect(charter.openCharter).toHaveBeenCalledWith(chain);
+  expect(items.map((i) => i.label)).toEqual(["Session info", "System prompt", "Browse files", "Model & reasoning…",
+    "Rename…", "Appearance…", "Charter…", "Archive", "Sidebar", "Settings"]);
+  expect(chains.currentBotMenu).toHaveBeenLastCalledWith(chain, document.querySelector("#chat-menu"));
+  expect(items.map((i) => i.separatorBefore === true)).toEqual([false, false, false, true, true, false, false, false, false, false]);
+  // The bar's title wears the bot's face before its name.
+  expect(chains.botFace).toHaveBeenLastCalledWith(chain);
+  expect(fake(title().firstElementChild).className).toBe("bot-face");
 
   conversation = false;
   current = session(0);

@@ -105,7 +105,7 @@ export function openCharter(chain: { id: string; name: string }): HTMLDialogElem
         h("div", "text-sm font-medium text-neutral-500", "Charter"),
         h("h2", "mt-1 [overflow-wrap:anywhere] text-lg leading-7 font-semibold text-neutral-900", chain.name),
         h("div", "mt-0.5 [overflow-wrap:anywhere] text-[13px] text-neutral-500",
-          h("span", "font-mono", `chains/${chain.id}/AGENTS.md`), " · read by this chain's main session from its next session")),
+          h("span", "font-mono", `chains/${chain.id}/AGENTS.md`), " · read by this bot's main session from its next session")),
       close),
     h("div", "flex min-h-0 flex-1 flex-col px-4 py-3", area),
     error,

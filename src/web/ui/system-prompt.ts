@@ -20,7 +20,7 @@ const estimate = (text: string): string => `${approx(text)} tokens`;
  *  and not the session's directory or one above it, whose `AGENTS.md` is a project's. */
 const labelOf = (block: SystemPrompt["blocks"][number], cwd: string): string => {
   const dir = /^(.*\/chains\/[^/]+)\/AGENTS\.md$/.exec(block.path ?? "")?.[1];
-  return dir !== undefined && !`${cwd}/`.startsWith(`${dir}/`) ? "Chain charter" : block.label;
+  return dir !== undefined && !`${cwd}/`.startsWith(`${dir}/`) ? "Bot charter" : block.label;
 };
 
 /** The reading modal, full-screen within the safe area below md; the Charter dialog wears it too. */

@@ -50,7 +50,7 @@ it("opens at once on the chain's file, and saves nothing until the text changes"
   expect(dialog.open).toBe(true);
   expect(api.getJson).toHaveBeenCalledWith("/api/chains/c1/charter", expect.any(String));
   expect(dialog.textContent).toContain("Parsers");
-  expect(dialog.textContent).toContain("chains/c1/AGENTS.md · read by this chain's main session from its next session");
+  expect(dialog.textContent).toContain("chains/c1/AGENTS.md · read by this bot's main session from its next session");
   expect(area(dialog).disabled).toBe(true);
   expect(area(dialog).placeholder).toBe("Focus: …\nDefault repo: …\nSkills: …\nModels: …");
   // CONTROL's size, swapped for a phone's: a CONTROL of another size would leave the swap undone, and iOS zooming.

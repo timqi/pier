@@ -207,16 +207,38 @@ export const HOLD_MS = 450;
 export const HOLD_SLOP = 8;
 const FLASH_MS = 700;
 
+/** A press held still for HOLD_MS calls `fire`; moving past HOLD_SLOP, letting go
+ *  or leaving cancels it. `touch` takes a primary finger's press only. The result
+ *  ends a press under way, saying whether there was one. */
+export function onHold(el: HTMLElement, fire: () => void, touch = false): () => boolean {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let from: { x: number; y: number } | null = null;
+  const stop = (): boolean => {
+    clearTimeout(timer);
+    const pressing = from !== null;
+    from = null;
+    return pressing;
+  };
+  el.addEventListener("pointerdown", (ev) => {
+    stop();
+    if (touch && (ev.pointerType !== "touch" || !ev.isPrimary)) return;
+    from = { x: ev.clientX, y: ev.clientY };
+    timer = setTimeout(() => { stop(); fire(); }, HOLD_MS);
+  });
+  el.addEventListener("pointermove", (ev) => {
+    if (from && Math.hypot(ev.clientX - from.x, ev.clientY - from.y) > HOLD_SLOP) stop();
+  });
+  for (const name of ["pointerup", "pointercancel", "pointerleave"]) el.addEventListener(name, stop);
+  return stop;
+}
+
 /** The copy affordance for a span too small to carry a button: press and hold
  *  it, mouse or finger, and it copies itself and flashes the outcome in place.
  *  A press that moves is a selection and cancels; a hold swallows the click it
  *  would have been, so it must be wired *before* any click handler of its own. */
 export function holdToCopy(el: HTMLElement, text: () => string): void {
-  let timer: ReturnType<typeof setTimeout> | undefined;
   let fade: ReturnType<typeof setTimeout> | undefined;
-  let from = { x: 0, y: 0 };
   let held = false;
-  const stop = (): void => clearTimeout(timer);
   el.dataset.hold = ""; // a row's own hold (row-gestures.ts) stands down on it
   // The outcome where the gesture happened: no toast, and no layout shift. A
   // second hold restarts the flash instead of inheriting the first one's fade.
@@ -226,19 +248,11 @@ export function holdToCopy(el: HTMLElement, text: () => string): void {
     clearTimeout(fade);
     fade = setTimeout(() => el.classList.remove(tone), FLASH_MS);
   };
-  el.addEventListener("pointerdown", (ev) => {
-    held = false;
-    from = { x: ev.clientX, y: ev.clientY };
-    stop();
-    timer = setTimeout(() => {
-      held = true;
-      void copy(text()).then(() => flash("bg-emerald-100"), () => flash("bg-red-100"));
-    }, HOLD_MS);
+  el.addEventListener("pointerdown", () => { held = false; });
+  onHold(el, () => {
+    held = true;
+    void copy(text()).then(() => flash("bg-emerald-100"), () => flash("bg-red-100"));
   });
-  el.addEventListener("pointermove", (ev) => {
-    if (Math.hypot(ev.clientX - from.x, ev.clientY - from.y) > HOLD_SLOP) stop();
-  });
-  for (const name of ["pointerup", "pointercancel", "pointerleave"]) el.addEventListener(name, stop);
   el.addEventListener("click", (ev) => {
     if (!held) return;
     ev.preventDefault();

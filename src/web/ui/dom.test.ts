@@ -3,7 +3,7 @@
 // chat markdown's CJK strong emphasis.
 
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { agoLabel, markdownBox, noteDownloads, stampTime } from "./dom.js";
+import { agoLabel, holdToCopy, markdownBox, noteDownloads, stampTime } from "./dom.js";
 import { FakeElement, installDom } from "./dom.testkit.js";
 
 // The sanitizer wants a real DOM; what is under test is the parse in front of it.
@@ -114,4 +114,36 @@ describe("noteDownloads", () => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
+});
+
+// The hold is onHold's, which a bot's slot shares: still for 450ms fires, a move past the slop or a release does not.
+it("copies a span held still, eats the click the hold would have been, and leaves a moved or short press alone", async () => {
+  vi.useFakeTimers();
+  const doc = installDom();
+  const writeText = vi.fn(async () => {});
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  const code = doc.createElement("code");
+  holdToCopy(code as never, () => "npm test");
+  const at = (type: string, x = 10): Event => {
+    const ev = Object.assign(new Event(type, { cancelable: true }), { clientX: x, clientY: 10 });
+    code.dispatchEvent(ev);
+    return ev;
+  };
+  at("pointerdown");
+  at("pointermove", 30);
+  vi.advanceTimersByTime(450);
+  at("pointerdown");
+  vi.advanceTimersByTime(200);
+  at("pointerup");
+  vi.advanceTimersByTime(450);
+  expect(writeText).not.toHaveBeenCalled();
+  expect(at("click").defaultPrevented).toBe(false);
+  at("pointerdown");
+  at("pointermove", 14);
+  vi.advanceTimersByTime(450);
+  expect(writeText).toHaveBeenCalledWith("npm test");
+  expect(at("click").defaultPrevented).toBe(true);
+  await vi.runAllTimersAsync();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
 });

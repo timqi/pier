@@ -1,11 +1,11 @@
-// The chain list (docs/plans/30-multi-chain.md §列表): one set of rows, floated
+// The bot grid (docs/plans/40-ui-refresh.md §1): one set of slots, floated
 // from the bar's title and docked as the wide screen's left rail.
 
-import { Ellipsis, Plus } from "lucide";
 import { failure, sendJson } from "./api.js";
-import { $, h } from "./dom.js";
-import { icon } from "./icons.js";
-import { closeMenu, listStep, openMenu, openPanel, walkRows } from "./menu.js";
+import { $, h, onHold } from "./dom.js";
+import { input, field as labelled, swatches, textInput } from "./form.js";
+import { closeMenu, listStep, openMenu, openPanel, walkRows, type MenuItem } from "./menu.js";
+import { eatNextClick } from "./row-gestures.js";
 import { chord, modalOpen } from "./shortcut.js";
 import { openCharter } from "./charter.js";
 import type { ChainInfo, ChainList } from "../types.js";
@@ -31,7 +31,7 @@ interface ChainsDeps {
 let deps: ChainsDeps;
 
 const rail = $("#chain-rail");
-/** The rail's chain section; its items section is the drawer's (`renderDrawer`). */
+/** The rail's bot section; its items section is the drawer's (`renderDrawer`). */
 const railChains = $("#rail-chains");
 /** ⌘B, the sidebar's key; the ⋯ menu's Sidebar row teaches it (session-header.ts). */
 export const SIDEBAR_KEY = "b";
@@ -45,81 +45,139 @@ const DOCKED = "(width >= 64rem)";
 let floated: HTMLElement | null = null;
 
 // One state for both surfaces; a surface with a focused field is not redrawn under it.
-/** The name being created, drawn as a row before the server answers. */
-let pending: string | null = null;
-let creating: { value: string; error?: string } | null = null;
 let renaming: { id: string; value: string; error?: string } | null = null;
 let archivedOpen = false;
 /** A refused archive or unarchive, said where it was asked. */
 let notice: string | null = null;
+/** The open Appearance panel's preview, repainted as the list changes under it. */
+let appearance: { id: string; preview: HTMLElement } | null = null;
 
 const active = (): ChainInfo[] => deps.list()?.chains.filter((c) => c.archivedAt === undefined) ?? [];
 const archived = (): ChainInfo[] => deps.list()?.chains.filter((c) => c.archivedAt !== undefined) ?? [];
+const byId = (id: string | undefined): ChainInfo | undefined => deps.list()?.chains.find((c) => c.id === id);
 
-/** Sky: the head is replying; amber: something waits on you there; a still sky running dot: an item of it is under way. */
-function dotOf(c: ChainInfo): HTMLElement {
-  const dot = h("span", "chain-dot h-2 w-2 flex-none rounded-full");
-  if (c.head?.state === "streaming") dot.classList.add("bg-sky-500");
-  else if (c.waiting > 0 || c.unread) dot.classList.add("bg-amber-500");
-  else if (deps.running(c.id)) dot.classList.add("bg-sky-500", "running-dot");
-  return dot;
-}
-
-const ROW = "chain-row group flex items-center";
-/** The dot slot stays on an idle row: it puts every name on the items' text line. */
-const PICK = "chain-open flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left";
 const SMALL = "cursor-pointer rounded-md px-2 py-1 text-[0.8125rem] text-neutral-600 hover:bg-(--row-hover)";
 
-function field(value: string, label: string, save: (v: string) => void, edit: (v: string) => void, cancel: () => void): HTMLInputElement {
-  const input = h("input", "w-full rounded-lg border border-neutral-200 bg-white px-2.5 py-1.5 text-sm text-neutral-900") as HTMLInputElement;
-  input.value = value;
-  input.placeholder = "Name";
+const segmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+/** The name's first grapheme, capitalised: `Pier dev` → `P`, `审计` → `审`. */
+const initial = (name: string): string =>
+  ((segmenter ? segmenter.segment(name.trim())[Symbol.iterator]().next().value?.segment : [...name.trim()][0]) ?? "").toUpperCase();
+const EMOJI = /\p{Extended_Pictographic}/u;
+
+/** A bot's face: its glyph, else its name's first letter capitalised, on its ramp's
+ *  600 in white, an emoji on the ramp's 100. The size is the place's (style.css). */
+export function botFace(c: Pick<ChainInfo, "name" | "accent" | "glyph">): HTMLElement {
+  const glyph = c.glyph ?? initial(c.name);
+  const face = h("span", "bot-face", glyph);
+  face.dataset.accent = c.accent;
+  face.toggleAttribute("data-emoji", EMOJI.test(glyph));
+  face.setAttribute("aria-hidden", "true");
+  return face;
+}
+
+/** Top right what waits on you — the count, else an unread dot; bottom right a
+ *  still sky dot while it replies, a ring while an item of it runs. */
+function badges(c: ChainInfo): { marks: HTMLElement[]; words: string[] } {
+  const marks: HTMLElement[] = [];
+  const words: string[] = [];
+  if (c.waiting > 0) {
+    marks.push(h("span", "bot-badge bot-count", String(c.waiting)));
+    words.push(`${c.waiting} waiting`);
+  } else if (c.unread) {
+    marks.push(h("span", "bot-badge bot-unread"));
+    words.push("unread");
+  }
+  if (c.head?.state === "streaming") {
+    marks.push(h("span", "bot-badge bot-replying"));
+    words.push("replying");
+  } else if (deps.running(c.id)) {
+    marks.push(h("span", "bot-badge bot-running"));
+    words.push("an item running");
+  }
+  return { marks, words };
+}
+
+function paintSlot(slot: HTMLElement, c: ChainInfo): void {
+  const { marks, words } = badges(c);
+  slot.dataset.accent = c.accent;
+  slot.replaceChildren(h("span", "bot-avatar", botFace(c), ...marks), h("span", "bot-name", c.name));
+  slot.title = c.name;
+  slot.setAttribute("aria-label", [c.name, ...words].join(" · "));
+  if (c.id === deps.current()) slot.setAttribute("aria-current", "page");
+  else slot.removeAttribute("aria-current");
+}
+
+/** A slot kept across redraws by its bot: an open menu stays anchored to it, a hold in flight keeps its timer. */
+const slots = new WeakMap<HTMLElement, Map<string, HTMLElement>>();
+
+function slotOf(c: ChainInfo, root: HTMLElement): HTMLElement {
+  let mine = slots.get(root);
+  if (!mine) slots.set(root, (mine = new Map()));
+  let slot = mine.get(c.id);
+  if (!slot) {
+    slot = h("button", "bot-slot");
+    slot.setAttribute("type", "button");
+    slot.dataset.chain = c.id;
+    wireSlot(slot, root);
+    mine.set(c.id, slot);
+  }
+  paintSlot(slot, c);
+  return slot;
+}
+
+/** Click picks; right click, the keyboard's menu key and a held finger open its menu. */
+function wireSlot(slot: HTMLElement, root: HTMLElement): void {
+  const menu = (): void => {
+    const c = byId(slot.dataset.chain);
+    if (c) openMenu(slot, botMenu(c, slot, root), c.name);
+  };
+  const hold = (): void => {
+    eatNextClick();
+    navigator.vibrate?.(10);
+    menu();
+  };
+  const endPress = onHold(slot, hold, true);
+  slot.onclick = () => { if (slot.dataset.chain) choose(slot.dataset.chain); };
+  slot.addEventListener("contextmenu", (ev) => {
+    ev.preventDefault();
+    // Android's own hold arrives as a contextmenu too; the hold's menu is the one it gets.
+    if (endPress()) hold();
+    else if (slot.getAttribute("aria-expanded") !== "true") menu();
+  });
+}
+
+/** A bot's menu, on its slot and, for the current one, in the bar's ⋯ (session-header.ts).
+ *  `root` is the surface it was asked from: the rail, else the floated list. */
+function botMenu(c: ChainInfo, anchor: HTMLElement, root: HTMLElement | null): MenuItem[] {
+  return [
+    { label: "Rename…", onSelect: () => { closeMenu(); renaming = { id: c.id, value: c.name }; reopen(root); focusField(); } },
+    { label: "Appearance…", onSelect: () => openAppearance(c, anchor) },
+    { label: "Charter…", onSelect: () => { closeMenu(); openCharter(c); } },
+    { label: "Archive", onSelect: () => { closeMenu(); void archive(c, root); } },
+  ];
+}
+
+/** The bar's ⋯ for the current bot: what a slot's menu offers, said on the rail when it is on screen. */
+export const currentBotMenu = (c: ChainInfo, anchor: HTMLElement): MenuItem[] => botMenu(c, anchor, shown(rail) ? rail : null);
+
+/** Rename's field under the grid: ↵ saves, Esc puts the grid back as it was. */
+function nameField(value: string, label: string, save: (v: string) => void, edit: (v: string) => void, cancel: () => void): HTMLElement {
+  const input = textInput(value, "Name", edit);
   input.maxLength = 40;
   input.setAttribute("aria-label", label);
-  input.oninput = () => edit(input.value);
   input.onkeydown = (ev) => {
     if (ev.isComposing) return;
     if (ev.key === "Enter" && input.value.trim()) { ev.preventDefault(); save(input.value.trim()); }
-    // The field's own Esc: the list stays open, the row goes back to what it was.
+    // The field's own Esc: the list stays open, the grid goes back to what it was.
     if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); cancel(); }
   };
-  return input;
+  return labelled("Name", input);
 }
 
 const error = (text: string): HTMLElement => h("p", "px-2 pt-1 text-xs text-red-600", text);
 
-/** A row in `root`; a redraw keeps the ⋯ an open menu is anchored to, so Esc still finds it. */
-function row(c: ChainInfo, root: HTMLElement): HTMLElement {
-  const li = h("li", ROW);
-  li.dataset.chain = c.id;
-  if (renaming?.id === c.id) {
-    const r = renaming;
-    li.append(h("div", "min-w-0 flex-1 px-2 py-0.5",
-      // Forced: the focus is still in the field, which an unforced draw leaves alone.
-      field(r.value, `Rename ${c.name}`, (name) => void rename(c, name), (v) => { r.value = v; }, () => { renaming = null; draw(true); }),
-      ...(r.error ? [error(r.error)] : [])));
-    return li;
-  }
-  const pick = h("button", PICK, dotOf(c), h("span", "chain-name min-w-0 flex-1 text-sm text-neutral-900", c.name),
-    ...(c.waiting ? [h("span", "flex-none text-xs text-neutral-500", `${c.waiting} waiting`)] : []));
-  pick.setAttribute("type", "button");
-  if (c.id === deps.current()) pick.setAttribute("aria-current", "page");
-  pick.onclick = () => choose(c.id);
-  const more = root.querySelector<HTMLElement>(`[data-chain="${c.id}"]`)?.querySelector<HTMLElement>('.chain-more[aria-expanded="true"]')
-    ?? h("button", "chain-more icon-btn text-neutral-500", icon(Ellipsis, "h-3.5 w-3.5"));
-  more.setAttribute("type", "button");
-  more.setAttribute("aria-label", `Actions for ${c.name}`);
-  more.onclick = () => openMenu(more, [
-    { label: "Rename…", onSelect: () => { closeMenu(); renaming = { id: c.id, value: c.name }; reopen(root); focusField(); } },
-    { label: "Charter…", onSelect: () => { closeMenu(); openCharter(c); } },
-    { label: "Archive", onSelect: () => { closeMenu(); void archive(c, root); } },
-  ], c.name);
-  li.append(pick, more);
-  return li;
-}
-
-/** The floated list is one panel with the row menu, so what the menu led to is shown by opening it again. */
-function reopen(root: HTMLElement): void {
+/** The floated list is one panel with the slot menu, so what the menu led to is shown by opening it again. */
+function reopen(root: HTMLElement | null): void {
   if (root === rail) draw(true);
   else openChains();
 }
@@ -128,23 +186,23 @@ function archivedRow(c: ChainInfo): HTMLElement {
   const back = h("button", SMALL, "Unarchive");
   back.setAttribute("aria-label", `Unarchive ${c.name}`);
   back.onclick = () => void unarchiveRow(c);
-  return h("li", "flex items-center gap-2 py-1 pl-8 pr-2", h("span", "chain-name min-w-0 flex-1 text-sm text-neutral-500", c.name), back);
+  return h("li", "flex items-center gap-2 py-1 pl-2 pr-2", h("span", "chain-name min-w-0 flex-1 text-sm text-neutral-500", c.name), back);
 }
 
-/** The list into `root`: active rows by recency, New chain…, then the archived, folded. */
+/** The grid into `root`: active bots by creation, Rename's field under them, then the archived, folded. */
 function fill(root: HTMLElement): void {
-  const rows = h("ul", "", ...active().map((c) => row(c, root)));
-  rows.dataset.list = ""; // the arrows' walk (menu.ts listIn)
-  if (pending) rows.prepend(h("li", `${ROW} opacity-60`, h("span", PICK, h("span", "h-2 w-2 flex-none"), h("span", "chain-name text-sm", pending))));
-  // One field for both surfaces, where the pending row is drawn: atop the rail's list, as a row at the floated list's end.
-  const create = creating
-    ? h("div", "px-2 py-0.5", field(creating.value, "New chain name", (name) => void make(name),
-      (v) => { if (creating) creating.value = v; }, () => { creating = null; draw(true); }), ...(creating.error ? [error(creating.error)] : []))
-    : h("button", `${PICK} chain-new w-full text-sm text-neutral-600`,
-      // The dot's slot, the + centred on it, so the label sits on the names' line.
-      h("span", "flex h-2 w-2 flex-none items-center justify-center", icon(Plus, "h-3.5 w-3.5 flex-none")), "New chain…");
-  if (!creating) create.onclick = () => startCreate();
-  const parts: HTMLElement[] = [...(root === rail ? [create, rows] : [rows, create]), ...(notice ? [error(notice)] : [])];
+  const grid = h("div", "bot-grid", ...active().map((c) => slotOf(c, root)));
+  grid.dataset.list = ""; // the arrows' walk (menu.ts listIn)
+  const parts: HTMLElement[] = [grid];
+  const r = renaming;
+  const named = byId(r?.id);
+  if (r && named) {
+    parts.push(h("div", "px-2 pt-2",
+      // Forced: the focus is still in the field, which an unforced draw leaves alone.
+      nameField(r.value, `Rename ${named.name}`, (name) => void rename(named, name), (v) => { r.value = v; }, () => { renaming = null; draw(true); }),
+      ...(r.error ? [error(r.error)] : [])));
+  }
+  if (notice) parts.push(error(notice));
   const old = archived();
   if (old.length) {
     const fold = h("button", `${SMALL} w-full text-left text-xs`, `Archived · ${old.length}`);
@@ -153,16 +211,11 @@ function fill(root: HTMLElement): void {
     // The rail's Items section opens on a line of its own, so the fold is the list's plain tail there.
     parts.push(...(root === rail ? [] : [h("hr", "my-1 border-neutral-200")]), fold, ...(archivedOpen ? [h("ul", "", ...old.map(archivedRow))] : []));
   }
-  // The rail names its sections, New chain the head's +; the floated list is the chains alone.
+  // The rail names its sections; the floated list is the bots alone.
   if (root === rail) {
-    const label = h("span", "", "Chains");
+    const label = h("span", "", "Bots");
     label.id = "rail-chains-head"; // the section's `aria-labelledby`
-    const add = h("button", "icon-btn ml-auto", icon(Plus, "h-3.5 w-3.5"));
-    add.setAttribute("type", "button");
-    add.setAttribute("aria-label", "New chain");
-    add.title = "New chain";
-    add.onclick = () => startCreate();
-    railChains.replaceChildren(h("div", "rail-head", label, add), ...(creating ? parts : parts.slice(1)));
+    railChains.replaceChildren(h("div", "rail-head", label), ...parts);
   }
   else root.replaceChildren(...parts);
 }
@@ -177,10 +230,9 @@ function draw(force = false): void {
   for (const root of [rail, floated]) {
     if (!shown(root) || (!force && typing(root))) continue;
     const focused = root.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
-    const at = focused?.closest<HTMLElement>("[data-chain]")?.dataset.chain;
-    const which = focused?.classList.contains("chain-more") ? ".chain-more" : ".chain-open";
+    const at = focused?.dataset.chain;
     fill(root);
-    if (at) root.querySelector(`[data-chain="${at}"]`)?.querySelector<HTMLElement>(which)?.focus({ preventScroll: true });
+    if (at) root.querySelector<HTMLElement>(`[data-chain="${at}"]`)?.focus({ preventScroll: true });
   }
 }
 
@@ -190,6 +242,8 @@ export function renderChains(): void {
   const was = sidebarDocked();
   rail.toggleAttribute("data-on", deps.list() !== null && localStorage.getItem(RAIL) !== "off");
   draw();
+  const shownFace = appearance?.preview.isConnected ? byId(appearance.id) : undefined;
+  if (shownFace) appearance?.preview.replaceChildren(botFace(shownFace));
   if (sidebarDocked() !== was) deps.docked();
 }
 
@@ -213,7 +267,7 @@ export function toggleSidebar(): void {
 
 const focusField = (): void => (shown(floated) ? floated : rail).querySelector<HTMLInputElement>("input")?.focus();
 
-/** The current chain too: from Settings or an item view, its row is the way back to the conversation. */
+/** The current bot too: from Settings or an item view, its slot is the way back to the conversation. */
 function choose(id: string): void {
   closeMenu();
   deps.go(id);
@@ -227,38 +281,50 @@ export function openChains(): void {
   const root = h("div", "chain-list w-[min(20rem,calc(100vw-2rem))] max-sm:w-full font-sans");
   floated = root;
   fill(root);
-  openPanel(anchor, root, "Chains").setAttribute("aria-label", "Chains");
+  openPanel(anchor, root, "Bots").setAttribute("aria-label", "Bots");
   root.querySelector<HTMLElement>("[aria-current]")?.focus({ preventScroll: true });
 }
 
-/** The field of New chain… and the Chains head's +; ⌘⇧O opens the list on it when no list is on screen. */
-function startCreate(): void {
-  creating = { value: "" };
-  if (!shown(floated) && !shown(rail)) openChains();
-  draw(true);
-  focusField();
-}
-
-async function make(name: string): Promise<void> {
-  pending = name;
-  creating = null;
-  draw(true);
-  const res = await sendJson("/api/chains", { name });
-  pending = null;
-  if (!res.ok) {
-    creating = { value: name, error: await failure(res, "Could not create the chain") };
-    draw(true);
-    return focusField();
-  }
-  const made = (await res.json()) as ChainInfo;
-  deps.refresh();
-  choose(made.id);
+/** Appearance…: the face, its letter or emoji and its colour, each change written at
+ *  once; the preview and the grid follow the list the change event re-reads. */
+function openAppearance(c: ChainInfo, anchor: HTMLElement): void {
+  const preview = h("span", "flex");
+  appearance = { id: c.id, preview };
+  preview.append(botFace(c));
+  const said = h("p", "text-[12px] text-red-600");
+  said.setAttribute("role", "alert");
+  const write = async (body: { accent?: string; glyph?: string | null }): Promise<boolean> => {
+    said.textContent = "";
+    const res = await sendJson(`/api/chains/${c.id}`, body, "PATCH");
+    if (!res.ok) said.textContent = await failure(res, "Could not change the bot");
+    else deps.refresh();
+    return res.ok;
+  };
+  // The server judges "one grapheme"; a refusal stays said until the next keystroke.
+  // An IME's composition is not a pick: its end is.
+  const glyph = input(c.glyph ?? "");
+  glyph.placeholder = initial(c.name);
+  const save = (): void => void write({ glyph: glyph.value.trim() || null });
+  glyph.oninput = (ev) => { if (!(ev as InputEvent).isComposing) save(); };
+  glyph.addEventListener("compositionend", save);
+  glyph.setAttribute("aria-label", "Letter or emoji");
+  const colours = h("div", "");
+  const paintColours = (accent: string): void => {
+    colours.replaceChildren(swatches(Object.entries(deps.list()?.accents ?? {}), accent, (picked) => void write({ accent: picked }).then((ok) => {
+      if (!ok) paintColours(byId(c.id)?.accent ?? accent);
+    })));
+  };
+  paintColours(c.accent);
+  const content = h("div", "flex w-80 max-w-full flex-col gap-4 p-2",
+    h("div", "flex items-center gap-3", preview, h("span", "min-w-0 truncate text-sm font-medium text-neutral-900", c.name)),
+    labelled("Letter or emoji", glyph, { hint: "Empty for the name's first letter." }), labelled("Colour", colours), said);
+  openPanel(anchor, content, "Appearance").setAttribute("aria-label", `Appearance of ${c.name}`);
 }
 
 async function rename(c: ChainInfo, name: string): Promise<void> {
   const res = await sendJson(`/api/chains/${c.id}`, { name }, "PATCH");
   if (!res.ok) {
-    renaming = { id: c.id, value: name, error: await failure(res, "Could not rename the chain") };
+    renaming = { id: c.id, value: name, error: await failure(res, "Could not rename the bot") };
     draw(true);
     return focusField();
   }
@@ -269,7 +335,7 @@ async function rename(c: ChainInfo, name: string): Promise<void> {
 
 /** Open items ask first (§归档): the server says how many, the confirm repeats it.
  *  A refusal is said on the surface that asked, the floated list reopened for it. */
-async function archive(c: ChainInfo, root: HTMLElement): Promise<void> {
+async function archive(c: ChainInfo, root: HTMLElement | null): Promise<void> {
   notice = null;
   let res = await sendJson(`/api/chains/${c.id}`, { archived: true }, "PATCH");
   if (res.status === 409) {
@@ -278,10 +344,10 @@ async function archive(c: ChainInfo, root: HTMLElement): Promise<void> {
     if (!window.confirm(`Archive ${c.name}? It has ${open} open item${open === 1 ? "" : "s"}; they stay in the status panel, tagged archived.`)) return;
     res = await sendJson(`/api/chains/${c.id}`, { archived: true, force: true }, "PATCH");
   }
-  if (!res.ok) return say(await failure(res, "Could not archive the chain"), root);
+  if (!res.ok) return say(await failure(res, "Could not archive the bot"), root);
   deps.refresh();
   // The pane leaves an archived chain for the first one, as `/chain archive` does.
-  const next = active().filter((x) => x.id !== c.id).sort((a, b) => a.createdAt - b.createdAt)[0];
+  const next = active().find((x) => x.id !== c.id);
   if (c.id === deps.current() && next) deps.go(next.id);
   else draw(true);
 }
@@ -289,7 +355,7 @@ async function archive(c: ChainInfo, root: HTMLElement): Promise<void> {
 /** Back into the active list. */
 export async function unarchive(id: string): Promise<string | null> {
   const res = await sendJson(`/api/chains/${id}`, { archived: false }, "PATCH");
-  if (!res.ok) return failure(res, "Could not unarchive the chain");
+  if (!res.ok) return failure(res, "Could not unarchive the bot");
   deps.refresh();
   return null;
 }
@@ -299,7 +365,7 @@ async function unarchiveRow(c: ChainInfo): Promise<void> {
   if (why) say(why);
 }
 
-function say(text: string, root: HTMLElement = rail): void {
+function say(text: string, root: HTMLElement | null = rail): void {
   if (root !== rail && !shown(floated)) openChains();
   notice = text;
   draw(true);
@@ -317,7 +383,7 @@ function cycle(step: 1 | -1): void {
 export function initChains(d: ChainsDeps): void {
   deps = d;
   // The rail walks by the arrows as the floated list does in menu.ts, within the
-  // section the focus is in: Chains or Items (drawer.ts), Tab between them.
+  // section the focus is in: Bots or Items (drawer.ts), Tab between them.
   rail.addEventListener("keydown", (ev) => {
     const focused = document.activeElement;
     const section = (rail.contains(focused) ? focused?.closest<HTMLElement>("section") : null) ?? rail;
@@ -327,7 +393,6 @@ export function initChains(d: ChainsDeps): void {
   });
   chord("shift+[", () => cycle(-1), modalOpen);
   chord("shift+]", () => cycle(1), modalOpen);
-  chord("shift+o", startCreate, modalOpen);
   chord(SIDEBAR_KEY, toggleSidebar, modalOpen);
   // A window resized across 64rem docks or floats the list; the title follows.
   window.matchMedia(DOCKED).addEventListener("change", () => { draw(); deps.docked(); });

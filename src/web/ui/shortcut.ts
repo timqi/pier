@@ -15,7 +15,7 @@ const SHIFT = APPLE ? "⇧" : "Shift+";
 /** Whether the platform's command key, and no other, is held. */
 export const commandKey = (ev: KeyboardEvent): boolean => (APPLE ? ev.metaKey && !ev.ctrlKey : ev.ctrlKey && !ev.metaKey);
 
-// `"k"` or `"shift+o"`.
+// `"k"` or `"shift+p"`.
 const parse = (spec: string): { key: string; shift: boolean } =>
   spec.startsWith("shift+") ? { key: spec.slice(6), shift: true } : { key: spec, shift: false };
 

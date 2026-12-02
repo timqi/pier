@@ -5,6 +5,7 @@
 import { randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { transact } from "../db.js";
+import { ACCENTS, DEFAULT_ACCENT } from "../settings.js";
 
 export interface ChainRow { id: string; name: string; createdAt: number; archivedAt: number | null }
 
@@ -25,6 +26,17 @@ export class ChainAmbiguous extends Error {}
 const NAME_MAX = 40;
 /** `/chain <word>`'s verbs: a chain so named could never be switched to. */
 const RESERVED = new Set(["new", "rename", "archive"]);
+/** An unset accent's rotation: warm and cool alternate, so neighbours never share a hue. */
+export const BOT_ORDER = ["indigo", "amber", "violet", "emerald", "rose", "teal"] as const;
+
+/** A chain's face as the browser draws it: `accent` always resolved, `glyph` absent for the name's first letter. */
+export interface ChainFace { accent: string; glyph?: string }
+/** A face write as it came over the wire: a field left out is kept, `null` goes back to the automatic one; `setFace` judges the rest. */
+export interface FacePatch { accent?: unknown; glyph?: unknown }
+
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+/** Room for the longest emoji sequence (a tag flag is 14 units), not for a letter under endless combining marks. */
+const GLYPH_MAX = 16;
 
 type Row = { id: string; name: string; created_at: number; archived_at: number | null };
 const row = (r: Row): ChainRow => ({ id: r.id, name: r.name, createdAt: r.created_at, archivedAt: r.archived_at });
@@ -65,6 +77,41 @@ export class Chains {
   /** Several writes as one: a refused one leaves the others unwritten. */
   transact<T>(work: () => T): T {
     return transact(this.db, work);
+  }
+
+  /** Every chain's face, archived ones too. The nth created takes the rotation's
+   *  step n from the instance's accent, so Main is the instance's colour and an
+   *  archive never recolours the others. */
+  faces(instanceAccent: string): Map<string, ChainFace> {
+    const rows = this.db.prepare("SELECT id, accent, glyph FROM chains ORDER BY created_at, rowid").all() as
+      { id: string; accent: string | null; glyph: string | null }[];
+    const start = Math.max(0, BOT_ORDER.indexOf((instanceAccent || DEFAULT_ACCENT) as (typeof BOT_ORDER)[number]));
+    return new Map(rows.map((r, n) => [r.id, {
+      accent: r.accent ?? BOT_ORDER[(start + n) % BOT_ORDER.length]!,
+      ...(r.glyph === null ? {} : { glyph: r.glyph }),
+    }]));
+  }
+
+  /** `accent` one of `ACCENTS`, `glyph` exactly one grapheme once trimmed, either null. */
+  setFace(id: string, patch: FacePatch): ChainRow {
+    const chain = this.must(id);
+    const field = (key: keyof FacePatch): string | null | undefined => {
+      const v = patch[key];
+      if (v === undefined || v === null || typeof v === "string") return v;
+      throw new ChainInvalid(`chain: ${key} must be a string or null`);
+    };
+    const accent = field("accent");
+    const glyph = field("glyph");
+    if (typeof accent === "string" && !Object.hasOwn(ACCENTS, accent)) {
+      throw new ChainInvalid(`chain: accent must be one of ${Object.keys(ACCENTS).join(", ")}`);
+    }
+    const trimmed = typeof glyph === "string" ? glyph.trim() : glyph;
+    if (typeof trimmed === "string" && (trimmed.length > GLYPH_MAX || [...GRAPHEMES.segment(trimmed)].length !== 1)) {
+      throw new ChainInvalid("chain: glyph must be one letter or emoji");
+    }
+    if (accent !== undefined) this.db.prepare("UPDATE chains SET accent = ? WHERE id = ?").run(accent, id);
+    if (trimmed !== undefined) this.db.prepare("UPDATE chains SET glyph = ? WHERE id = ?").run(trimmed, id);
+    return chain;
   }
 
   rename(id: string, name: string): ChainRow {

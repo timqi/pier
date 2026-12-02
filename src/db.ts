@@ -491,6 +491,12 @@ const MIGRATIONS: readonly string[] = [
   WHERE json_type(json, '$.chats') = 'text'
     AND iif(json_valid(json ->> '$.chats'), json_type(json ->> '$.chats'), NULL) = 'array';
   `,
+  // 45 — a chain's face (core/chains.ts): an ACCENTS key and one grapheme, NULL for the
+  // creation-order rotation and the name's first letter.
+  `
+  ALTER TABLE chains ADD COLUMN accent TEXT;
+  ALTER TABLE chains ADD COLUMN glyph TEXT;
+  `,
 ];
 
 /** `BEGIN IMMEDIATE`: taking the write lock up front turns a race with another

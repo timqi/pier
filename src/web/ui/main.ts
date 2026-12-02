@@ -174,7 +174,8 @@ async function loadChain(id: string | null, signal?: AbortSignal): Promise<{ cha
 }
 
 const activeChains = () => chainList?.chains.filter((c) => c.archivedAt === undefined) ?? [];
-const firstChain = (): string | undefined => [...activeChains()].sort((a, b) => a.createdAt - b.createdAt)[0]?.id;
+/** The list is in creation order, Main first. */
+const firstChain = (): string | undefined => activeChains()[0]?.id;
 
 /** `#/conversation`'s chain: the last one viewed while it is active, else the first. */
 function landing(): string | null {
@@ -449,7 +450,7 @@ const refreshSessions = coalesce(async () => {
   const signal = AbortSignal.timeout(READ_MS);
   const [rows, list, next, open] = await Promise.all([
     mustGetJson<SessionInfo[]>("/api/sessions", "Could not load sessions", { signal }),
-    mustGetJson<ChainList>("/api/chains", "Could not load the chains", { signal }),
+    mustGetJson<ChainList>("/api/chains", "Could not load the bots", { signal }),
     loadChain(reading, signal),
     loadOpenItems(signal),
   ]);

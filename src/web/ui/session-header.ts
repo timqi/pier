@@ -10,10 +10,9 @@ import { $, agoLabel, copyBtn, h, stampTime, untitled } from "./dom.js";
 import { headSession, phaseTag, stateDot, type SessionInfo } from "./drawer.js";
 import { closeMenu, openMenu, openPanel, type MenuItem } from "./menu.js";
 import { modelPicker } from "./model-picker.js";
-import { openChains, SIDEBAR_KEY, sidebarDocked, toggleSidebar } from "./chains.js";
+import { botFace, currentBotMenu, openChains, SIDEBAR_KEY, sidebarDocked, toggleSidebar } from "./chains.js";
 import type { ChainInfo } from "../types.js";
 import { openSystemPrompt } from "./system-prompt.js";
-import { openCharter } from "./charter.js";
 import { chord, chordLabel, escapeKey, modalOpen } from "./shortcut.js";
 import { topicColour } from "./topics.js";
 import { modelKey, type ContextUsage, type ModelRef, type ThinkingLevel, type TurnMeta } from "../../core/types.js";
@@ -155,6 +154,7 @@ export function renderHeader(): void {
   chatTitle.textContent = item ?? (conversation
     ? (chain ? `${chain.name}${chain.archivedAt === undefined ? "" : " · archived"}` : "Pier")
     : s ? (s.title ?? untitled(s.cwd)) : (deps.currentId() ?? "no session"));
+  if (chain && !item) chatTitle.prepend(botFace(chain));
   if (item) {
     const dot = h("span", "mr-1.5 inline-block h-2 w-2 rounded-full align-middle");
     dot.style.background = topicColour(item);
@@ -166,7 +166,7 @@ export function renderHeader(): void {
   if (list) chatTitle.append(icon(ChevronDown, "ml-1 inline-block h-3.5 w-3.5 align-middle text-neutral-500"));
   if (chatTitle.localName === "button") (chatTitle as HTMLButtonElement).disabled = !s && !list;
   chatTitle.classList.toggle("cursor-pointer", !plain && (!!s || list));
-  chatTitle.title = list ? "Chains" : s && !plain ? "Session info" : "";
+  chatTitle.title = list ? "Bots" : s && !plain ? "Session info" : "";
   if (list) chatTitle.setAttribute("aria-haspopup", "dialog");
   else chatTitle.removeAttribute("aria-haspopup");
   const anchor = chatTitle;
@@ -481,15 +481,8 @@ function barMenu(anchor: HTMLElement): void {
       onSelect: () => s && void pickModel(anchor, s.id, true),
       ...later,
     },
-    // The chain's, so only in its conversation.
-    ...(chain ? [{
-      label: "Charter…",
-      separatorBefore: true,
-      onSelect: () => {
-        closeMenu();
-        openCharter(chain);
-      },
-    }] : []),
+    // The bot's, so only in its conversation: its slot's menu.
+    ...(chain ? currentBotMenu(chain, anchor).map((entry, i) => ({ ...entry, separatorBefore: i === 0 })) : []),
     {
       label: "Sidebar",
       separatorBefore: !chain,

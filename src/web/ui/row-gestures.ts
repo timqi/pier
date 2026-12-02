@@ -106,8 +106,8 @@ export function rowGestures(row: HTMLElement, tools: HTMLElement, node: HTMLElem
  *  the finger by then — the sheet's backdrop, which would close the menu it
  *  just opened — so that one click is eaten wherever it lands. A hold with no
  *  release left (Android's contextmenu after a cancel) must not eat the next
- *  tap's: any new press ends it. */
-function eatNextClick(): void {
+ *  tap's: any new press ends it. A bot slot's hold (chains.ts) is the same gesture. */
+export function eatNextClick(): void {
   const capture = { capture: true }; // Node's EventTarget, the tests' document, misreads a bare `true` on removal
   const eat = (ev: Event): void => {
     ev.preventDefault();

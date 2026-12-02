@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { openDb } from "../db.js";
-import { ChainAmbiguous, ChainArchived, ChainExists, ChainHasOpen, ChainInvalid, Chains } from "./chains.js";
+import { ACCENTS } from "../settings.js";
+import { BOT_ORDER, ChainAmbiguous, ChainArchived, ChainExists, ChainHasOpen, ChainInvalid, Chains } from "./chains.js";
 
 function rig(open: Record<string, number> = {}) {
   // After the migration stamped Main.
@@ -89,6 +90,43 @@ describe("Chains", () => {
     chains.archive(de.id);
     const again = chains.create("De");
     expect(chains.resolve("DE").id).toBe(again.id);
+  });
+
+  it("rotates an unset accent by creation from the instance's, Main its first, an archived chain still counted", () => {
+    const { chains } = rig();
+    const [a, b, c] = ["A", "B", "C"].map((n) => chains.create(n));
+    const accents = (instance: string) => [...chains.faces(instance)].map(([id, f]) => [id, f.accent]);
+    expect(accents("")).toEqual([["main", "indigo"], [a!.id, "amber"], [b!.id, "violet"], [c!.id, "emerald"]]);
+    // Main follows the instance's accent; the others step on from it, wrapping.
+    expect(accents("teal")).toEqual([["main", "teal"], [a!.id, "indigo"], [b!.id, "amber"], [c!.id, "violet"]]);
+    // Archiving one recolours nobody, and it keeps its own.
+    chains.archive(a!.id);
+    expect(accents("")).toEqual([["main", "indigo"], [a!.id, "amber"], [b!.id, "violet"], [c!.id, "emerald"]]);
+    expect(new Set(BOT_ORDER)).toEqual(new Set(Object.keys(ACCENTS)));
+  });
+
+  it("stores a face's accent and one-grapheme glyph, null clearing either, and refuses anything else", () => {
+    const { chains } = rig();
+    const b = chains.create("Security");
+    chains.setFace(b.id, { accent: "rose", glyph: " 🛡️ " });
+    expect(chains.faces("").get(b.id)).toEqual({ accent: "rose", glyph: "🛡️" });
+    // A field left out is kept.
+    chains.setFace(b.id, { glyph: "审" });
+    expect(chains.faces("").get(b.id)).toEqual({ accent: "rose", glyph: "审" });
+    // A family emoji is many code points and one grapheme.
+    chains.setFace(b.id, { glyph: "👨‍👩‍👧" });
+    expect(chains.faces("").get(b.id)?.glyph).toBe("👨‍👩‍👧");
+    // A tag flag, the longest emoji sequence: 14 UTF-16 units.
+    const england = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}";
+    chains.setFace(b.id, { glyph: england });
+    expect(chains.faces("").get(b.id)?.glyph).toBe(england);
+    // A letter under endless combining marks is one grapheme too.
+    for (const glyph of ["", "  ", "ab", "🛡️🛡️", `e${"\u0301".repeat(20)}`]) expect(() => chains.setFace(b.id, { glyph })).toThrow("chain: glyph must be one letter or emoji");
+    for (const accent of ["blue", "Rose", "", "toString"]) expect(() => chains.setFace(b.id, { accent })).toThrow(ChainInvalid);
+    expect(() => chains.setFace(b.id, { glyph: 1 })).toThrow("chain: glyph must be a string or null");
+    expect(() => chains.setFace("nope", { accent: "rose" })).toThrow("chain: no chain nope");
+    chains.setFace(b.id, { accent: null, glyph: null });
+    expect(chains.faces("").get(b.id)).toEqual({ accent: "amber" });
   });
 
   it("words an archived chain's refusal", () => {

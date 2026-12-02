@@ -88,6 +88,8 @@ export function registerInstanceRoutes(
     onUnlocked?: () => void;
     /** The public URL rides in the prompt a session opens with; idle ones are recycled. */
     onSettingsChanged?: () => void;
+    /** Main and every bot without its own colour take theirs from the instance's accent. */
+    onAccentChanged?: () => void;
     /** A passkey is bound to the public URL's host: moving it would lock the operator out. */
     passkeys?: PasskeyStore;
     /** The configuration subscription is on: the model menu is the source's. */
@@ -105,6 +107,7 @@ export function registerInstanceRoutes(
     names = [],
     onUnlocked,
     onSettingsChanged,
+    onAccentChanged,
     onToolsChanged,
     validateCustomTools,
   } = deps;
@@ -336,6 +339,7 @@ export function registerInstanceRoutes(
     const note = toolsChanged ? await onToolsChanged?.() : null;
     // Read when a session opens; the model menu is read per picker call.
     if (body?.publicUrl !== undefined) onSettingsChanged?.();
+    if (body?.accent !== undefined) onAccentChanged?.();
     return c.json({ ...(await instanceSettings()), ...(note ? { toolsSync: note } : {}) });
   });
 

@@ -105,7 +105,7 @@ const latest = () => Stream.all.at(-1)!;
 /** A read of the chain's sessions, named or not. */
 const chainUrl = (url: string) => /^\/api\/continuous(\?|$)/.test(url);
 /** `GET /api/chains`: the one chain. */
-const chainList = () => Response.json({ chains: [{ id: "c1", name: "main", createdAt: 1, unread: false, waiting: 0 }] });
+const chainList = () => Response.json({ chains: [{ id: "c1", name: "main", createdAt: 1, unread: false, waiting: 0, accent: "indigo" }], accents: {} });
 const settled = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 const saidSaved = "charter saved · applies from the next session — /new starts one";
 
@@ -1397,7 +1397,7 @@ describe("the continuous conversation", () => {
 
 describe("chains", () => {
   const info = (id: string, head: string, over: object = {}) =>
-    ({ id, name: id.toUpperCase(), createdAt: id === "c1" ? 1 : 2, unread: false, waiting: 0, head: { sessionId: head, state: "idle" }, ...over });
+    ({ id, name: id.toUpperCase(), createdAt: id === "c1" ? 1 : 2, unread: false, waiting: 0, accent: "indigo", head: { sessionId: head, state: "idle" }, ...over });
   const heads: Record<string, string> = { c1: "h1", c2: "h2" };
   /** A chain's sessions before its head, newest first. */
   let before: Record<string, string[]> = {};
@@ -1427,7 +1427,7 @@ describe("chains", () => {
         const members = [heads[id], ...(before[id] ?? [])].map((sessionId) => ({ sessionId, startedAt: 1, reason: "first" }));
         return Promise.resolve(Response.json({ chainId: id, chain: members, rotateAt: 60_000 }));
       }
-      if (url === "/api/chains") return Promise.resolve(Response.json({ chains: [info("c2", "h2"), info("c1", "h1"), info("c0", "h0", { archivedAt: 5 })] }));
+      if (url === "/api/chains") return Promise.resolve(Response.json({ chains: [info("c1", "h1"), info("c2", "h2"), info("c0", "h0", { archivedAt: 5 })], accents: {} }));
       if (url === "/api/continuous/open") return Promise.resolve(Response.json({ items: open, unlisted: [] }));
       if (url.startsWith("/api/continuous/items/")) return h.itemTurns(url);
       if (url === "/api/sessions/child") return Promise.resolve(Response.json({ id: "child", cwd: "/w", createdAt: 1, state: "idle", chain: "c2" }));
@@ -1465,10 +1465,10 @@ describe("chains", () => {
     expect(h.header.currentId()).toBe("h1");
   });
 
-  // The chain rows read the panel's open items, by chain, and redraw when those change.
+  // The bot slots read the panel's open items, by chain, and redraw when those change.
   it("marks the chain whose open item runs, and unmarks it when the items say it stopped", async () => {
     const laidOut = vi.spyOn(FakeElement.prototype, "getClientRects").mockReturnValue([{}]);
-    const dot = (id: string) => fake(document.querySelector("#rail-chains")!.querySelector(`[data-chain="${id}"]`)!.querySelector(".chain-dot")).classList.contains("running-dot");
+    const dot = (id: string) => fake(document.querySelector("#rail-chains")!.querySelector(`[data-chain="${id}"]`)!).querySelector(".bot-running") !== null;
     const workspace = Stream.all.find((s) => s.url === "/api/events")!;
     workspace.onmessage?.({ data: JSON.stringify({ type: "open-items-changed" }) });
     await settled();

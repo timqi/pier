@@ -511,7 +511,7 @@ describe("workbench server", () => {
   // Every chain's earlier members too: another chain's pane holds only its own, so the row has to say.
   it("names the chain each listed member belongs to", async () => {
     const { app, db, factory } = setup();
-    db.exec("INSERT INTO chains VALUES ('sec', 'security', 2, NULL); INSERT INTO main_chain VALUES ('old', 'main', 1, 'first'), ('s', 'sec', 2, 'first')");
+    db.exec("INSERT INTO chains(id, name, created_at, archived_at) VALUES ('sec', 'security', 2, NULL); INSERT INTO main_chain VALUES ('old', 'main', 1, 'first'), ('s', 'sec', 2, 'first')");
     vi.mocked(factory.list).mockResolvedValue([
       { id: "old", cwd: "/tmp", createdAt: 1 }, { id: "s", cwd: "/tmp", createdAt: 2 }, { id: "free", cwd: "/tmp", createdAt: 3 },
     ]);
@@ -2779,10 +2779,11 @@ describe("the continuous conversation's routes", () => {
 
     it("creates a chain and refuses a bad or taken name", async () => {
       const { app, post, workspace } = chainRig();
-      expect(await listed(app)).toEqual({ chains: [expect.objectContaining({ id: "main", name: "Main", unread: false, waiting: 0 })] });
+      expect(await listed(app)).toEqual({ chains: [expect.objectContaining({ id: "main", name: "Main", unread: false, waiting: 0, accent: "indigo" })],
+        accents: ACCENTS });
       const made = await post("/api/chains", { name: " Design " });
       expect(made.status).toBe(201);
-      expect(await made.json()).toEqual({ id: expect.any(String), name: "Design", createdAt: expect.any(Number), unread: false, waiting: 0 });
+      expect(await made.json()).toEqual({ id: expect.any(String), name: "Design", createdAt: expect.any(Number), unread: false, waiting: 0, accent: "amber" });
       expect(workspace).toContain("chains-changed");
       expect(await listed(app)).not.toHaveProperty("mode");
       const taken = await post("/api/chains", { name: "design" });
@@ -2792,7 +2793,7 @@ describe("the continuous conversation's routes", () => {
       expect((await post("/api/chains", {})).status).toBe(400);
     });
 
-    it("lists active chains newest user message first with their head, waiting count and unread, archived last", async () => {
+    it("lists active chains by creation with their head, waiting count and unread, archived last", async () => {
       const open: OpenItems = { items: [
         { problem: "ask", stage: "", runs: [], status: "waiting on you", chain: { id: "main", name: "Main", archived: false } },
         { problem: "build", stage: "", runs: [], status: "running", chain: { id: "main", name: "Main", archived: false } },
@@ -2801,13 +2802,40 @@ describe("the continuous conversation's routes", () => {
       await post("/api/chains", { name: "Design" });
       await post("/api/chains", { name: "Old" });
       await send(`/api/chains/${await idOf(app, "Old")}`, { archived: true }, "PATCH");
-      // Main spoken to after Design was made: it rises above it.
+      // Design spoken to after Main: a slot keeps its place all the same.
       clock.now = Date.now() + 60_000;
       await post("/api/continuous/messages", { text: "hi" });
+      await post("/api/continuous/messages", { text: "hi", chain: await idOf(app, "Design") });
       const { chains } = await listed(app);
       expect(chains.map((c) => [c.name, c.archivedAt === undefined])).toEqual([["Main", true], ["Design", true], ["Old", false]]);
-      expect(chains[0]).toMatchObject({ lastUserAt: clock.now, head: { sessionId: "m1", state: expect.any(String) }, unread: true, waiting: 1 });
-      expect(chains[1]!.head).toBeUndefined();
+      expect(chains[0]).toMatchObject({ head: { sessionId: "m1", state: expect.any(String) }, unread: true, waiting: 1 });
+      expect(chains[0]).not.toHaveProperty("lastUserAt");
+    });
+
+    it("writes a chain's face: an accent key and one grapheme, null back to automatic, the instance accent leading Main", async () => {
+      const { app, post, send, workspace } = chainRig();
+      await post("/api/chains", { name: "Security" });
+      const id = await idOf(app, "Security");
+      workspace.length = 0;
+      const set = await send(`/api/chains/${id}`, { accent: "violet", glyph: " 🛡️ " }, "PATCH");
+      expect(await set.json()).toMatchObject({ id, accent: "violet", glyph: "🛡️" });
+      expect(workspace).toEqual(["chains-changed"]);
+      // Kept when left out; refused whole when either is wrong.
+      expect(await (await send(`/api/chains/${id}`, { glyph: "S" }, "PATCH")).json()).toMatchObject({ accent: "violet", glyph: "S" });
+      const bad = await send(`/api/chains/${id}`, { accent: "blue" }, "PATCH");
+      expect(bad.status).toBe(400);
+      expect((await bad.json()).error).toMatch(/^chain: accent must be one of indigo, /);
+      const two = await send(`/api/chains/${id}`, { glyph: "ab", name: "Sec" }, "PATCH");
+      expect(await two.json()).toEqual({ error: "chain: glyph must be one letter or emoji" });
+      expect(await idOf(app, "Security")).toBe(id);
+      const typed = await send(`/api/chains/${id}`, { accent: 3 }, "PATCH");
+      expect([typed.status, await typed.json()]).toEqual([400, { error: "chain: accent must be a string or null" }]);
+      const cleared = await send(`/api/chains/${id}`, { accent: null, glyph: null }, "PATCH");
+      expect(await cleared.json()).not.toHaveProperty("glyph");
+      workspace.length = 0;
+      expect((await send("/api/settings", { accent: "teal" }, "PUT")).status).toBe(200);
+      expect(workspace).toEqual(["chains-changed"]);
+      expect((await listed(app)).chains.map((c) => c.accent)).toEqual(["teal", "indigo"]);
     });
 
     it("renames, archives once the open items are confirmed, and unarchives", async () => {
