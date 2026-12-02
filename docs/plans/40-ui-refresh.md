@@ -1,6 +1,6 @@
 # 40 — Bot 身份、主色与动效
 
-**已定稿**（2026-12-02），已实施：P1 `0eb4f30a`、P1b `6a37430d`、P3 `57b8e61b`、P2 `e1f218a9`。worktree `pier.ui-refresh`（分支 `ui-refresh`，基线 `034865c4`）。只动 `web/`、`core/chains.ts`、`db.ts`；`native/` 不动。
+**已定稿**（2026-12-02），已实施。worktree `pier.ui-refresh`（分支 `ui-refresh`，基线 `034865c4`）。动 `web/`、`core/chains.ts`、`db.ts`，以及 §9 的 `cli.ts`、`socket.ts`、`main.ts`、`agent/roles.ts`、`skills/pier-help`；`native/` 不动。
 
 字号、阅读列、行高、平面材质沿用 [33](33-ui-restyle.md) 和 [34](34-sidebar-polish.md)，一个像素不改。本文只加三样：chain 在界面上是一个有名字、头像和主色的 **bot**；这个主色贯穿它的侧栏行、对话、事项和状态面板；三处动效（气泡进入、流式光标、发送反馈）。
 

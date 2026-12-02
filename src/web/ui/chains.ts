@@ -24,7 +24,7 @@ interface ChainsDeps {
   anchor: () => HTMLElement;
   /** The docked sidebar came on or went off screen: the bar's title changes shape (session-header.ts). */
   docked: () => void;
-  /** An item open in the chain is running or queued, as the open items say. */
+  /** An item open in the chain is running, as the open items say. */
   running: (id: string) => boolean;
 }
 
