@@ -1,8 +1,8 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { openDb } from "../db.js";
 import { Secrets } from "../secrets.js";
 import { PiConfigStore } from "./config.js";
@@ -143,14 +143,26 @@ describe("provider attribution", () => {
     { provider: "opencode", id: "big-pickle", names: ["x-opencode-client"] },
     { provider: "opencode-go", id: "deepseek-v4-pro", names: ["x-opencode-client"] },
   ])("omits Pi defaults and preserves explicit headers for $provider", async ({ provider, id, names }) => {
+    const agentDir = mkdtempSync(join(tmpdir(), "pier-attribution-"));
+    process.env.PI_CODING_AGENT_DIR = agentDir;
+    onTestFinished(() => {
+      process.env.PI_CODING_AGENT_DIR = dir;
+      rmSync(agentDir, { recursive: true, force: true });
+    });
+    const db = openDb(":memory:");
+    onTestFinished(() => db.close());
+    const secrets = new Secrets(join(agentDir, "master.key"));
+    await secrets.unlock();
+    const agent = new PiAgentFactory(() => "", [], new CredentialStore(db, secrets, agentDir), new PiConfigStore(agentDir));
+
     const server = await endpoint(() => ({
       status: 400,
       type: "application/json",
       body: JSON.stringify({ error: { message: "stubbed" } }),
     }));
     try {
-      const path = join(dir, "models.json");
-      await factory.login(provider, "api_key", {
+      const path = join(agentDir, "models.json");
+      await agent.login(provider, "api_key", {
         signal: AbortSignal.timeout(5_000),
         prompt: async () => "sk-attribution-test",
         notify: () => {},
@@ -158,7 +170,7 @@ describe("provider attribution", () => {
       for (const explicit of [false, true]) {
         const headers = explicit ? Object.fromEntries(names.map((name) => [name.toUpperCase(), `test-${name}`])) : {};
         writeFileSync(path, JSON.stringify({ providers: { [provider]: { baseUrl: server.url, headers } } }));
-        const session = await factory.create({ cwd: dir, model: { provider, id } });
+        const session = await agent.create({ cwd: agentDir, model: { provider, id } });
         try {
           await session.prompt("hello");
         } finally {
