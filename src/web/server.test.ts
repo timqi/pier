@@ -2777,20 +2777,14 @@ describe("the continuous conversation's routes", () => {
     const listed = async (app: Hono) => (await (await app.request("/api/chains")).json()) as ChainList;
     const idOf = async (app: Hono, name: string) => (await listed(app)).chains.find((c) => c.name === name)!.id;
 
-    it("creates a chain and refuses a bad or taken name", async () => {
-      const { app, post, workspace } = chainRig();
+    it("lists Main alone at first, and has no route that creates a chain", async () => {
+      const { app, post, chain } = chainRig();
       expect(await listed(app)).toEqual({ chains: [expect.objectContaining({ id: "main", name: "Main", unread: false, waiting: 0, accent: "indigo" })],
         accents: ACCENTS });
-      const made = await post("/api/chains", { name: " Design " });
-      expect(made.status).toBe(201);
-      expect(await made.json()).toEqual({ id: expect.any(String), name: "Design", createdAt: expect.any(Number), unread: false, waiting: 0, accent: "amber" });
-      expect(workspace).toContain("chains-changed");
-      expect(await listed(app)).not.toHaveProperty("mode");
-      const taken = await post("/api/chains", { name: "design" });
-      expect(taken.status).toBe(409);
-      expect(await taken.json()).toEqual({ error: 'chain: "design" exists' });
-      expect((await post("/api/chains", { name: "" })).status).toBe(400);
-      expect((await post("/api/chains", {})).status).toBe(400);
+      expect((await post("/api/chains", { name: "Design" })).status).toBe(404);
+      expect(chain.chains.list().map((c) => c.name)).toEqual(["Main"]);
+      chain.chains.create("Design");
+      expect((await listed(app)).chains[1]).toEqual({ id: expect.any(String), name: "Design", createdAt: expect.any(Number), unread: false, waiting: 0, accent: "amber" });
     });
 
     it("lists active chains by creation with their head, waiting count and unread, archived last", async () => {
@@ -2798,9 +2792,9 @@ describe("the continuous conversation's routes", () => {
         { problem: "ask", stage: "", runs: [], status: "waiting on you", chain: { id: "main", name: "Main", archived: false } },
         { problem: "build", stage: "", runs: [], status: "running", chain: { id: "main", name: "Main", archived: false } },
       ], unlisted: [] };
-      const { app, post, send, clock } = chainRig(undefined, open);
-      await post("/api/chains", { name: "Design" });
-      await post("/api/chains", { name: "Old" });
+      const { app, post, send, clock, chain } = chainRig(undefined, open);
+      chain.chains.create("Design");
+      chain.chains.create("Old");
       await send(`/api/chains/${await idOf(app, "Old")}`, { archived: true }, "PATCH");
       // Design spoken to after Main: a slot keeps its place all the same.
       clock.now = Date.now() + 60_000;
@@ -2813,8 +2807,8 @@ describe("the continuous conversation's routes", () => {
     });
 
     it("writes a chain's face: an accent key and one grapheme, null back to automatic, the instance accent leading Main", async () => {
-      const { app, post, send, workspace } = chainRig();
-      await post("/api/chains", { name: "Security" });
+      const { app, send, workspace, chain } = chainRig();
+      chain.chains.create("Security");
       const id = await idOf(app, "Security");
       workspace.length = 0;
       const set = await send(`/api/chains/${id}`, { accent: "violet", glyph: " 🛡️ " }, "PATCH");
@@ -2839,8 +2833,8 @@ describe("the continuous conversation's routes", () => {
     });
 
     it("renames, archives once the open items are confirmed, and unarchives", async () => {
-      const { app, post, send, workspace } = chainRig(undefined, undefined, { openCount: (id) => (id === "main" ? 2 : 0) });
-      await post("/api/chains", { name: "Design" });
+      const { app, send, workspace, chain } = chainRig(undefined, undefined, { openCount: (id) => (id === "main" ? 2 : 0) });
+      chain.chains.create("Design");
       const id = await idOf(app, "Design");
       const renamed = await send(`/api/chains/${id}`, { name: "Desk" }, "PATCH");
       expect(await renamed.json()).toMatchObject({ id, name: "Desk" });
@@ -2891,8 +2885,8 @@ describe("the continuous conversation's routes", () => {
     });
 
     it("reads and sends to the chain named, refuses an archived one, and answers a `/chain` switch", async () => {
-      const { app, post, send, workspace } = chainRig();
-      await post("/api/chains", { name: "Design" });
+      const { app, post, send, workspace, chain } = chainRig();
+      chain.chains.create("Design");
       const id = await idOf(app, "Design");
       expect(await (await app.request(`/api/continuous?chain=${id}`)).json()).toEqual({ chainId: id, chain: [], rotateAt: CHAIN_FULL_TOKENS });
       expect((await app.request("/api/continuous?chain=nope")).status).toBe(404);

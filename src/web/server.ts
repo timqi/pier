@@ -585,18 +585,6 @@ export function createServer(
 
   app.get("/api/chains", (c) => c.json(chainList()));
 
-  guarded(app, "POST", "/api/chains", 400, async (c) => {
-    const body = await c.req.json().catch(() => null);
-    if (typeof body?.name !== "string") return c.json({ error: "name required" }, 400);
-    try {
-      const row = chains.create(body.name);
-      chainsChanged();
-      return c.json(chainInfo(row, openRows()), 201);
-    } catch (err) {
-      return chainRefused(c, err);
-    }
-  });
-
   guarded(app, "PATCH", "/api/chains/:id", 400, async (c) => {
     const id = c.req.param("id");
     const body = await c.req.json().catch(() => null);

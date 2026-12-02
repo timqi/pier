@@ -66,10 +66,10 @@ const EMOJI = /\p{Extended_Pictographic}/u;
 
 /** A bot's face: its glyph, else its name's first letter capitalised, on its ramp's
  *  600 in white, an emoji on the ramp's 100. The size is the place's (style.css). */
-export function botFace(c: Pick<ChainInfo, "name" | "accent" | "glyph">): HTMLElement {
+export function botFace(c: Pick<ChainInfo, "name" | "glyph"> & { accent?: string | undefined }): HTMLElement {
   const glyph = c.glyph ?? initial(c.name);
   const face = h("span", "bot-face", glyph);
-  face.dataset.accent = c.accent;
+  if (c.accent) face.dataset.accent = c.accent;
   face.toggleAttribute("data-emoji", EMOJI.test(glyph));
   face.setAttribute("aria-hidden", "true");
   return face;

@@ -767,6 +767,16 @@ it("keeps the focus in the list when a focused Undo's item closes elsewhere, on 
   vi.useRealTimers();
 });
 
+// The items' read can name a bot the list has not caught up with: its chip takes its surroundings' ramp.
+it("leaves the chip of a bot not yet listed without an accent", () => {
+  chains = [{ id: "a", name: "Main", createdAt: 1, unread: false, waiting: 0, accent: "indigo" }];
+  chainId = "a";
+  open = { items: [{ problem: "fresh", stage: "", status: "running", runs: [], chain: { id: "n", name: "New", archived: false } }], unlisted: [] };
+  drawer.renderDrawer(); drawer.openDrawer();
+  const tag = item("item:n/fresh").querySelector(".open-item-chain")!;
+  expect(tag.textContent).toBe("NNew");
+  expect([tag.hasAttribute("data-accent"), tag.querySelector(".bot-face")!.hasAttribute("data-accent")]).toEqual([false, false]);
+});
 // Which chain is current tags and orders the rows: switching to another chain with the same members redraws both surfaces.
 it("redraws both surfaces' chain tags when only the current chain changes", () => {
   open = { items: [

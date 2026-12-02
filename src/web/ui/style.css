@@ -970,9 +970,11 @@ main {
   transition: opacity var(--motion-swap), transform var(--motion-swap), display var(--motion-swap) allow-discrete;
 }
 @starting-style { #composer #stop[data-show] { opacity: 0; transform: scale(0.8); } }
-/* The reply's still tail while it streams; code and tables grow on their own. */
+/* The reply's still tail while it streams; code and tables grow on their own.
+   In a list it is the innermost last item's: its own text, or its last paragraph when loose. */
 .stream > :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
-.stream > :is(ul, ol):last-child > li:last-child::after {
+.stream > :is(ul, ol):last-child li:last-child:not(:is(li, ul, ol):not(:last-child) *):not(:has(> :is(ul, ol, p, pre, table, blockquote, div):last-child))::after,
+.stream > :is(ul, ol):last-child li:last-child:not(:is(li, ul, ol):not(:last-child) *) > p:last-child::after {
   content: "";
   display: inline-block;
   width: 0.5em;

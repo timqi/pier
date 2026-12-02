@@ -18,7 +18,7 @@ interface Actions {
    *  and Stop — the item's queued and running runs, a lead's with its workers. */
   menu?: { view: (problem: string) => void; markDone?: (problem: string) => void; stop?: (item: OpenItemPresentation) => void };
   /** The status panel's and the sidebar's: the bot a row of another bot belongs to, its chip in the bot's ramp. */
-  tag?: { label: string; accent: string; face: HTMLElement };
+  tag?: { label: string; accent?: string; face: HTMLElement };
   /** An archived chain's row: unarchive it and open the item there. */
   reopen?: () => void;
 }
@@ -115,7 +115,7 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
     // A grouped card's head already says `Waiting on you`.
     paintStatus(status, item, !(a.grouped && waitsOnYou(item.status)));
     tag.replaceChildren(...(a.tag ? [a.tag.face, h("span", "open-item-chain-name", a.tag.label)] : []));
-    if (a.tag) tag.dataset.accent = a.tag.accent;
+    if (a.tag?.accent) tag.dataset.accent = a.tag.accent;
     else delete tag.dataset.accent;
     tag.classList.toggle("hidden", !a.tag);
     // In the row only when it has somewhere to go: a row is one control otherwise.

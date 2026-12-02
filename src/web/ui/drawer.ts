@@ -182,10 +182,10 @@ const itemRow = (i: OpenItem, now: number): OpenItemPresentation => openItemPres
 
 /** A row of another chain wears its bot's chip, `· archived` when it is; the current chain's says nothing. */
 const elsewhere = (chain: OpenItem["chain"]): chain is NonNullable<OpenItem["chain"]> => !!chain && chain.id !== deps.chainId();
-function chainTag(chain: OpenItem["chain"]): { label: string; accent: string; face: HTMLElement } | undefined {
+function chainTag(chain: OpenItem["chain"]): { label: string; accent?: string; face: HTMLElement } | undefined {
   if (!elsewhere(chain)) return undefined;
   const bot = deps.chains().find((c) => c.id === chain.id);
-  const accent = bot?.accent ?? "";
+  const accent = bot?.accent;
   return { label: chain.archived ? `${chain.name} · archived` : chain.name, accent, face: botFace({ name: chain.name, accent, glyph: bot?.glyph }) };
 }
 
