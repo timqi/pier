@@ -76,12 +76,19 @@ export function keyboardMode(): void {
 
 const live = (): boolean => state === "starting" || state === "recording";
 
+/** The draft's placeholder while no take runs: it names the bot the chat shows. */
+let resting = "Message…";
+export function setRecipient(bot: string | undefined): void {
+  resting = bot ? `Message ${bot}…` : "Message…";
+  if (!live()) input.placeholder = resting;
+}
+
 function paint(): void {
   const open = live();
   if (open) composer.dataset.take = state;
   else delete composer.dataset.take;
   composer.toggleAttribute("data-cancel", cancelling);
-  input.placeholder = open ? "Speak now" : "Message…";
+  input.placeholder = open ? "Speak now" : resting;
   status.textContent = cancelling ? "Release to cancel" : state === "starting" ? "Starting…" : "Listening";
   hint.hidden = !press;
   hint.textContent = cancelling ? "Slide back to keep talking" : "Release to finish · slide up to cancel";

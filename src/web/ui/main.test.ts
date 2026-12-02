@@ -117,10 +117,11 @@ beforeEach(async () => {
   h.history.mockReset().mockImplementation(() => Promise.resolve(snapshot("loaded")));
   h.revealTopic.mockReset().mockReturnValue(true);
   h.renderSnapshot.mockImplementation((turns: ChatTurn[]) => { h.content.push(...turns.flatMap((t) => t.text ? [t.text] : [])); });
-  // The row's body, in a row of its own: the empty pane puts its Charter… after it.
+  // The row's body, in a row of its own in a pane: the empty pane puts its bot over the row and its Charter… after the body.
   h.appendTurn.mockImplementation((_role: string, text: string) => {
     h.content.push(text);
     const row = document.createElement("div");
+    document.createElement("div").append(row);
     row.append(document.createElement("div"));
     return row.firstElementChild;
   });
@@ -1369,11 +1370,16 @@ describe("the continuous conversation", () => {
     await boot([]);
     expect(h.composer.sessionId()).toBeNull();
     expect(h.composer.continuous()).toBe(true);
-    expect(h.content).toContain("The continuous conversation — your first message starts it.");
+    expect(h.content).toContain("Your first message starts the conversation.");
     // No draft is restored on this path, so the voice take is ended by name.
     expect((await import("./voice-input.js")).cancelVoice).toHaveBeenCalled();
     // Before the first message is when a charter is written.
     const hint = fake(h.appendTurn.mock.results.at(-1)!.value);
+    // Over the hint, the bot it is: its face, in its colour, and its name.
+    const intro = fake(hint.parentElement!.previousElementSibling);
+    expect(intro.className).toBe("bot-empty");
+    expect([intro.firstElementChild!.className, intro.firstElementChild!.getAttribute("data-accent"), intro.lastElementChild!.textContent])
+      .toEqual(["bot-face", "indigo", "main"]);
     const charter = hint.nextElementSibling!;
     expect(charter.textContent).toBe("Charter…");
     charter.click();

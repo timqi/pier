@@ -329,6 +329,8 @@ it("trims a stage to its first clause, a question keeping its mark, never inside
 // then this chain's, then the others' (§状态面板); an archived chain's offers to reopen it.
 it("tags other chains' rows, orders this chain's before them, and reopens an archived chain's item", () => {
   const c = (id: string, name: string, archived = false) => ({ id, name, archived });
+  const info = (id: string, name: string, accent: string, glyph?: string) => ({ id, name, createdAt: 1, unread: false, waiting: 0, accent, ...(glyph ? { glyph } : {}) });
+  chains = [info("a", "Main", "indigo"), info("b", "Ops", "violet", "🛠"), info("z", "Past", "amber")];
   chainId = "a";
   open = { items: [
     { problem: "other", stage: "", status: "running", runs: [], chain: c("b", "Ops") },
@@ -340,7 +342,10 @@ it("tags other chains' rows, orders this chain's before them, and reopens an arc
   expect(labels()).toEqual(["asks", "here", "other", "old"]);
   const tag = (key: string) => item(key).querySelector(".open-item-chain")!;
   expect(tag("item:a/here").classList.contains("hidden")).toBe(true);
-  expect([tag("item:b/asks").textContent, tag("item:z/old").textContent]).toEqual(["Ops", "Past · archived"]);
+  // Another bot's row wears that bot's chip: its face and name, in its own ramp.
+  const chip = (key: string) => [tag(key).getAttribute("data-accent"), tag(key).querySelector(".bot-face")!.textContent,
+    tag(key).querySelector(".open-item-chain-name")!.textContent];
+  expect([chip("item:b/asks"), chip("item:z/old")]).toEqual([["violet", "🛠", "Ops"], ["amber", "P", "Past · archived"]]);
   item("item:b/other").querySelector(".session-open")!.onclick?.();
   expect(openItem).toHaveBeenLastCalledWith(expect.objectContaining({ problem: "other" }), "b");
   drawer.openDrawer();
@@ -581,7 +586,7 @@ it("fills the rail's Items section with the panel's rows, closes on both surface
   expect(rail().querySelector("[data-list]")).not.toBeNull();
   const railItem = (key: string) => rail().querySelector(`[data-row-key='${key}']`)!;
   expect(railItem("item:a/auth")).not.toBe(item("item:a/auth"));
-  expect(railItem("item:b/asks").querySelector(".open-item-chain")!.textContent).toBe("Ops");
+  expect(railItem("item:b/asks").querySelector(".open-item-chain-name")!.textContent).toBe("Ops");
   expect(railItem("item:a/auth").querySelector("button")!.title).toBe("open 2h");
   // A refresh keeps each surface's node.
   const before = [railItem("item:a/auth"), item("item:a/auth")];
@@ -776,6 +781,7 @@ it("redraws both surfaces' chain tags when only the current chain changes", () =
   drawer.renderDrawer();
   expect(railRows()).toEqual(["deploy", "auth"]);
   expect(labels()).toEqual(["deploy", "auth"]);
-  expect([tag(rail(), "item:a/auth").textContent, tag(panel(), "item:a/auth").textContent]).toEqual(["Main", "Main"]);
+  expect([tag(rail(), "item:a/auth").textContent, tag(panel(), "item:a/auth").textContent]).toEqual(["MMain", "MMain"]);
   expect(tag(rail(), "item:b/deploy").classList.contains("hidden")).toBe(true);
+  expect(tag(rail(), "item:b/deploy").hasAttribute("data-accent")).toBe(false);
 });

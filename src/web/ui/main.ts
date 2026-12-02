@@ -45,14 +45,14 @@ import {
   setSkills,
   updateComposer,
 } from "./composer.js";
-import { cancelVoice, endVoice } from "./voice-input.js";
+import { cancelVoice, endVoice, setRecipient } from "./voice-input.js";
 import { initPush, isIOS } from "./notifications.js";
 import { initReport } from "./report.js";
-import { initChains, renderChains, unarchive } from "./chains.js";
+import { botFace, initChains, renderChains, unarchive } from "./chains.js";
 import { onCharterSaved, openCharter } from "./charter.js";
 import { button } from "./form.js";
 import { notify } from "./shell.js";
-import { noteDownloads } from "./dom.js";
+import { h, noteDownloads } from "./dom.js";
 import { initHeader, noteTurnMeta, renderHeader, resetHeaderState, setHeaderState } from "./session-header.js";
 import { initTheme } from "./theme.js";
 import { initVersion } from "./version.js";
@@ -71,6 +71,7 @@ import {
   initViews,
   isChatVisible,
   setConversationHash,
+  setBotAccent,
   setItemHash,
   setSessionHash,
   showChat,
@@ -327,13 +328,15 @@ function openContinuous(user = true): void {
   unstarted = true;
   earlier = [];
   resetPane();
-  const hint = appendTurn("system", "The continuous conversation — your first message starts it.");
+  const hint = appendTurn("system", "Your first message starts the conversation.");
   // Before the first message is when a charter is written: the head it starts reads it.
   const id = chainId;
+  const bot = chainList?.chains.find((c) => c.id === id);
+  if (bot) hint.parentElement?.before(h("div", "bot-empty", botFace(bot), h("span", "", bot.name)));
   if (id !== null) {
     const charter = button("Charter…");
     charter.classList.add("mt-2", "max-md:min-h-11");
-    charter.onclick = () => openCharter({ id, name: chainList?.chains.find((c) => c.id === id)?.name ?? id });
+    charter.onclick = () => openCharter({ id, name: bot?.name ?? id });
     hint.after(charter);
   }
   setConversationHash();
@@ -960,6 +963,7 @@ initHeader({
   back: () => void openChain((currentId && launchedFrom.get(currentId)) || chainId),
   chain: () => chainList?.chains.find((c) => c.id === chainId),
   item: () => item,
+  showBot: (bot) => { setBotAccent(bot?.accent); setRecipient(bot?.name); },
 });
 initViews({
   cancelNavigation,

@@ -41,6 +41,8 @@ interface HeaderDeps {
   chain: () => ChainInfo | undefined;
   /** The item view's problem, null off it. */
   item: () => string | null;
+  /** The bot whose conversation or item view the pane shows, none on another session: its colour and name carried through the page. */
+  showBot: (bot: ChainInfo | undefined) => void;
 }
 
 let deps: HeaderDeps;
@@ -145,6 +147,7 @@ export function renderHeader(): void {
   // not the head's title. A detached session not listed yet — a task run's
   // own, opened from its run card — is named by its id.
   const chain = conversation ? deps.chain() : undefined;
+  deps.showBot(chain);
   // The title is what the panel is *about*, so it is also the way in: the chain
   // list — unless the list is already on screen as the docked
   // sidebar, when the title is a plain heading.

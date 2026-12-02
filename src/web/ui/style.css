@@ -24,8 +24,6 @@
 html {
   color-scheme: light;
   --workbench-canvas: #f1f4f3;
-  --workbench-mist: #ecf3f3;
-  --workbench-mint: #edf4f0;
   /* Flat chrome: the bar and the rail are one surface a step off the canvas,
      bounded by a hairline; nothing is blurred or lifted. The one shadow is a
      popover's, which has to read as over the page. Dark swaps the hairline for
@@ -62,8 +60,6 @@ html, [data-accent="indigo"] {
 html[data-theme="dark"] {
   color-scheme: dark;
   --workbench-canvas: #14171a;
-  --workbench-mist: #192024;
-  --workbench-mint: #192020;
   --workbench-chrome: oklch(22.5% 0.006 248);
   --line: rgb(255 255 255 / 0.1);
   --shadow-pop: 0 6px 18px -2px rgb(0 0 0 / 0.55);
@@ -161,8 +157,8 @@ html[data-theme="dark"], html[data-theme="dark"] [data-accent="indigo"] {
    gamut, which is why teal and emerald sit duller. The dark half follows the
    flattened-top rule the dark indigo ramp states. settings.ts's ACCENTS names
    each 600 step in hex for the manifest and the icon, which cannot read a
-   variable — a new preset lands in both places or in neither. A bot's face
-   wears its own ramp the same way: `data-accent` on its slot scopes it there. */
+   variable — a new preset lands in both places or in neither. A bot wears its
+   own ramp the same way: `data-accent` on its slot, its item chips and <main>. */
 [data-accent="teal"] {
   --color-indigo-50: oklch(96.8% 0.015 185);
   --color-indigo-100: oklch(93.6% 0.031 185);
@@ -488,6 +484,12 @@ main:has(#queue-panel:not(.hidden)) #fabs { margin-bottom: 10px; }
 html[data-theme="dark"] :is(.bot-face, .bot-count) { color: var(--color-neutral-50); }
 .bot-face[data-emoji] { background: var(--color-indigo-100); font-size: calc(var(--face) * 0.62); font-weight: 400; }
 #chat-title .bot-face { --face: 1.25rem; margin-right: 0.5rem; vertical-align: middle; }
+/* Another bot's item row (open-items.ts): its face and name in its ramp. */
+.open-item-chain { align-items: center; gap: 0.1875rem; background: var(--color-indigo-50); color: var(--color-indigo-700); }
+.open-item-chain:not(.hidden) { display: inline-flex; }
+.open-item-chain .bot-face { --face: 0.75rem; }
+.bot-empty { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; margin-block: 2rem 1rem; font-weight: 600; color: var(--color-neutral-900); }
+.bot-empty .bot-face { --face: 3rem; }
 /* Ringed in the surface under them, so an amber badge still parts from an amber face. */
 .bot-badge { position: absolute; right: -0.125rem; box-shadow: 0 0 0 2px var(--slot-surface, var(--color-white)); border-radius: 9999px; }
 #chain-rail { --slot-surface: var(--workbench-chrome); }
@@ -625,11 +627,12 @@ html[data-theme="dark"] :is(.bot-face, .bot-count) { color: var(--color-neutral-
   * { scrollbar-width: thin; scrollbar-color: var(--color-neutral-300) transparent; }
 }
 
-/* Quiet color at the foot of the conversation; the top edge matches PWA chrome. */
+/* Quiet color at the foot of the conversation, half a step off the canvas in the
+   bot's ramp (`data-accent` on main); the top edge matches PWA chrome. */
 main {
   background:
-    radial-gradient(ellipse 80% 65% at 100% 100%, var(--workbench-mist), transparent 75%),
-    radial-gradient(ellipse 70% 65% at 0% 100%, var(--workbench-mint), transparent 75%);
+    radial-gradient(ellipse 80% 65% at 100% 100%, color-mix(in oklab, var(--color-indigo-100) 55%, var(--workbench-canvas)), transparent 75%),
+    radial-gradient(ellipse 70% 65% at 0% 100%, color-mix(in oklab, var(--color-indigo-50) 70%, var(--workbench-canvas)), transparent 75%);
 }
 @media (pointer: coarse), (width < 48rem) {
   .config-row, .session-open { min-height: 44px; }

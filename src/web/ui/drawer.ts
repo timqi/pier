@@ -4,6 +4,7 @@
 // 64rem, the same rows as the sidebar's Items and Sessions sections.
 
 import { refused } from "./api.js";
+import { botFace } from "./chains.js";
 import { $, agoLabel, h } from "./dom.js";
 import { closeMenu, openPanel } from "./menu.js";
 import { setUnreadBadge } from "./notifications.js";
@@ -179,10 +180,13 @@ const itemKey = (problem: string, chain?: string): string => `item:${chain ? `${
 
 const itemRow = (i: OpenItem, now: number): OpenItemPresentation => openItemPresentation(i, now, itemKey(i.problem, i.chain?.id));
 
-/** A row of another chain names it, `· archived` when it is; the current chain's says nothing. */
-function chainTag(chain: { id: string; name: string; archived?: boolean } | undefined): string | undefined {
-  if (!chain || chain.id === deps.chainId()) return undefined;
-  return chain.archived ? `${chain.name} · archived` : chain.name;
+/** A row of another chain wears its bot's chip, `· archived` when it is; the current chain's says nothing. */
+const elsewhere = (chain: OpenItem["chain"]): chain is NonNullable<OpenItem["chain"]> => !!chain && chain.id !== deps.chainId();
+function chainTag(chain: OpenItem["chain"]): { label: string; accent: string; face: HTMLElement } | undefined {
+  if (!elsewhere(chain)) return undefined;
+  const bot = deps.chains().find((c) => c.id === chain.id);
+  const accent = bot?.accent ?? "";
+  return { label: chain.archived ? `${chain.name} · archived` : chain.name, accent, face: botFace({ name: chain.name, accent, glyph: bot?.glyph }) };
 }
 
 function unlistedRow(r: OpenRun, now: number): OpenItemPresentation {
@@ -228,9 +232,9 @@ function listed(now: number): Listed & { sessions: SessionInfo[]; dropped: strin
     }),
   ];
   const waits = (r: OpenItemPresentation): boolean => waitsOnYou(r.status);
-  const elsewhere = (r: OpenItemPresentation): boolean => chainTag(chainOf.get(r.key)) !== undefined;
+  const other = (r: OpenItemPresentation): boolean => elsewhere(chainOf.get(r.key));
   const rest = all.filter((r) => !waits(r));
-  return { ordered: [...all.filter(waits), ...rest.filter((r) => !elsewhere(r)), ...rest.filter(elsewhere)], chainOf, sessions, dropped };
+  return { ordered: [...all.filter(waits), ...rest.filter((r) => !other(r)), ...rest.filter(other)], chainOf, sessions, dropped };
 }
 
 /** One surface's row nodes for `ordered`, reused by key; a node whose row left is dropped. Item rows first,

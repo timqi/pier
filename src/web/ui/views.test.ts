@@ -50,6 +50,22 @@ it("opens Settings as an overlay over the chat and closes back to where it was o
   close();
   expect(location.hash).toBe("#/session/s1");
 });
+// The bot's colour is the chat's: Settings, over it, wears the instance's, and the bot's comes back with the chat.
+it("puts the bot's accent on main while the chat shows, and takes it off under Settings", async () => {
+  const main = el("main");
+  views.setBotAccent("violet");
+  expect(main.getAttribute("data-accent")).toBe("violet");
+  views.showConsole("settings"); await settled();
+  expect(main.hasAttribute("data-accent")).toBe(false);
+  // The pane moved to another bot meanwhile: the chat comes back in that one's.
+  views.setBotAccent("amber");
+  expect(main.hasAttribute("data-accent")).toBe(false);
+  views.showChat();
+  expect(main.getAttribute("data-accent")).toBe("amber");
+  // A session no bot owns is the instance's.
+  views.setBotAccent(undefined);
+  expect(main.hasAttribute("data-accent")).toBe(false);
+});
 // A reloaded #/settings has no "from": the current chat, else the conversation.
 it("closes an overlay with no origin to the conversation", async () => {
   location.hash = "#/settings"; views.applyRoute(); await settled();

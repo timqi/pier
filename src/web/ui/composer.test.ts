@@ -961,6 +961,21 @@ describe("voice mode", () => {
     expect(input.value).toBe("First, edited. Then more.");
   });
 
+  // The draft names the bot it is written to; a take speaks over that, and the name comes back after it.
+  it("names the bot in the placeholder, under a take's own", async () => {
+    const { setRecipient } = await import("./voice-input.js");
+    setRecipient("Security");
+    expect(panel().placeholder).toBe("Message Security…");
+    holdAt("", 0);
+    setRecipient("Main");
+    expect(panel().placeholder).toBe("Speak now");
+    pointer("pointerup", 20, 300);
+    take.on!.onState("finishing");
+    expect(panel().placeholder).toBe("Message Main…");
+    setRecipient(undefined);
+    expect(panel().placeholder).toBe("Message…");
+  });
+
   it("hides the switch when the Console turns voice off, cancelling a take, and brings back the remembered mode with it", async () => {
     const { offerVoice } = await import("./voice-input.js");
     holdAt("", 0);

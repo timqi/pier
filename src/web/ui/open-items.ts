@@ -17,8 +17,8 @@ interface Actions {
   /** A live row's (the status panel's and the sidebar's), giving an item row its ⋯: the menu's Item view, Mark done,
    *  and Stop — the item's queued and running runs, a lead's with its workers. */
   menu?: { view: (problem: string) => void; markDone?: (problem: string) => void; stop?: (item: OpenItemPresentation) => void };
-  /** The status panel's: the chain a row of another chain belongs to. */
-  tag?: string;
+  /** The status panel's and the sidebar's: the bot a row of another bot belongs to, its chip in the bot's ramp. */
+  tag?: { label: string; accent: string; face: HTMLElement };
   /** An archived chain's row: unarchive it and open the item there. */
   reopen?: () => void;
 }
@@ -114,7 +114,9 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
     else main.removeAttribute("title");
     // A grouped card's head already says `Waiting on you`.
     paintStatus(status, item, !(a.grouped && waitsOnYou(item.status)));
-    tag.textContent = a.tag ?? "";
+    tag.replaceChildren(...(a.tag ? [a.tag.face, h("span", "open-item-chain-name", a.tag.label)] : []));
+    if (a.tag) tag.dataset.accent = a.tag.accent;
+    else delete tag.dataset.accent;
     tag.classList.toggle("hidden", !a.tag);
     // In the row only when it has somewhere to go: a row is one control otherwise.
     if (a.reopen) column.append(reopen);
@@ -162,7 +164,7 @@ function moreButton(): HTMLElement {
 
 /** A row's chain, where a lead's phase sits on its own row (drawer.ts `phaseTag`). */
 const chainChip = (): HTMLElement =>
-  h("span", "open-item-chain hidden flex-none rounded bg-neutral-100 px-1 text-[0.6875rem] font-medium leading-4 text-neutral-500 mt-0.5");
+  h("span", "open-item-chain hidden flex-none rounded px-1 text-[0.6875rem] font-medium leading-4 mt-0.5");
 
 export function openItemsCard(snapshot: OpenItemsSnapshot, actions: Actions): HTMLElement {
   const content = h("div", "open-items-card");

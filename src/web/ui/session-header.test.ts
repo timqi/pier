@@ -40,6 +40,7 @@ const levels: ThinkingLevel[] = ["low", "high"];
 const openSettings = vi.fn();
 const openContinuous = vi.fn();
 const goBack = vi.fn();
+const showBot = vi.fn();
 /** The current chain's row; undefined before the list is read. */
 let chain: import("../types.js").ChainInfo | undefined;
 
@@ -94,6 +95,7 @@ beforeEach(async () => {
     back: goBack,
     chain: () => chain,
     item: () => viewing,
+    showBot,
   });
   vi.mocked(api.mustGetJson).mockImplementation((url: string) =>
     Promise.resolve(url.endsWith("/models") ? [model] : { level: "high", levels }) as never
@@ -188,14 +190,17 @@ it("titles the conversation by its chain, the title opening the chain list", asy
   expect(title().getAttribute("type")).toBe("button");
   expect(title().className).toBe(button.className);
   expect(title().getAttribute("aria-haspopup")).toBe("dialog");
-  // The item view keeps its problem; a child its own title.
+  expect(showBot).toHaveBeenLastCalledWith(chain);
+  // The item view keeps its problem, and its bot's colour; a child its own title, and no bot.
   viewing = "auth";
   header.renderHeader();
   expect(title().textContent).toBe("auth");
+  expect(showBot).toHaveBeenLastCalledWith(chain);
   viewing = null;
   conversation = false;
   header.renderHeader();
   expect(title().hasAttribute("aria-haspopup")).toBe(false);
+  expect(showBot).toHaveBeenLastCalledWith(undefined);
   chain = undefined;
   conversation = true;
   header.renderHeader();

@@ -33,6 +33,19 @@ const chatEls = [$("#bar"), turnsPane, composerForm, $("#fabs")];
 
 export const isChatVisible = (): boolean => openName === null;
 
+const main = $("main");
+/** The accent of the bot whose conversation or item view the chat shows. */
+let bot: string | undefined;
+/** The bot's ramp on <main> while the chat shows; an overlay view, like a popover on body, wears the instance's. */
+const paintBot = (): void => {
+  if (bot && openName === null) main.dataset.accent = bot;
+  else delete main.dataset.accent;
+};
+export function setBotAccent(accent: string | undefined): void {
+  bot = accent;
+  paintBot();
+}
+
 export type ConsoleName = "settings";
 
 /** Built so far — a view arrives with its own chunk the first time it opens. */
@@ -62,6 +75,7 @@ export function showConsole(name: ConsoleName, arg?: string, query?: string): vo
   if (from && !(from.kind === "console" && from.name === name)) origins.set(name, from);
   setHash({ kind: "console", name, arg, query });
   openName = name;
+  paintBot();
   for (const el of chatEls) el.classList.add("hidden");
   endVoice(); // no microphone behind a draft nobody can see
   syncQueuePanel();
@@ -124,6 +138,7 @@ function closeOverlay(name: ConsoleName): void {
 export function showChat(): void {
   if (!openName) return;
   openName = null;
+  paintBot();
   for (const view of views.values()) view.hide();
   for (const el of chatEls) el.classList.remove("hidden");
   syncQueuePanel();
