@@ -62,6 +62,31 @@ export function walkRows(list: HTMLElement, to: number | "first" | "last"): bool
   return true;
 }
 
+const GRID_STEP: Record<string, [number, number] | undefined> = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] };
+
+/** A list laid out as a grid (`data-grid`) takes the bare arrows two ways: ←→
+ *  along the row, ↑↓ to the nearest column a row away, stopping at the edges.
+ *  ←→ outside it stay the caret's. False when the key is not the grid's. */
+export function walkGrid(list: HTMLElement, ev: KeyboardEvent): boolean {
+  const step = GRID_STEP[ev.key];
+  if (!("grid" in list.dataset) || !step || ev.altKey || ev.metaKey || ev.shiftKey || ev.ctrlKey) return false;
+  const [dr, dc] = step;
+  const cells = [...list.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+  const index = cells.indexOf(document.activeElement as HTMLButtonElement);
+  if (index < 0) return dr !== 0 && walkRows(list, dr);
+  // Rows as laid out: a cell whose top differs from the one before it opens a row.
+  const rows: HTMLButtonElement[][] = [];
+  cells.forEach((cell, i) => {
+    if (i === 0 || cell.offsetTop !== cells[i - 1]!.offsetTop) rows.push([]);
+    rows.at(-1)!.push(cell);
+  });
+  const r = rows.findIndex((row) => row.includes(cells[index]!));
+  const col = rows[r]!.indexOf(cells[index]!);
+  const row = rows[r + dr];
+  row?.[Math.max(0, Math.min(col + dc, row.length - 1))]?.focus();
+  return true;
+}
+
 /** A menu is all list; any other panel says which part of it is one
  *  (`data-list`). Handled here rather than by the panel's own content, because
  *  the keys have to walk from wherever the focus sits — the path line above
@@ -78,7 +103,7 @@ function onKey(ev: KeyboardEvent): void {
   if (walk) {
     const end = walk.ends ? (ev.key === "Home" ? "first" : ev.key === "End" ? "last" : undefined) : undefined;
     const to = end ?? listStep(ev);
-    if (to !== undefined && walkRows(walk.rows, to)) {
+    if (walkGrid(walk.rows, ev) || (to !== undefined && walkRows(walk.rows, to))) {
       ev.preventDefault();
       return;
     }

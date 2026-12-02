@@ -411,22 +411,92 @@ it("⌘B hides and shows the docked rail, remembered, and opens the floated list
 
 // The rail's arrows walk the section the focus is in — Bots, or the Items the drawer fills — never across them.
 it("walks the arrows within the focused rail section, Bots or Items", () => {
+  list!.chains.push(chain("a", { createdAt: 4 }), chain("b", { createdAt: 5 }));
   chains.renderChains();
   const rail = fake(document.querySelector("#chain-rail"));
   const items = fake(document.querySelector("#rail-items"));
-  const list = fake(document.createElement("ul"));
-  list.dataset.list = "";
+  const ul = fake(document.createElement("ul"));
+  ul.dataset.list = "";
   const row = (name: string) => { const li = document.createElement("li"); const b = document.createElement("button"); b.textContent = name; li.append(b); return fake(li); };
-  list.append(row("auth"), row("deploy"));
-  items.append(list);
-  const down = () => { const ev = Object.assign(new Event("keydown", { cancelable: true }), { key: "ArrowDown", altKey: false, metaKey: false, shiftKey: false, ctrlKey: false }); rail.dispatchEvent(ev); return ev.defaultPrevented; };
-  // A slot is one stop; the walk wraps within the Bots section.
+  ul.append(row("auth"), row("deploy"));
+  items.append(ul);
+  const press = (k: string) => { const ev = Object.assign(new Event("keydown", { cancelable: true }), { key: k, altKey: false, metaKey: false, shiftKey: false, ctrlKey: false }); rail.dispatchEvent(ev); return ev.defaultPrevented; };
+  const down = () => press("ArrowDown");
+  // Laid out two to a row: main ops / a b.
+  for (const [id, top] of [["main", 0], ["ops", 0], ["a", 60], ["b", 60]] as const) Object.defineProperty(slot(id, rail), "offsetTop", { value: top });
+  // The grid walks two ways, stopping at its edges: ↑↓ across rows, ←→ within one.
   slot("ops", rail).focus();
   expect(down()).toBe(true);
+  expect(document.activeElement).toBe(slot("b", rail));
+  expect(down()).toBe(true);
+  expect(document.activeElement).toBe(slot("b", rail));
+  expect(press("ArrowLeft")).toBe(true);
+  expect(document.activeElement).toBe(slot("a", rail));
+  expect(press("ArrowLeft")).toBe(true);
+  expect(document.activeElement).toBe(slot("a", rail));
+  expect(press("ArrowUp")).toBe(true);
   expect(document.activeElement).toBe(slot("main", rail));
+  expect(press("ArrowRight")).toBe(true);
+  expect(document.activeElement).toBe(slot("ops", rail));
   items.querySelectorAll("button")[0]!.focus();
   expect(down()).toBe(true);
   expect(fake(document.activeElement).textContent).toBe("deploy");
   expect(down()).toBe(true);
   expect(fake(document.activeElement).textContent).toBe("auth");
+});
+
+/** Five active bots, laid out three to a row in `root`: main ops a / b c. */
+const shortLastRow = (root: FakeElement) => {
+  for (const [id, top] of [["main", 0], ["ops", 0], ["a", 0], ["b", 60], ["c", 60]] as const) Object.defineProperty(slot(id, root), "offsetTop", { value: top });
+};
+const keydown = (on: EventTarget, k: string) => {
+  const ev = Object.assign(new Event("keydown", { cancelable: true }), { key: k, altKey: false, metaKey: false, shiftKey: false, ctrlKey: false });
+  on.dispatchEvent(ev);
+  return ev.defaultPrevented;
+};
+
+it("lands ↓ on a shorter last row's last slot, and enters the grid from outside on ↑↓ only", () => {
+  list!.chains.push(chain("a", { createdAt: 4 }), chain("b", { createdAt: 5 }), chain("c", { createdAt: 6 }));
+  chains.renderChains();
+  const rail = fake(document.querySelector("#chain-rail"));
+  shortLastRow(rail);
+  slot("a", rail).focus();
+  expect(keydown(rail, "ArrowDown")).toBe(true);
+  expect(document.activeElement).toBe(slot("c", rail));
+  expect(keydown(rail, "ArrowUp")).toBe(true);
+  expect(document.activeElement).toBe(slot("ops", rail));
+  // From outside the grid ↓ lands on the first slot, ↑ on the last; ←→ stay the caret's.
+  slot("ops", rail).blur();
+  expect(keydown(rail, "ArrowLeft")).toBe(false);
+  expect(document.activeElement).toBe(document.body);
+  expect(keydown(rail, "ArrowDown")).toBe(true);
+  expect(document.activeElement).toBe(slot("main", rail));
+  slot("main", rail).blur();
+  expect(keydown(rail, "ArrowUp")).toBe(true);
+  expect(document.activeElement).toBe(slot("c", rail));
+});
+
+// The floated grid is walked by menu.ts's own keydown, not the rail's: the real panel, not this file's stack.
+it("walks the floated grid two ways through the open panel's keys", async () => {
+  list!.chains.push(chain("a", { createdAt: 4 }), chain("b", { createdAt: 5 }), chain("c", { createdAt: 6 }));
+  chains.openChains();
+  const content = menu.openPanel.mock.calls[0]![1];
+  vi.stubGlobal("window", { innerWidth: 1280, innerHeight: 800, matchMedia: () => ({ matches: false, addEventListener: vi.fn() }), addEventListener: vi.fn(), removeEventListener: vi.fn() });
+  const real = await vi.importActual<typeof import("./menu.js")>("./menu.js");
+  const panel = fake(real.openPanel(document.querySelector<HTMLElement>("#chat-title")!, content, "Bots"));
+  shortLastRow(panel);
+  slot("ops", panel).focus();
+  expect(keydown(document, "ArrowDown")).toBe(true);
+  expect(document.activeElement).toBe(slot("c", panel));
+  expect(keydown(document, "ArrowLeft")).toBe(true);
+  expect(document.activeElement).toBe(slot("b", panel));
+  expect(keydown(document, "ArrowUp")).toBe(true);
+  expect(document.activeElement).toBe(slot("main", panel));
+  // ⌃N keeps the walk in order, across the row's end.
+  slot("a", panel).focus();
+  const ctrlN = Object.assign(new Event("keydown", { cancelable: true }), { key: "n", altKey: false, metaKey: false, shiftKey: false, ctrlKey: true });
+  document.dispatchEvent(ctrlN);
+  expect(ctrlN.defaultPrevented).toBe(true);
+  expect(document.activeElement).toBe(slot("b", panel));
+  real.closeMenu();
 });

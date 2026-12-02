@@ -4,7 +4,7 @@
 import { failure, sendJson } from "./api.js";
 import { $, h, onHold } from "./dom.js";
 import { input, field as labelled, swatches, textInput } from "./form.js";
-import { closeMenu, listStep, openMenu, openPanel, walkRows, type MenuItem } from "./menu.js";
+import { closeMenu, listStep, openMenu, openPanel, walkGrid, walkRows, type MenuItem } from "./menu.js";
 import { eatNextClick } from "./row-gestures.js";
 import { chord, modalOpen } from "./shortcut.js";
 import { openCharter } from "./charter.js";
@@ -210,7 +210,8 @@ function archivedRow(c: ChainInfo): HTMLElement {
 /** The grid into `root`: active bots by creation, Rename's field under them, then the archived, folded. */
 function fill(root: HTMLElement): void {
   const grid = h("div", "bot-grid", ...active().map((c) => slotOf(c, root)));
-  grid.dataset.list = ""; // the arrows' walk (menu.ts listIn)
+  grid.dataset.list = ""; // the arrows' walk (menu.ts listIn), two ways (walkGrid)
+  grid.dataset.grid = "";
   const parts: HTMLElement[] = [grid];
   const r = renaming;
   const named = byId(r?.id);
@@ -418,7 +419,7 @@ export function initChains(d: ChainsDeps): void {
     const section = (rail.contains(focused) ? focused?.closest<HTMLElement>("section") : null) ?? rail;
     const list = section.querySelector<HTMLElement>("[data-list]");
     const to = listStep(ev);
-    if (list && to !== undefined && !typing(rail) && walkRows(list, to)) ev.preventDefault();
+    if (list && !typing(rail) && (walkGrid(list, ev) || (to !== undefined && walkRows(list, to)))) ev.preventDefault();
   });
   chord("shift+[", () => cycle(-1), modalOpen);
   chord("shift+]", () => cycle(1), modalOpen);
