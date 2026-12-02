@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { UnknownSecret, VaultLocked, type Resolved } from "./vault.js";
 import { searchMessages } from "./core/search.js";
+import { Chains } from "./core/chains.js";
+import { openDb } from "./db.js";
 import type { SearchScope } from "./core/types.js";
 import { servePier, type SocketHosts } from "./socket.js";
 
@@ -59,6 +61,10 @@ function start(path = sockPath(), over: Partial<SocketHosts> & { locked?: boolea
       return { text: `searched ${JSON.stringify(params)}` };
     },
     search: searchMessages(index, { chains: { list: () => [], resolve: (q) => { throw new Error(`chain: no chain "${q}"`); } }, members: () => [] }),
+    chain: async (params, caller) => {
+      calls.push(`chain by ${caller}`);
+      return params;
+    },
     knows: async (id) => KNOWN.includes(id),
     login: () => {
       calls.push("login");
@@ -89,7 +95,7 @@ describe("cli socket", () => {
   it("requires the caller's session on every route, and knows it or refuses", async () => {
     const { path, calls } = start();
     await listening(servers[0]!);
-    for (const url of ["/resolve", "/task", "/web", "/search"]) {
+    for (const url of ["/resolve", "/task", "/web", "/search", "/chain"]) {
       expect(await call(path, JSON.stringify({ names: ["A"], params: {} }), "POST", url))
         .toEqual({ status: 400, body: { error: "PIER_SESSION_ID is required" } });
       expect(await call(path, JSON.stringify({ sessionId: "", names: ["A"] }), "POST", url))
@@ -147,6 +153,25 @@ describe("cli socket", () => {
     expect(await ask({ q: "   " })).toEqual({ status: 422, body: { error: "q must be non-empty words to search for" } });
     expect(await ask({ q: "parser", limit: 2.5 })).toEqual({ status: 422, body: { error: "limit must be an integer from 1 to 50" } });
     expect(searched).toHaveLength(2);
+  });
+
+  it("creates and edits a bot through the register, refusing in its own words as 422", async () => {
+    const chains = new Chains(openDb(":memory:"), () => 0);
+    const { path, calls } = start(sockPath(), {
+      chain: async (params, caller) => {
+        calls.push(`chain by ${caller}`);
+        const { id, name } = chains.operation(params);
+        return { id, name };
+      },
+    });
+    await listening(servers[0]!);
+    const ask = (params: unknown) => call(path, JSON.stringify({ sessionId: "s1", params }), "POST", "/chain");
+    const made = await ask({ op: "new", name: "Security", glyph: "🛡️" });
+    expect(made).toEqual({ status: 200, body: { result: { id: expect.stringMatching(/^[0-9a-f]{8}$/), name: "Security" } } });
+    expect(await ask({ op: "set", query: "sec", name: "Audit" })).toEqual({ status: 200, body: { result: { id: (made.body as { result: { id: string } }).result.id, name: "Audit" } } });
+    expect(await ask({ op: "new", name: "audit" })).toEqual({ status: 422, body: { error: 'chain: "audit" exists' } });
+    expect(await ask({ op: "set", query: "nope", glyph: "x" })).toEqual({ status: 422, body: { error: 'chain: no chain "nope"' } });
+    expect(calls).toEqual(["chain by s1", "chain by s1", "chain by s1", "chain by s1"]);
   });
 
   it("answers 422 with the tool's own words when it refuses", async () => {

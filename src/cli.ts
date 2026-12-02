@@ -36,6 +36,7 @@ Usage
   pier task <command> ...     subagents and scheduled tasks from a shell (pier task --help)
   pier web search|fetch ...   the public web through the provider's hosted tools (pier web --help)
   pier search <q...> ...      earlier messages by what was said, your chain's first (skills/pier-search)
+  pier chain new|set ...      create a bot or change its name, glyph or accent (pier chain --help)
   pier --version | --help
 
 Options for "service install"
@@ -57,6 +58,10 @@ const SOCKET_TIMEOUT_MS = 30_000;
  *  (`websearch/run.ts`) answers first, so this only catches a stuck Pier. */
 const WEB_TIMEOUT_MS = 120_000;
 
+const CHAIN_USAGE = `usage: pier chain new <name> [--glyph <g>] [--accent <preset>]
+       pier chain set <name|id> [--name <new>] [--glyph <g> | --no-glyph] [--accent <preset> | --no-accent]
+new never switches the current bot; either prints \`<id> <name>\`, exit 0; a refusal is one \`chain:\` line, exit 1.`;
+
 /** Typed on the binding: only then does a call narrow the code after it. */
 const die: (message: string) => never = (message) => {
   process.stderr.write(`${message}\n`);
@@ -68,8 +73,8 @@ const argv = process.argv.slice(2);
 const parsed = (() => {
   try {
     return parseArgs({
-      // `slack`, `task`, `web` and `search` own their options; only the name is parsed here.
-      args: ["slack", "task", "web", "search"].includes(argv[0] ?? "") ? [argv[0]!] : argv,
+      // `slack`, `task`, `web`, `search` and `chain` own their options; only the name is parsed here.
+      args: ["slack", "task", "web", "search", "chain"].includes(argv[0] ?? "") ? [argv[0]!] : argv,
       allowPositionals: true,
       strict: true,
       options: {
@@ -131,6 +136,8 @@ if (values.help || command === "help") {
 } else if (command === "search") {
   const { runSearchCli } = await import("./core/search.js");
   process.exitCode = await runSearchCli(argv.slice(1), (params) => askPier("/search", { params }));
+} else if (command === "chain") {
+  process.exitCode = await chain(argv.slice(1));
 } else if (command === "login") {
   if (subcommand) fail(`unexpected argument "${subcommand}"`);
   allowOnly([], "pier login");
@@ -328,6 +335,49 @@ async function resolveSecrets(names: string[]): Promise<Resolved> {
   const missing = names.find((name) => !values[name]);
   if (missing) die(`vault: no secret named ${missing}`);
   return values;
+}
+
+/** `pier chain`'s argv to `/chain`'s params; `core/chains.ts` judges the values. */
+async function chain(args: string[]): Promise<number> {
+  const usage = (why: string): number => {
+    process.stderr.write(`chain: ${why}\n${CHAIN_USAGE}\n`);
+    return 2;
+  };
+  let v: { name?: string; glyph?: string; accent?: string; "no-glyph"?: boolean; "no-accent"?: boolean; help?: boolean };
+  let words: string[];
+  try {
+    ({ values: v, positionals: words } = parseArgs({ args, allowPositionals: true, strict: true, options: {
+      name: { type: "string" }, glyph: { type: "string" }, accent: { type: "string" },
+      "no-glyph": { type: "boolean" }, "no-accent": { type: "boolean" }, help: { type: "boolean", short: "h" },
+    } }));
+  } catch (err) {
+    return usage(err instanceof Error ? err.message : String(err));
+  }
+  if (v.help) {
+    say(CHAIN_USAGE);
+    return 0;
+  }
+  const [op, ...rest] = words;
+  if ((op !== "new" && op !== "set") || !rest.length) return usage("new <name> or set <name|id>");
+  if (v.glyph !== undefined && v["no-glyph"]) return usage("--glyph or --no-glyph, not both");
+  if (v.accent !== undefined && v["no-accent"]) return usage("--accent or --no-accent, not both");
+  if (op === "new" && (v.name !== undefined || v["no-glyph"] || v["no-accent"])) return usage("new takes the name as words, and --glyph or --accent");
+  const glyph = v["no-glyph"] ? null : v.glyph;
+  const accent = v["no-accent"] ? null : v.accent;
+  if (op === "set" && v.name === undefined && glyph === undefined && accent === undefined) return usage("set what: --name, --glyph or --accent");
+  const { status, body } = await askPier<{ result?: { id: string; name: string }; error?: string }>("/chain", { params: {
+    op, [op === "new" ? "name" : "query"]: rest.join(" "),
+    ...(v.name === undefined ? {} : { name: v.name }),
+    ...(glyph === undefined ? {} : { glyph }),
+    ...(accent === undefined ? {} : { accent }),
+  } });
+  if (status !== 200 || !body.result) {
+    const error = body.error ?? `socket answered ${String(status)}`;
+    process.stderr.write(`${error.startsWith("chain: ") ? error : `chain: ${error}`}\n`);
+    return 1;
+  }
+  say(`${body.result.id} ${body.result.name}`);
+  return 0;
 }
 
 /** `$SLACK_BOT_TOKEN` when set (the re-exec below, or a test); otherwise the

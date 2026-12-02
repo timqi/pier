@@ -373,6 +373,50 @@ describe("pier vault run", () => {
     expect(refused.asked).toHaveLength(1);
   });
 
+  it("drives `pier chain new|set` over `/chain`: one `<id> <name>` line, a refusal one chain: line, usage never asking", async () => {
+    const { home, asked } = await fakePier(200, { result: { id: "a1b2c3d4", name: "Security" } });
+    const env: NodeJS.ProcessEnv = { ...process.env, ...SESSION, PIER_HOME: home };
+    const made = await run(["chain", "new", "Security", "desk", "--glyph", "🛡️", "--accent", "rose"], { env });
+    expect(made).toEqual({ code: 0, stdout: "a1b2c3d4 Security\n", stderr: "" });
+    const set = await run(["chain", "set", "sec", "--name", "Audit", "--no-glyph", "--accent", "teal"], { env });
+    expect(set.code).toBe(0);
+    await run(["chain", "set", "a1b2c3d4", "--glyph", "A", "--no-accent"], { env });
+    expect(asked).toEqual([
+      { method: "POST", url: "/chain", body: { params: { op: "new", name: "Security desk", glyph: "🛡️", accent: "rose" }, sessionId: "sess-1" } },
+      { method: "POST", url: "/chain", body: { params: { op: "set", query: "sec", name: "Audit", glyph: null, accent: "teal" }, sessionId: "sess-1" } },
+      { method: "POST", url: "/chain", body: { params: { op: "set", query: "a1b2c3d4", glyph: "A", accent: null }, sessionId: "sess-1" } },
+    ]);
+
+    // The register's words reach the shell as they are, under one `chain:`.
+    for (const error of ['chain: "security" exists', 'chain: no chain "nope"', "chain: name must be 1–40 characters", "chain: glyph must be one letter or emoji"]) {
+      const refused = await fakePier(422, { error });
+      expect(await run(["chain", "set", "x", "--glyph", "ab"], { env: { ...env, PIER_HOME: refused.home } })).toEqual({ code: 1, stdout: "", stderr: `${error}\n` });
+    }
+    const ambiguous = await fakePier(422, { error: "/chain au matches Audit, Auth — say more" });
+    expect((await run(["chain", "set", "au", "--glyph", "A"], { env: { ...env, PIER_HOME: ambiguous.home } })).stderr)
+      .toBe("chain: /chain au matches Audit, Auth — say more\n");
+
+    const help = await run(["chain", "--help"], { env });
+    expect(help.code).toBe(0);
+    expect(help.stdout).toContain("usage: pier chain new <name>");
+    for (const [argv, why] of [
+      [[], "new <name> or set <name|id>"],
+      [["archive", "Main"], "new <name> or set <name|id>"],
+      [["new"], "new <name> or set <name|id>"],
+      [["set", "Main"], "set what: --name, --glyph or --accent"],
+      [["set", "Main", "--glyph", "A", "--no-glyph"], "--glyph or --no-glyph, not both"],
+      [["set", "Main", "--accent", "rose", "--no-accent"], "--accent or --no-accent, not both"],
+      [["new", "Ops", "--name", "Other"], "new takes the name as words, and --glyph or --accent"],
+      [["new", "Ops", "--colour", "rose"], "Unknown option '--colour'"],
+    ] as [string[], string][]) {
+      const bad = await run(["chain", ...argv], { env });
+      expect(bad.code).toBe(2);
+      expect(bad.stderr.startsWith(`chain: ${why}`)).toBe(true);
+      expect(bad.stderr).toContain("\n       pier chain set <name|id>");
+    }
+    expect(asked).toHaveLength(3);
+  });
+
   it("hands `pier slack` its own options, and asks the vault nothing for usage", async () => {
     const { home, asked } = await fakePier(200, { values: {} });
     const env: NodeJS.ProcessEnv = { ...process.env, PIER_HOME: home, SLACK_BOT_TOKEN: undefined };

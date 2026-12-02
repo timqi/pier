@@ -40,6 +40,12 @@ truth.
 - It splits by hand into named chains, each with its own head, open items
   and memory in `chains/<id>/` beside the global one; the list is the web's
   sidebar and `/chain`, one row until a second chain is made.
+- From a shell, without switching the current chain:
+  `pier chain new <name> [--glyph <g>] [--accent <preset>]` creates one and
+  prints `<id> <name>`; `pier chain set <name|id> [--name <new>]
+  [--glyph <g> | --no-glyph] [--accent <preset> | --no-accent]` edits one,
+  found as `/chain <name>` finds it. The glyph is one letter or emoji; the
+  accent one of indigo, teal, emerald, amber, rose, violet. No archive.
 - A chain's charter, `chains/<id>/AGENTS.md` under `home`, is the user's
   standing instructions for it — focus, default repo, skills, models — read
   by that chain's heads only, from the next session (`/new` starts one) —

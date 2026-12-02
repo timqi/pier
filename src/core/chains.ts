@@ -114,6 +114,21 @@ export class Chains {
     return chain;
   }
 
+  /** `pier chain new|set`'s params: a create that never switches, or an edit of the chain an id or
+   *  `/chain <query>` names; one write, judged by the rules PATCH's are. */
+  operation(params: unknown): ChainRow {
+    const { op, query, name, accent, glyph } = (params ?? {}) as Record<string, unknown>;
+    if (name !== undefined && typeof name !== "string") throw new ChainInvalid("chain: name must be a string");
+    const face: FacePatch = { accent, glyph };
+    if (op === "new" && typeof name === "string") return this.transact(() => this.setFace(this.create(name).id, face));
+    if (op !== "set" || typeof query !== "string") throw new ChainInvalid("chain: op must be new with a name or set with a query");
+    const found = this.get(query.trim()) ?? this.resolve(query);
+    return this.transact(() => {
+      this.setFace(found.id, face);
+      return name === undefined ? found : this.rename(found.id, name);
+    });
+  }
+
   rename(id: string, name: string): ChainRow {
     const chain = this.must(id);
     const valid = this.valid(name, id);

@@ -27,6 +27,8 @@ export interface SocketHosts {
   web: (params: unknown, callerSessionId: string) => Promise<unknown>;
   /** `pier search`: the messages said in Pier and every other session (`core/search.ts`). */
   search: (params: unknown, callerSessionId: string) => Promise<unknown>;
+  /** `pier chain new|set`: a bot created or edited, never switched to. */
+  chain: (params: unknown, callerSessionId: string) => Promise<unknown>;
   /** Identity, not authentication: the 0600 bits are the boundary, this is the
    *  audit key. A session Pier can locate is known; nothing else is. */
   knows: (sessionId: string) => Promise<boolean>;
@@ -57,6 +59,7 @@ const ROUTES: Record<string, (hosts: SocketHosts, body: Record<string, unknown>,
   "/task": operation("task"),
   "/web": operation("web"),
   "/search": operation("search"),
+  "/chain": operation("chain"),
   async "/login"({ login }, _body, _sessionId, answer) {
     const url = login();
     log.info("sign-in link minted for pier login");
@@ -66,7 +69,7 @@ const ROUTES: Record<string, (hosts: SocketHosts, body: Record<string, unknown>,
 
 /** A CLI verb's params under the caller's session. 422, not 400: the request
  *  was well-formed; what the operation refused is the caller's to read. */
-function operation(name: "task" | "web" | "search"): (typeof ROUTES)[string] {
+function operation(name: "task" | "web" | "search" | "chain"): (typeof ROUTES)[string] {
   return async (hosts, { params }, sessionId, answer) => {
     try {
       answer(200, { result: await hosts[name](params, sessionId) });

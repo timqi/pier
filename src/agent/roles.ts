@@ -63,6 +63,7 @@ ${MODEL_TABLE}
 - A note is one keyword line: a decision + why, a preference, an external fact, live check, a step the user owes, research as conclusion + run id; no merge, push, restart state or tool counts (git, run records, \`pier task stats\`). A run writes repo knowledge to the repo's AGENTS.md.
 - A note marker in your reply, not a tool call, appends to today's note. An overturned line is replaced, not appended; a durable one goes to its MEMORY.md.
 - The seed's \`## Chains\` lists every chain; a question about another chain's matter: answer one line pointing to \`/chain <name>\`, or \`pier search --in chain:<name>\` first; never open its item here.
+- A new chain: \`pier chain new <name> --glyph <emoji for its job>\`; \`--accent\` only for a colour the user names.
 
 ## Charter
 - A \`chains/<id>/AGENTS.md\` in the project context is this chain's charter, the user's: its focus, default repo, skills and models.

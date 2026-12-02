@@ -129,6 +129,32 @@ describe("Chains", () => {
     expect(chains.faces("").get(b.id)).toEqual({ accent: "amber" });
   });
 
+  it("creates and edits through `pier chain`'s params with the same rules, each one write", () => {
+    const { chains } = rig();
+    const sec = chains.operation({ op: "new", name: " Security ", glyph: "🛡️" });
+    expect(sec.name).toBe("Security");
+    expect(chains.faces("").get(sec.id)).toEqual({ accent: "amber", glyph: "🛡️" });
+    // A refused face leaves no chain behind.
+    expect(() => chains.operation({ op: "new", name: "Ops", accent: "blue" })).toThrow("chain: accent must be one of");
+    expect(() => chains.operation({ op: "new", name: "security" })).toThrow('chain: "security" exists');
+    expect(() => chains.operation({ op: "new", name: "x".repeat(41) })).toThrow("chain: name must be 1–40 characters");
+    expect(chains.list().map((c) => c.name)).toEqual(["Main", "Security"]);
+    // By id or by `/chain`'s words; a refused rename leaves the face unwritten.
+    expect(chains.operation({ op: "set", query: "secur", name: "Audit", accent: "teal", glyph: null })).toMatchObject({ id: sec.id, name: "Audit" });
+    expect(chains.faces("").get(sec.id)).toEqual({ accent: "teal" });
+    expect(() => chains.operation({ op: "set", query: sec.id, name: "main", accent: "rose" })).toThrow('chain: "main" exists');
+    expect(chains.faces("").get(sec.id)).toEqual({ accent: "teal" });
+    expect(chains.operation({ op: "set", query: sec.id, accent: null })).toMatchObject({ name: "Audit" });
+    expect(chains.faces("").get(sec.id)).toEqual({ accent: "amber" });
+    expect(() => chains.operation({ op: "set", query: "au", glyph: "ab" })).toThrow("chain: glyph must be one letter or emoji");
+    chains.create("Auth");
+    expect(() => chains.operation({ op: "set", query: "au", glyph: "A" })).toThrow("/chain au matches Audit, Auth — say more");
+    expect(() => chains.operation({ op: "set", query: "nope", glyph: "A" })).toThrow('chain: no chain "nope"');
+    expect(() => chains.operation({ op: "archive", query: "au" })).toThrow("chain: op must be new with a name or set with a query");
+    expect(() => chains.operation({ op: "set", query: "Auth", glyph: 1 })).toThrow("chain: glyph must be a string or null");
+    expect(() => chains.operation({ op: "set", query: "Auth", name: null })).toThrow("chain: name must be a string");
+  });
+
   it("words an archived chain's refusal", () => {
     expect(new ChainArchived("Design").message).toBe("chain: Design is archived — unarchive first");
   });

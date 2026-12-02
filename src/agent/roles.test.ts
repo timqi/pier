@@ -31,7 +31,7 @@ describe("the dispatcher contract", () => {
     // tasks/open-items.ts reads an item as waiting on the user by this stage word.
     expect(DISPATCHER).toContain("`waiting on you: <question>`");
     // The two memory layers core/chain.ts seeds and appends to, and the CLI's chain scope.
-    for (const path of ["`chains/<id>/MEMORY.md`", "`chains/<id>/memory/`", "`rg <q> memory chains/*/memory`", "`chains/*/MEMORY.md`", "`## Chains`", "`/chain <name>`", "`pier search --in chain:<name>`"]) {
+    for (const path of ["`chains/<id>/MEMORY.md`", "`chains/<id>/memory/`", "`rg <q> memory chains/*/memory`", "`chains/*/MEMORY.md`", "`## Chains`", "`/chain <name>`", "`pier search --in chain:<name>`", "`pier chain new <name> --glyph <emoji for its job>`"]) {
       expect(DISPATCHER).toContain(path);
     }
     expect(DISPATCHER).toContain("never open its item here");
@@ -189,7 +189,7 @@ describe("the surface prompt", () => {
 // crossing one asks what is in there, and is raised with a sentence.
 describe("prompt sizes", () => {
   it.each([
-    ["DISPATCHER", DISPATCHER, 2_010],
+    ["DISPATCHER", DISPATCHER, 2_040],
     ["WORKER", WORKER, 395],
     ['lead("build")', lead("build"), 780],
     ["surfacePrompt()", surfacePrompt({ ...instance, publicUrl: "https://pier.example.com" }), 750],
