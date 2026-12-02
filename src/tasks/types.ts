@@ -363,16 +363,6 @@ export interface ItemChain {
   archived: boolean;
 }
 
-/** One item of `GET /api/continuous/items`, open or closed (docs/design/15-item-view.md):
- *  `chain` the id of the chain it belongs to, `aliases` its earlier keys, `closedAt` set once a `<done>` closed it. */
-export interface ItemSummary {
-  chain: string;
-  problem: string;
-  aliases: string[];
-  closedAt?: number;
-  updatedAt: number;
-}
-
 /** An item's record for its view: its chain's id, the head sessions that wrote it and the runs it holds. */
 export interface ItemRecord {
   chain: string;

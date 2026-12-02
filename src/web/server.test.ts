@@ -37,7 +37,7 @@ import type {
 import { CUSTOM_TOOL_RULES, normalizeCustomTools } from "../tools.js";
 import { TaskService } from "../tasks/service.js";
 import { TaskStore } from "../tasks/store.js";
-import type { ItemRecord, ItemSummary, OpenItems, TaskDefinition, RunTree, TaskRun, TreeRun } from "../tasks/types.js";
+import type { ItemRecord, OpenItems, TaskDefinition, RunTree, TaskRun, TreeRun } from "../tasks/types.js";
 import { ACCENTS, ICON_PLATE, SettingsStore } from "../settings.js";
 import { UpdateCheck } from "../update.js";
 import { openDb } from "../db.js";
@@ -2491,7 +2491,6 @@ describe("the continuous conversation's routes", () => {
   function chainRig(
     ledger: () => LedgerRun[] = () => [], open?: OpenItems,
     { openCount, ...record }: {
-      items?: (q: string, chainId?: string) => ItemSummary[];
       itemHistory?: (problem: string, chainId: string) => ItemRecord | undefined;
       runTree?: (runIds: string[]) => RunTree;
       closeItem?: (chainId: string, problem: string) => string;
@@ -2599,17 +2598,6 @@ describe("the continuous conversation's routes", () => {
     const nowhere = await app.request("/api/continuous/items/c9/x/stop", { method: "POST" });
     expect([nowhere.status, await nowhere.json()]).toEqual([404, { error: "chain: no chain c9" }]);
     expect(stopItem).toHaveBeenCalledTimes(3);
-  });
-
-  it("answers the items a search finds, closed ones too", async () => {
-    const found: ItemSummary[] = [{ chain: "main", problem: "login", aliases: ["sign in"], updatedAt: 5 }, { chain: "main", problem: "sign up", aliases: [], closedAt: 3, updatedAt: 3 }];
-    const items = vi.fn((_q: string) => found);
-    const { app } = chainRig(undefined, undefined, { items });
-    const res = await app.request("/api/continuous/items?q=sign%20in");
-    expect(items).toHaveBeenCalledWith("sign in");
-    expect(await res.json()).toEqual({ items: found });
-    await app.request("/api/continuous/items");
-    expect(items).toHaveBeenLastCalledWith("");
   });
 
   it("answers an item's rows across its sessions oldest first, the head's up to its cursor, and 404 for no item", async () => {
@@ -2901,18 +2889,15 @@ describe("the continuous conversation's routes", () => {
       expect(await listed.json()).toEqual({ chainId: id, answer: "Main · 0 open · 0 waiting on you\n✓ Design · 0 open · 0 waiting on you (archived)" });
     });
 
-    it("finds an item in the chain its route names, and searches one chain", async () => {
+    it("finds an item in the chain its route names", async () => {
       const record: ItemRecord = { chain: "c2", problem: "login", aliases: [], sessions: [], runIds: [] };
       const itemHistory = vi.fn((_p: string, chainId: string) => (chainId === "c2" ? record : undefined));
-      const items = vi.fn((_q: string, _chain?: string) => [] as ItemSummary[]);
-      const { app } = chainRig(undefined, undefined, { itemHistory, items });
+      const { app } = chainRig(undefined, undefined, { itemHistory });
       expect((await app.request("/api/continuous/items/c2/login/turns")).status).toBe(200);
       expect(itemHistory).toHaveBeenLastCalledWith("login", "c2");
       expect((await app.request("/api/continuous/items/main/login/turns")).status).toBe(404);
       // The route of bookmarks made before chains is gone.
       expect((await app.request("/api/continuous/items/login/turns")).status).toBe(404);
-      await app.request("/api/continuous/items?q=log&chain=c2");
-      expect(items).toHaveBeenLastCalledWith("log", "c2");
     });
 
     it("names the chain a task run's session was launched from", async () => {

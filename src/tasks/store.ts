@@ -5,7 +5,7 @@ import type { DatabaseSync, StatementSync } from "node:sqlite";
 import { pierDb, statements, transact } from "../db.js";
 import { arrowOf, type OpenItemMarker } from "../core/reply.js";
 import { TASK_RUN_STATES, type AgentRole, type LeadPhase, type ModelTier, type TaskRunState } from "../core/types.js";
-import { createdPhase, createdRole, type Goal, type ItemRecord, type ItemSummary, type TaskDefinition, type TaskGroup, type TaskMessage, type TaskRun } from "./types.js";
+import { createdPhase, createdRole, type Goal, type ItemRecord, type TaskDefinition, type TaskGroup, type TaskMessage, type TaskRun } from "./types.js";
 
 interface JsonRow {
   json: string;
@@ -591,24 +591,9 @@ export class TaskStore {
       .map((r) => ({ problem: r.problem, stage: r.stage, runIds: JSON.parse(r.run_ids) as string[], ...(r.opened_at === null ? {} : { openedAt: r.opened_at }) }));
   }
 
-  /** Items, closed included, of `chainId` or every chain, whose key or one alias holds every
-   *  whitespace-separated term of `q` (case-insensitive), newest first; at most 50. A closed row
-   *  another item of its chain holds as an alias is that item's history, listed under it alone. */
-  items(q: string, chainId?: string): ItemSummary[] {
-    const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
-    const rows = this.sql(`SELECT chain_id, problem, aliases, closed_at, updated_at FROM open_items
-      WHERE ?1 IS NULL OR chain_id = ?1 ORDER BY updated_at DESC, rowid DESC`)
-      .all(chainId ?? null) as { chain_id: string; problem: string; aliases: string; closed_at: number | null; updated_at: number }[];
-    const items = rows.map((r) => ({ chain: r.chain_id, problem: r.problem, aliases: JSON.parse(r.aliases) as string[], ...(r.closed_at === null ? {} : { closedAt: r.closed_at }), updatedAt: r.updated_at }));
-    const absorbed = new Set(items.flatMap((i) => i.aliases.map((a) => `${i.chain}\0${a}`)));
-    return items.filter((i) => !(i.closedAt !== undefined && absorbed.has(`${i.chain}\0${i.problem}`)))
-      .filter((i) => [i.problem, ...i.aliases].some((key) => terms.every((t) => key.toLowerCase().includes(t))))
-      .slice(0, 50);
-  }
-
   /** Open before closed; among open rows the one keyed `problem` first, among closed ones a row
-   *  holding it as an alias — an arrow's closed `old` is the history of the item that absorbed it,
-   *  as `items` lists it; then the newest. */
+   *  holding it as an alias — an arrow's closed `old` is the history of the item that absorbed it;
+   *  then the newest. */
   itemHistory(chainId: string, problem: string): ItemRecord | undefined {
     const row = this.sql(`
       SELECT chain_id, problem, aliases, closed_at, sessions, run_ids FROM open_items

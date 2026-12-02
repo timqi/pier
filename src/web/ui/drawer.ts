@@ -3,16 +3,16 @@
 // the live sessions no item holds under their own head, one row each — and, from
 // 64rem, the same rows as the sidebar's Items and Sessions sections.
 
-import { getJson, refused } from "./api.js";
+import { refused } from "./api.js";
 import { $, agoLabel, h } from "./dom.js";
 import { closeMenu, openPanel } from "./menu.js";
 import { setUnreadBadge } from "./notifications.js";
 import { chord, modalOpen } from "./shortcut.js";
 import { openItemPresentation } from "../../core/open-items.js";
-import { closedItemRow, liveRuns, openItemRow, paintDot, paintStatus, stageLine, stagePhrase } from "./open-items.js";
+import { liveRuns, openItemRow, paintDot, paintStatus, stageLine, stagePhrase } from "./open-items.js";
 import { waitsOnYou } from "../../core/reply.js";
 import type { ChainMember, LeadPhase, OpenItemPresentation, OpenItemTarget, SessionState } from "../../core/types.js";
-import type { ItemSummary, OpenItem, OpenItems, OpenRun } from "../../tasks/types.js";
+import type { OpenItem, OpenItems, OpenRun } from "../../tasks/types.js";
 import type { ChainInfo } from "../types.js";
 
 /** GET /api/sessions row: summary + live workspace state. */
@@ -330,9 +330,6 @@ export function renderDrawer(): void {
   // A refusal stands while its row does: an item closed another way takes its sentence with it.
   closeError = standing(closeError);
   railError = standing(railError);
-  // A search's open match whose row left — closed here or in the stream — leaves the results with it.
-  found &&= found.map((r) => rows.find((n) => n.dataset.rowKey && n.dataset.rowKey === r.dataset.rowKey) ?? r).filter((r) => rows.includes(r) || !r.dataset.rowKey || r.dataset.rowKey.startsWith("closed:"));
-  if (found?.length === 0) found = [note("No item matches.")];
   // The app icon counts a turn to look at — an unread one —
   // plus each chain's unread head reply, which the bar and the chain list stand for instead of a row.
   const heads = deps.chains().length ? deps.chains().filter((c) => c.unread).length : headSession()?.unread ? 1 : 0;
@@ -373,7 +370,7 @@ function fillRail(): void {
 }
 
 const panelRows = (): HTMLElement[] => (looseAt < 0 ? rows : [...rows.slice(0, looseAt), looseHead, ...rows.slice(looseAt)]);
-const fillPanel = (): void => { if (list) fill(list, [...(closeError ? [closeError] : []), ...(found ?? panelRows())]); };
+const fillPanel = (): void => { if (list) fill(list, [...(closeError ? [closeError] : []), ...panelRows()]); };
 
 /** Dot, title, status mark and phrase of the shown row; below md and docked the status glyph and the row count only (index.html, style.css). */
 function paintLead(): void {
@@ -471,7 +468,7 @@ async function sendClose(key: string): Promise<void> {
 
 /** A refusal under its row's surface: the panel reopened if its last row's leaving closed it. */
 function refusedOn(from: Surface, key: string, refusal: string): void {
-  const said = note(refusal, "text-red-600");
+  const said = h("li", "px-1.5 py-2 text-xs text-red-600", refusal);
   said.dataset.refused = key;
   if (from === "rail") {
     railError = said;
@@ -499,63 +496,18 @@ async function stopItem(item: OpenItemPresentation, chain: string, from: Surface
   if (refusal !== undefined) refusedOn(from, item.key, refusal);
 }
 
-// --- search -------------------------------------------------------------------------------
-
-/** The search's rows while its field holds words; null shows the panel's own. */
-let found: HTMLElement[] | null = null;
-let query = "";
-let searchTimer: ReturnType<typeof setTimeout> | undefined;
-const SEARCH_MS = 250;
-
-const note = (text: string, cls = "text-neutral-500"): HTMLElement => h("li", `px-1.5 py-2 text-xs ${cls}`, text);
-
-/** Open matches are their panel rows, their click the row's; closed ones follow under `Closed`. */
-async function search(q: string): Promise<void> {
-  query = q;
-  const got = q ? await getJson<{ items: ItemSummary[] }>(`/api/continuous/items?q=${encodeURIComponent(q)}`, "Could not search the items") : null;
-  if (q !== query || !list) return; // a later keystroke owns the list
-  if (!got) found = null;
-  else if (!got.ok) found = [note(got.error, "text-red-600")];
-  else {
-    const open = new Set(got.value.items.filter((i) => i.closedAt === undefined).map((i) => itemKey(i.problem, i.chain)));
-    const closed = got.value.items.filter((i) => i.closedAt !== undefined);
-    const chains = new Map(deps.chains().map((c) => [c.id, { id: c.id, name: c.name, archived: c.archivedAt !== undefined }]));
-    found = [...rows.filter((r) => open.has(r.dataset.rowKey ?? "")),
-      ...(closed.length ? [note("Closed"), ...closed.map((i) =>
-        closedItemRow(i.problem, i.closedAt!, (problem) => toView(problem, i.chain), chainTag(chains.get(i.chain))))] : [])];
-    if (!found.length) found = [note("No item matches.")];
-  }
-  fillPanel();
-}
-
-function searchField(): HTMLInputElement {
-  const field = h("input", "mb-1 w-full rounded-lg border border-neutral-200 bg-white px-3 py-2 text-sm text-neutral-900 pointer-coarse:min-h-11") as HTMLInputElement;
-  field.type = "search";
-  field.placeholder = "Search items, closed ones too";
-  field.setAttribute("aria-label", "Search items");
-  field.oninput = () => {
-    clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => void search(field.value.trim()), SEARCH_MS);
-  };
-  return field;
-}
-
 /** Nothing to show is the lead's absence, not an empty panel. */
 export function openDrawer(): void {
   if (lead.getAttribute("aria-expanded") === "true") return closeMenu();
   if (!rows.length) return;
-  found = null;
-  query = "";
   closeError = null;
   list = h("ul", "");
   list.dataset.list = ""; // the arrows' walk (menu.ts listIn)
   fillPanel();
-  const panel = openPanel(lead, h("div", "w-[min(32rem,calc(100vw-2rem))] max-sm:w-full font-sans text-sm", searchField(), list), "Status");
+  const panel = openPanel(lead, h("div", "w-[min(32rem,calc(100vw-2rem))] max-sm:w-full font-sans text-sm", list), "Status");
   panel.setAttribute("aria-label", "Status");
   // A row's menu opens over the panel, so Escape or a pick returns to the list (menu.ts).
   panel.dataset.holdsMenus = "";
-  // A finger opening the panel is reading it: the field would raise the keyboard over the rows.
-  if (matchMedia("(pointer: coarse)").matches) list.querySelector("button")?.focus({ preventScroll: true });
 }
 
 export function initDrawer(d: DrawerDeps): void {

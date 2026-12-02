@@ -1401,7 +1401,6 @@ describe("chains", () => {
   const heads: Record<string, string> = { c1: "h1", c2: "h2" };
   /** A chain's sessions before its head, newest first. */
   let before: Record<string, string[]> = {};
-  let items: object[] = [];
   // The same key open in both chains, waiting only in c1.
   const chainOf = (id: string) => ({ id, name: id.toUpperCase(), archived: false });
   const open = [
@@ -1416,7 +1415,6 @@ describe("chains", () => {
     vi.resetModules();
     Stream.all = [];
     stored = null;
-    items = [];
     before = {};
     h.itemTurns.mockImplementation(async (url) =>
       Response.json({ chain: url.split("/")[4], problem: "auth", aliases: [], sessions: [], epoch: "ep", lastSeq: 1 }));
@@ -1431,7 +1429,6 @@ describe("chains", () => {
       }
       if (url === "/api/chains") return Promise.resolve(Response.json({ chains: [info("c2", "h2"), info("c1", "h1"), info("c0", "h0", { archivedAt: 5 })] }));
       if (url === "/api/continuous/open") return Promise.resolve(Response.json({ items: open, unlisted: [] }));
-      if (url.startsWith("/api/continuous/items?")) return Promise.resolve(Response.json({ items }));
       if (url.startsWith("/api/continuous/items/")) return h.itemTurns(url);
       if (url === "/api/sessions/child") return Promise.resolve(Response.json({ id: "child", cwd: "/w", createdAt: 1, state: "idle", chain: "c2" }));
       if (url.endsWith("/history")) return Promise.resolve(snapshot(url.split("/")[3]!));
@@ -1534,17 +1531,14 @@ describe("chains", () => {
     expect([waiting(), topics.topicOpen("deploy"), topics.runTopic("r1"), topics.runTopic("r2")]).toEqual([false, true, undefined, "auth"]);
   });
 
-  // A pre-chain item address finds the one chain holding it, else the first.
-  it("resolves #/conversation/item/<p> to the one active chain that has it", async () => {
-    items = [{ chain: "c2", problem: "auth", aliases: [], updatedAt: 1 }, { chain: "c0", problem: "auth", aliases: [], updatedAt: 1 }];
+  // A pre-chain item address opens in the first active chain: every item then was its.
+  it("resolves #/conversation/item/<p> to the first active chain", async () => {
+    h.views.openChain("c2", null);
+    await settled();
     h.views.openChain(null, "auth");
     await settled();
-    expect(h.views.chainId()).toBe("c2");
-    expect(h.itemTurns).toHaveBeenCalledWith("/api/continuous/items/c2/auth/turns");
-    items = [{ chain: "c2", problem: "deploy", aliases: [], updatedAt: 1 }, { chain: "c1", problem: "deploy", aliases: [], updatedAt: 1 }];
-    h.views.openChain(null, "deploy");
-    await settled();
     expect(h.views.chainId()).toBe("c1");
+    expect(h.itemTurns).toHaveBeenCalledWith("/api/continuous/items/c1/auth/turns");
   });
 
   // A switch away and back is back at the row the reader left, in memory; a reply landed meanwhile dots ↓,

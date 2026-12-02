@@ -45,7 +45,6 @@ const onWindow = new Map<string, () => void>();
 beforeEach(async () => {
   vi.resetModules(); vi.clearAllMocks(); chords.clear();
   doc = installPage();
-  vi.stubGlobal("matchMedia", () => ({ matches: false }));
   onWindow.clear();
   vi.stubGlobal("window", { addEventListener: (name: string, fn: () => void) => onWindow.set(name, fn) });
   drawer = await import("./drawer.js");
@@ -326,46 +325,6 @@ it("trims a stage to its first clause, a question keeping its mark, never inside
   expect(phrase("")).toBe("");
 });
 
-// The panel's search: open matches are their panel rows, closed ones a group whose click opens the view.
-it("searches every item as the user types, closed ones under Closed with their age", async () => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-  vi.setSystemTime(10 * 60 * 60_000);
-  const asked: string[] = [];
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    asked.push(url);
-    return { ok: true, json: async () => ({ items: [
-      { problem: "auth", aliases: [], updatedAt: 1 },
-      { problem: "auth v1", aliases: ["old auth"], closedAt: 7 * 60 * 60_000, updatedAt: 1 },
-    ] }) };
-  }));
-  open = { items: [{ problem: "auth", stage: "", status: "running", runs: [] }, { problem: "deploy", stage: "", status: "running", runs: [] }], unlisted: [] };
-  drawer.renderDrawer(); drawer.openDrawer();
-  const field = doc.querySelector("input[type='search']")!;
-  expect(field.getAttribute("aria-label")).toBe("Search items");
-  field.value = "au";
-  field.oninput?.(new Event("input"));
-  field.value = "auth";
-  field.oninput?.(new Event("input"));
-  await vi.advanceTimersByTimeAsync(300);
-  expect(asked).toEqual(["/api/continuous/items?q=auth"]);
-  const list = panel().querySelector("[data-list]")!;
-  expect(list.children.map((li) => li.textContent)).toEqual([expect.stringContaining("auth"), "Closed", "auth v1closed 3h ago"]);
-  expect(list.children[0]).toBe(item("item:auth"));
-  item("closed:auth v1").querySelector(".session-open")!.onclick?.();
-  expect(itemView).toHaveBeenCalledWith("auth v1", undefined);
-  expect(menu.closeMenu).toHaveBeenCalled();
-  // An emptied field gives the panel its own rows back.
-  drawer.openDrawer();
-  const again = doc.querySelector("input[type='search']")!;
-  again.value = "zzz";
-  again.oninput?.(new Event("input"));
-  again.value = "";
-  again.oninput?.(new Event("input"));
-  await vi.advanceTimersByTimeAsync(300);
-  expect(labels()).toEqual(["auth", "deploy"]);
-  vi.useRealTimers();
-});
-
 // Every chain's items, tagged by chain where it is not the current one: waiting first across chains,
 // then this chain's, then the others' (§状态面板); an archived chain's offers to reopen it.
 it("tags other chains' rows, orders this chain's before them, and reopens an archived chain's item", () => {
@@ -414,27 +373,6 @@ it("leaves every chain's earlier members off the list and the badge", () => {
   expect(shown("#status-item-count")).toBe("1");
   expect(badge).toHaveBeenLastCalledWith(1);
   expect(drawer.inProgress(sessions, chain).map((s) => s.id)).toEqual(["x"]);
-});
-
-// A closed item the search found in another chain carries that chain's tag, and opens there.
-it("tags a found closed item with its chain", async () => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-  chainId = "a";
-  chains = [{ id: "a", name: "Main", createdAt: 1, unread: false, waiting: 0 }, { id: "b", name: "Ops", createdAt: 2, archivedAt: 3, unread: false, waiting: 0 }];
-  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ items: [
-    { chain: "b", problem: "deploy", aliases: [], closedAt: 1, updatedAt: 1 }, { chain: "a", problem: "auth", aliases: [], closedAt: 1, updatedAt: 1 },
-  ] }) })));
-  open = { items: [{ problem: "live", stage: "", status: "running", runs: [] }], unlisted: [] };
-  drawer.renderDrawer(); drawer.openDrawer();
-  const field = doc.querySelector("input[type='search']")!;
-  field.value = "d";
-  field.oninput?.(new Event("input"));
-  await vi.advanceTimersByTimeAsync(300);
-  const tag = (key: string) => item(key).querySelector(".open-item-chain")!;
-  expect([tag("closed:deploy").textContent, tag("closed:auth").classList.contains("hidden")]).toEqual(["Ops · archived", true]);
-  item("closed:deploy").querySelector(".session-open")!.onclick?.();
-  expect(itemView).toHaveBeenLastCalledWith("deploy", "b");
-  vi.useRealTimers();
 });
 
 /** A Close's Undo window running out (drawer.ts UNDO_MS). */
@@ -821,25 +759,6 @@ it("keeps the focus in the list when a focused Undo's item closes elsewhere, on 
   expect(doc.activeElement).toBe(chainRow);
   lapse();
   expect(asked).not.toHaveBeenCalled();
-  vi.useRealTimers();
-});
-
-// A search's open match is its panel row: a row the stream drops leaves the results too, not left behind as a detached node.
-it("drops a search's open match whose row the stream took away", async () => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ items: [{ problem: "auth", aliases: [], updatedAt: 1 }] }) })));
-  open = { items: [{ problem: "auth", stage: "", status: "running", runs: [] }, { problem: "deploy", stage: "", status: "running", runs: [] }], unlisted: [] };
-  drawer.renderDrawer(); drawer.openDrawer();
-  const field = doc.querySelector("input[type='search']")!;
-  field.value = "auth";
-  field.oninput?.(new Event("input"));
-  await vi.advanceTimersByTimeAsync(300);
-  expect(labels()).toEqual(["auth"]);
-  open = { items: [open.items[1]!], unlisted: [] };
-  drawer.renderDrawer();
-  expect(labels()).toEqual([]);
-  // Its last match gone, the search says so rather than leaving the panel blank.
-  expect(panel().querySelector("[data-list]")!.textContent).toBe("No item matches.");
   vi.useRealTimers();
 });
 

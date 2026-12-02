@@ -42,7 +42,7 @@ import { saveInbound } from "../core/inbox.js";
 import { MAX_INBOUND_BYTES } from "../core/inbound-file.js";
 import { chainCounts, itemTurns } from "../core/open-items.js";
 import { splitItem } from "../core/identity.js";
-import type { ItemRecord, ItemSummary, OpenItem, OpenItems, ParkedMessage, RunTree } from "../tasks/types.js";
+import type { ItemRecord, OpenItem, OpenItems, ParkedMessage, RunTree } from "../tasks/types.js";
 import { type SessionFlags, type SessionStateStore } from "./session-state.js";
 import { ACCENTS, DEFAULT_ACCENT, ICON_PLATE, type SettingsStore } from "../settings.js";
 import type { CustomTool } from "../tools.js";
@@ -167,8 +167,7 @@ interface WebDeps {
   leads?: () => Map<string, { phase: LeadPhase; runLive: boolean }>;
   /** `TaskService.openItems`: what `GET /api/continuous/open` answers. */
   openItems?: () => OpenItems;
-  /** `TaskStore.items` and `TaskStore.itemHistory`: what the item view's routes read. */
-  items?: (q: string, chainId?: string) => ItemSummary[];
+  /** `TaskStore.itemHistory`: what the item view's routes read. */
   itemHistory?: (problem: string, chainId: string) => ItemRecord | undefined;
   /** `itemRunTree`: every run behind an item holding `runIds`, the item view's list. */
   runTree?: (runIds: string[]) => RunTree;
@@ -247,7 +246,6 @@ export function createServer(
     taskSessions,
     leads,
     openItems,
-    items,
     itemHistory,
     runTree,
     closeItem,
@@ -654,13 +652,6 @@ export function createServer(
 
   // The status panel's rows, every chain's.
   app.get("/api/continuous/open", (c) => c.json(openItems?.() ?? { items: [], unlisted: [] }));
-
-  // The status panel's search, closed items too: an open hit is drawn as its panel row.
-  app.get("/api/continuous/items", (c) => {
-    const q = c.req.query("q") ?? "";
-    const chain = c.req.query("chain");
-    return c.json({ items: (chain ? items?.(q, chain) : items?.(q)) ?? [] });
-  });
 
   // One item's rows (docs/design/15-item-view.md \u00a7Rows), its sessions oldest first; the head's
   // up to the snapshot's cursor, read as /history reads it.

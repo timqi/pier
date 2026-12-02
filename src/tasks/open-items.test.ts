@@ -709,17 +709,13 @@ describe("the open items", () => {
     expect(r.store.openItems("main").map((i) => i.problem)).toEqual(["parser", "login, also SSO"]);
     r.store.markOpenItems([open("auth"), arrow("login, also SSO", "auth")], 4, "h3", "main");
     expect(r.store.itemHistory("main", "auth")).toEqual({ chain: "main", problem: "auth", aliases: ["login, also SSO", "login"], sessions: ["h1", "h2", "h3"], runIds: [] });
-    // An arrow's closed `old` row is `new`'s history: its key opens `new`, a search lists `new` once.
+    // An arrow's closed `old` row is `new`'s history: its key opens `new`.
     for (const old of ["login", "login, also SSO"]) expect(r.store.itemHistory("main", old)).toEqual(r.store.itemHistory("main", "auth"));
-    expect(r.store.items("login").map((i) => [i.problem, i.closedAt])).toEqual([["auth", undefined]]);
-    expect(r.store.items("LOGIN sso").map((i) => i.problem)).toEqual(["auth"]);
-    expect(r.store.items("login nothing")).toEqual([]);
     // A closed item nothing absorbed keeps its own record and row; with `new` closed too, `old` is still `new`'s,
     // and so is a stamped send naming it.
     r.store.markOpenItems([{ op: "done", problem: "parser" }, { op: "done", problem: "auth" }], 5, "h3", "main");
     expect(r.store.itemHistory("main", "parser")).toMatchObject({ problem: "parser", closedAt: 5 });
     expect(r.store.itemHistory("main", "login")).toEqual(r.store.itemHistory("main", "auth"));
-    expect(r.store.items("").map((i) => i.problem)).toEqual(["auth", "parser"]);
     r.store.markOpenItems([], 6, "h4", "main", { topic: "login" });
     expect(r.store.itemHistory("main", "auth")?.sessions).toEqual(["h1", "h2", "h3", "h4"]);
   });
@@ -733,7 +729,7 @@ describe("the open items", () => {
     expect(r.store.itemHistory("main", "login v2")?.aliases).toEqual([]);
     r.store.markOpenItems([{ op: "done", problem: "login" }], 4, "h3", "main");
     expect(r.store.itemHistory("main", "login")).toEqual({ chain: "main", problem: "login", aliases: [], closedAt: 4, sessions: ["h1", "h2", "h3"], runIds: [] });
-    expect(r.store.items("login").map((i) => [i.problem, i.closedAt])).toEqual([["login", 4], ["login v2", undefined]]);
+    expect(r.store.openItems("main").map((i) => i.problem)).toEqual(["login v2"]);
   });
 
   it("gives a renamed item's old key back when an <open> writes it again", () => {
@@ -751,7 +747,8 @@ describe("the open items", () => {
     back.store.markOpenItems([open("sign in", "rt1")], 1, "h1", "main");
     back.store.markOpenItems([open("login", "rt1")], 2, "h1", "main");
     back.store.markOpenItems([open("sign in", "rt1")], 3, "h1", "main");
-    expect(back.store.items("").map((i) => [i.problem, i.aliases])).toEqual([["sign in", ["login"]]]);
+    expect(back.store.openItems("main").map((i) => i.problem)).toEqual(["sign in"]);
+    expect(back.store.itemHistory("main", "sign in")?.aliases).toEqual(["login"]);
   });
 
   it("tells the head an arrow into no open item, and counts the arrow's target as named", () => {
@@ -904,7 +901,6 @@ describe("the open items", () => {
     // The renamed key is no row of its own, a closed dup's row is the item's history: both find the item.
     expect(r.store.itemHistory("main", "dup 1")?.problem).toBe("pair");
     expect(r.store.itemHistory("main", "dup 2")?.problem).toBe("pair");
-    expect(r.store.items("dup").map((i) => i.problem)).toEqual(["pair"]);
   });
 
   it("says nothing is open when nothing is, and counts no workers when no lead is shown", () => {

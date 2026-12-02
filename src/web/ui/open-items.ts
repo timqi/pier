@@ -4,7 +4,7 @@ import { Check, CircleAlert, Clock, Ellipsis, X, type IconNode } from "lucide";
 import { openItemDestination, openItemGroups, UNMATCHED_DONE } from "../../core/open-items.js";
 import { waitsOnYou } from "../../core/reply.js";
 import type { OpenItemPresentation, OpenItemsSnapshot, OpenItemTarget } from "../../core/types.js";
-import { agoLabel, h } from "./dom.js";
+import { h } from "./dom.js";
 import { icon } from "./icons.js";
 import { closeMenu, openMenu, type MenuItem } from "./menu.js";
 import { topicColour } from "./topics.js";
@@ -163,23 +163,6 @@ function moreButton(): HTMLElement {
 /** A row's chain, where a lead's phase sits on its own row (drawer.ts `phaseTag`). */
 const chainChip = (): HTMLElement =>
   h("span", "open-item-chain hidden flex-none rounded bg-neutral-100 px-1 text-[0.6875rem] font-medium leading-4 text-neutral-500 mt-0.5");
-
-/** A closed item the panel's search found: the view is the only place it has left. */
-export function closedItemRow(problem: string, closedAt: number, itemView: (problem: string) => void, chain?: string): HTMLElement {
-  const dot = h("span", "open-item-dot h-2 w-2 flex-none rounded-full");
-  dot.style.background = topicColour(problem);
-  const tag = chainChip();
-  tag.textContent = chain ?? "";
-  tag.classList.toggle("hidden", !chain);
-  const main = h("button", "session-open flex w-full min-w-0 items-start gap-2 text-left", dot, h("span", "min-w-0 flex-1",
-    h("span", "flex items-start gap-1.5", h("span", "open-item-title block min-w-0 text-sm text-neutral-900", problem), tag),
-    h("span", "open-item-meta block text-xs text-neutral-500", `closed ${agoLabel(closedAt)}`)));
-  main.setAttribute("type", "button");
-  main.onclick = () => itemView(problem);
-  const li = h("li", "open-item", main);
-  li.dataset.rowKey = `closed:${problem}`;
-  return li;
-}
 
 export function openItemsCard(snapshot: OpenItemsSnapshot, actions: Actions): HTMLElement {
   const content = h("div", "open-items-card");

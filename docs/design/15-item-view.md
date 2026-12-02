@@ -87,27 +87,16 @@ hand; what it needs from before is one fetch, never a seeded transcript.
   as an alias, the newest closed item holding it as an alias, the closed item
   keyed by it (`TaskStore.itemHistory`) — so an arrow's closed `old` opens
   `new`, open or closed.
-- `GET /api/continuous/items?q=<words>&chain=<id>`, `chain` omitted for every
-  chain, each row carrying its `chain`: items with one key — the `problem`
-  or one alias — holding every term (case-insensitive substring), closed
-  included, newest `updated_at` first, at most 50: `{items: [{problem,
-  aliases, closedAt?, updatedAt}]}`; a closed item another item holds as an
-  alias is not listed, its history being that item's. The panel draws an
-  open hit as its own row. An empty `q` is the 50 newest.
 
 ## Item view (web)
 
 The conversation pane in one item's company: `#/chain/<id>/item/<encodeURIComponent(problem)>`.
-An older `#/conversation/item/<problem>` opens the item when one active chain
-holds it, else the first chain's.
+An older `#/conversation/item/<problem>` opens the item in the first active chain.
 
 - **Entry**: a reply's topic tag (`topics.ts` `tagRow`); the status panel's row secondary
   action, one per row, ≥ 44 px on touch, the row's click itself still the
   navigation [03 §Bar and status panel](03-web-workbench.md#bar-and-status-panel-session-headerts-drawerts)
-  gives; and the panel's search field at its top — `GET /api/continuous/items?q=`
-  as the user types, debounced, closed rows under a `Closed` group reading
-  `closed <age> ago`, a closed row's click the view (it has nowhere else to
-  go). An unknown problem in the hash reads `No item "<problem>"` with the
+  gives. An unknown problem in the hash reads `No item "<problem>"` with the
   way back; an alias in it is replaced by the item's key, which the bar and
   the stamp then carry; with no head yet the conversation opens, its hash
   replacing the item's; a closed item's view is read-only history plus the composer.
@@ -155,7 +144,7 @@ holds it, else the first chain's.
 - Unread, the dot and the next-step rows are the pane's rules unchanged; the
   item's own tags are the bar's title already, so they show only the waiting dot.
 - The phone: the same materials; the bar's `×` and the panel's row action are
-  the touch targets, `×` the bar's one way back (‹, ⌂ and the context chip hidden); the search field keeps the panel's keyboard behaviour
+  the touch targets, `×` the bar's one way back (‹, ⌂ and the context chip hidden)
   ([06](06-ui-ux.md)).
 
 ## Chat surface
@@ -188,9 +177,9 @@ the item view, never typed by the sender.
 - `OpenItemMarker.to`, `openItemMarkers` (`core/reply.ts`); `itemTurns`
   (`core/open-items.ts`, browser-safe); `withItem`/`splitItem`
   (`core/identity.ts`).
-- `TaskStore.openItems(chainId)` (open only), `TaskStore.items(q, chainId?)`,
+- `TaskStore.openItems(chainId)` (open only),
   `TaskStore.itemHistory(chainId, problem)`, `markOpenItems` (closes, aliases, sessions).
-- `WebDeps.items` and `WebDeps.itemHistory` (the store's two reads),
+- `WebDeps.itemHistory` (the store's one read),
   `WebDeps.itemSent` (a stamped send's head recorded); the turns route reads
   each member's transcript as the history route does.
 - `DISPATCHER` (`agent/roles.ts`): the stage, the callback reply, the item
@@ -205,7 +194,7 @@ the item view, never typed by the sender.
 - `tasks/open-items.test.ts` / `store.test.ts`: `<done>` keeps the row closed,
   reopen, arrow to an open and to a missing `new`, Pier's rename recording
   aliases, `sessions` appended once per session — by a `<topic>` and a
-  callback's answer with no marker too — `items(q)` over aliases.
+  callback's answer with no marker too.
 - `core/open-items.test.ts`: `itemTurns` on a mixed transcript — two items,
   callbacks of each, a `/status` card, a divider, an `[item:]`-stamped user
   turn, an unmarked reply to a callback.
@@ -226,7 +215,7 @@ the item view, never typed by the sender.
 - After a `full` rotation the head continues an item from its stage; the
   user repeats nothing, and the seed has no transcript of the other item.
 - A reworded item (`<done>old → new</done>`) keeps its earlier rows in the
-  view; a closed item is found by a word of its old key and read whole.
+  view.
 - A `<done>` whose arrow names nothing open closes nothing and is named to
   the head in a turn of its own.
 - The head's transcript over a week shows no reply that summarizes an item

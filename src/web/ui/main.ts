@@ -47,7 +47,7 @@ import {
 } from "./composer.js";
 import { cancelVoice, endVoice } from "./voice-input.js";
 import { initPush, isIOS } from "./notifications.js";
-import { initReport, report } from "./report.js";
+import { initReport } from "./report.js";
 import { initChains, renderChains, unarchive } from "./chains.js";
 import { onCharterSaved, openCharter } from "./charter.js";
 import { button } from "./form.js";
@@ -92,7 +92,7 @@ import type {
   ThinkingLevel,
   WorkspaceEvent,
 } from "../../core/types.js";
-import type { ItemSummary, OpenItems, ParkedMessage } from "../../tasks/types.js";
+import type { OpenItems, ParkedMessage } from "../../tasks/types.js";
 import type { ChainList } from "../types.js";
 
 /** GET /api/sessions/:id/history — the snapshot every delta is applied onto. */
@@ -182,18 +182,6 @@ function landing(): string | null {
   return activeChains().find((c) => c.id === last)?.id ?? firstChain() ?? chainId;
 }
 
-/** A bookmark from before chains names only an item: the one active chain holding it, else the first. */
-async function chainHolding(problem: string): Promise<string | null> {
-  const got = await getJson<{ items: ItemSummary[] }>(`/api/continuous/items?q=${encodeURIComponent(problem)}`, `Could not find the chain of "${problem}"`);
-  if (!got.ok) {
-    report(got.error);
-    return landing();
-  }
-  const live = new Set(activeChains().map((c) => c.id));
-  const holding = new Set(got.value.items.filter((i) => (i.problem === problem || i.aliases.includes(problem)) && live.has(i.chain)).map((i) => i.chain));
-  return holding.size === 1 ? [...holding][0]! : firstChain() ?? chainId;
-}
-
 /** Where the reader left each chain's conversation, in memory: the row at the pane's top, how far
  *  above it that row began, the newest row then, and the oldest session on screen — every session down
  *  to it is read again on return, a head rotated past since among them: the row may be in any. None for
@@ -249,7 +237,8 @@ async function switchChain(id: string): Promise<boolean> {
 async function openChain(id: string | null, problem: string | null = null, user = true): Promise<void> {
   if (user) cancelNavigation();
   const intent = navigation;
-  const to = id ?? (problem ? await chainHolding(problem) : landing());
+  // A bookmark from before chains names only an item: those were all the first chain's.
+  const to = id ?? (problem ? firstChain() ?? chainId : landing());
   if (intent !== navigation) return;
   if (to && to !== chainId && (!(await switchChain(to)) || intent !== navigation)) return;
   if (problem) openItemView(problem);

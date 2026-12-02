@@ -429,7 +429,6 @@ app.route("/", createServer({
   taskSessions: () => tasks.taskSessions(),
   leads: () => taskStore.leads(),
   openItems: () => tasks.openItems(),
-  items: (q, chainId) => taskStore.items(q, chainId),
   itemHistory: (problem, chainId) => taskStore.itemHistory(chainId, problem),
   runTree: (runIds) => itemRunTree(taskStore, runIds),
   closeItem: (chainId, problem) => tasks.closeItem(chainId, problem, Date.now(), true),
