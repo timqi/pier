@@ -215,7 +215,7 @@ function fill(root: HTMLElement): void {
   if (r && named) {
     parts.push(h("div", "px-2 pt-2",
       // Forced: the focus is still in the field, which an unforced draw leaves alone.
-      nameField(r.value, `Rename ${named.name}`, (name) => void rename(named, name), (v) => { r.value = v; }, () => { renaming = null; draw(true); }),
+      nameField(r.value, `Rename ${named.name}`, (name) => void rename(named, name), (v) => { r.value = v; }, () => closeField(named.id)),
       ...(r.error ? [error(r.error)] : [])));
   }
   if (notice) parts.push(error(notice));
@@ -285,6 +285,13 @@ export function toggleSidebar(): void {
 
 const focusField = (): void => (shown(floated) ? floated : rail).querySelector<HTMLInputElement>("input")?.focus();
 
+/** Rename's field gone, saved or cancelled: the focus it held goes back to its bot's slot, not to the page. */
+function closeField(id: string): void {
+  renaming = null;
+  draw(true);
+  (shown(floated) ? floated : rail).querySelector<HTMLElement>(`[data-chain="${id}"]`)?.focus({ preventScroll: true });
+}
+
 /** The current bot too: from Settings or an item view, its slot is the way back to the conversation. */
 function choose(id: string): void {
   closeMenu();
@@ -346,8 +353,7 @@ async function rename(c: ChainInfo, name: string): Promise<void> {
     draw(true);
     return focusField();
   }
-  renaming = null;
-  draw(true);
+  closeField(c.id);
   deps.refresh();
 }
 

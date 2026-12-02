@@ -1380,6 +1380,16 @@ describe("the continuous conversation", () => {
     expect(intro.className).toBe("bot-empty");
     expect([intro.firstElementChild!.className, intro.firstElementChild!.getAttribute("data-accent"), intro.lastElementChild!.textContent])
       .toEqual(["bot-face", "indigo", "main"]);
+    // A rename or Appearance while the view is open redraws it from the list's next read.
+    const base = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation((url, init) => url === "/api/chains"
+      ? Promise.resolve(Response.json({ chains: [{ id: "c1", name: "Writing", createdAt: 1, unread: false, waiting: 0, accent: "rose", glyph: "写" }], accents: {} }))
+      : base(url, init));
+    Stream.all.find((s) => s.url === "/api/events")!.onmessage?.({ data: JSON.stringify({ type: "chains-changed" }) });
+    await settled();
+    expect([intro.firstElementChild!.getAttribute("data-accent"), intro.firstElementChild!.textContent, intro.lastElementChild!.textContent])
+      .toEqual(["rose", "写", "Writing"]);
+    vi.mocked(fetch).mockImplementation(base);
     const charter = hint.nextElementSibling!;
     expect(charter.textContent).toBe("Charter…");
     charter.click();

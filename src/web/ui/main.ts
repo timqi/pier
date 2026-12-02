@@ -138,6 +138,13 @@ let transcriptOnly = false;
 
 /** Every chain, `GET /api/chains`; null before it answers. */
 let chainList: ChainList | null = null;
+/** The empty view's face and name, redrawn from each list read: a rename or Appearance lands while it is open. */
+let botIntro: HTMLElement | null = null;
+function paintBotIntro(): void {
+  const bot = chainList?.chains.find((c) => c.id === chainId);
+  if (bot && botIntro) botIntro.replaceChildren(botFace(bot), h("span", "", bot.name));
+}
+
 /** The chain the pane shows (docs/plans/30-multi-chain.md §对话面板); null before the first read names one. */
 let chainId: string | null = null;
 /** `#/conversation` lands on the chain last viewed. */
@@ -332,7 +339,9 @@ function openContinuous(user = true): void {
   // Before the first message is when a charter is written: the head it starts reads it.
   const id = chainId;
   const bot = chainList?.chains.find((c) => c.id === id);
-  if (bot) hint.parentElement?.before(h("div", "bot-empty", botFace(bot), h("span", "", bot.name)));
+  botIntro = bot ? h("div", "bot-empty") : null;
+  if (botIntro) hint.parentElement?.before(botIntro);
+  paintBotIntro();
   if (id !== null) {
     const charter = button("Charter…");
     charter.classList.add("mt-2", "max-md:min-h-11");
@@ -462,6 +471,7 @@ const refreshSessions = coalesce(async () => {
   chainList = list;
   // A switch meanwhile owns the chain it reads.
   if (chainId === null || chainId === reading) ({ chainId, chain, rotateAt } = next);
+  paintBotIntro();
   commitOpenItems(open);
   commitSessions(rows);
   // A rotation — this tab's send or another's — or the first send's new head moves the open conversation there.

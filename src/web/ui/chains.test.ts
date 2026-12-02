@@ -210,6 +210,13 @@ it("opens a slot's menu, renames under the grid, opens the charter, and archives
   await settled();
   expect(api.sendJson).toHaveBeenLastCalledWith("/api/chains/main", { name: "Home" }, "PATCH");
   expect(floated().querySelector("input")).toBeNull();
+  // The field's focus goes back to its slot, saved or cancelled.
+  expect(document.activeElement).toBe(slot("main"));
+  menuOf("ops");
+  menu.items.get("Rename…")!();
+  key(floated().querySelector("input")!, "Escape");
+  expect(floated().querySelector("input")).toBeNull();
+  expect(document.activeElement).toBe(slot("ops"));
 
   menuOf("main");
   api.sendJson
