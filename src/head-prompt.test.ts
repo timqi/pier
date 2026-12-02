@@ -62,7 +62,7 @@ beforeAll(async () => {
   });
   const secrets = new Secrets(join(dir, "master.key"));
   await secrets.unlock();
-  factory = new PiAgentFactory((role) => surfacePrompt({ publicUrl: "", skillsDir: "/opt/pier/skills" }, role), [],
+  factory = new PiAgentFactory((role) => surfacePrompt({ publicUrl: "", skillsDir: "/opt/pier/skills", workspaceDir: "/srv/pier/workspace", artifactsDir: "/srv/pier/artifacts" }, role), [],
     new CredentialStore(openDb(":memory:"), secrets, dir), new PiConfigStore(dir),
     undefined, undefined, undefined, undefined, (id) => ({ contextFiles: chain.contextFiles(id) }));
   start();

@@ -16,6 +16,10 @@ export const pierPath = (...parts: string[]): string => join(PIER_HOME, ...parts
  *  directory; `home` is the main session's memory, never a chat's scratch. */
 export const PIER_WORKSPACE = pierPath("workspace");
 
+/** An agent's deliverables that belong to no project; `web/` is `pier web
+ *  fetch`'s, pruned on its own retention, the rest Pier never deletes. */
+export const PIER_ARTIFACTS = pierPath("artifacts");
+
 /** In its own directory so db.ts can lock it down to 0700 without touching
  *  the rest of PIER_HOME. */
 export const PIER_DB = pierPath("db", "pier.db");

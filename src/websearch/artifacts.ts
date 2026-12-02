@@ -5,12 +5,12 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { logger } from "../log.js";
-import { pierPath } from "../paths.js";
+import { PIER_ARTIFACTS } from "../paths.js";
 
 const log = logger("web");
 
 const ARTIFACT_DIR = process.env.PIER_WEB_ARTIFACT_DIR?.trim() ||
-  pierPath("artifacts", "web");
+  join(PIER_ARTIFACTS, "web");
 const RETENTION_DAYS = Number(process.env.PIER_WEB_ARTIFACT_DAYS) || 30;
 
 /** Retention is measured in days, so sweeping more than hourly is a directory

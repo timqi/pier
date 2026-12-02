@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DISPATCHER, lead, MODEL_TABLE, ROLE_GUARD, RUN_RESULT, SURFACE_END, surfacePrompt, WORKER } from "./roles.js";
 
 // What code or the CLI parses back out of these prompts, not their sentences.
-const instance = { publicUrl: "", skillsDir: "/opt/pier/skills" };
+const instance = { publicUrl: "", skillsDir: "/opt/pier/skills", workspaceDir: "/srv/pier/workspace", artifactsDir: "/srv/pier/artifacts" };
 const tokens = (text: string): number => Math.ceil(text.length / 4);
 
 describe("the dispatcher contract", () => {
@@ -147,6 +147,14 @@ describe("the surface prompt", () => {
     }
   });
 
+  it("tells every role where a file that is no project's change goes", () => {
+    for (const role of [undefined, "lead", "worker"] as const) {
+      const prompt = surfacePrompt(instance, role);
+      expect(prompt).toContain("`/srv/pier/artifacts/<YYYY-MM-DD>-<slug>.<ext>`");
+      expect(prompt).toContain("`/srv/pier/workspace`");
+    }
+  });
+
   it("says an unset address is unset, so nothing invents one", () => {
     const prompt = surfacePrompt(instance);
     expect(prompt).toContain("No public address is configured");
@@ -184,7 +192,7 @@ describe("prompt sizes", () => {
     ["DISPATCHER", DISPATCHER, 2_010],
     ["WORKER", WORKER, 395],
     ['lead("build")', lead("build"), 780],
-    ["surfacePrompt()", surfacePrompt({ ...instance, publicUrl: "https://pier.example.com" }), 700],
+    ["surfacePrompt()", surfacePrompt({ ...instance, publicUrl: "https://pier.example.com" }), 750],
   ])("%s stays under its ceiling", (_name, text, ceiling) => {
     expect(tokens(text)).toBeLessThanOrEqual(ceiling);
   });

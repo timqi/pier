@@ -14,7 +14,7 @@ import { PiAgentFactory, pierSystemPrompt } from "./pi.js";
 import { DISPATCHER, lead, ROLE_GUARD, surfacePrompt, WORKER } from "./roles.js";
 import { replaySystemPrompt } from "./system-prompt.js";
 
-const instance = { publicUrl: "", skillsDir: "/opt/pier/skills" };
+const instance = { publicUrl: "", skillsDir: "/opt/pier/skills", workspaceDir: "/srv/pier/workspace", artifactsDir: "/srv/pier/artifacts" };
 
 /** The `system` text of every request, in order. */
 const sent: string[] = [];

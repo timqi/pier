@@ -37,7 +37,7 @@ import { itemRunTree, openItemsStatus } from "./tasks/open-items.js";
 import { registerTaskRoutes } from "./tasks/routes.js";
 import { TaskService } from "./tasks/service.js";
 import { TaskStore } from "./tasks/store.js";
-import { PIER_HOME, pierPath, resolveAgentDir } from "./paths.js";
+import { PIER_ARTIFACTS, PIER_HOME, PIER_WORKSPACE, pierPath, resolveAgentDir } from "./paths.js";
 import { CUSTOM_TOOL_RULES, MANAGED, ManagedTools, normalizeCustomTools, prependPath, writePierShim } from "./tools.js";
 import { toolsTask } from "./tools-task.js";
 import { Secrets } from "./secrets.js";
@@ -118,7 +118,7 @@ const taskStore = new TaskStore(db);
 const factory = new PiAgentFactory(
   // Getters, read per session open: a Console change reaches the next session
   // without a restart.
-  (role) => surfacePrompt({ publicUrl: settings.get().publicUrl, skillsDir }, role),
+  (role) => surfacePrompt({ publicUrl: settings.get().publicUrl, skillsDir, workspaceDir: PIER_WORKSPACE, artifactsDir: PIER_ARTIFACTS }, role),
   // Documents Pier's own tools, so it loads only inside a Pier session.
   [skillsDir],
   new CredentialStore(db, secrets),

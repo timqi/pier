@@ -196,8 +196,12 @@ export const SURFACE_END = "so do not call one or go looking for one in the shel
 /** Deployment facts an agent cannot discover: a guessed host links nowhere
  *  (a Host header is whatever a proxy passed on); GPT models carry
  *  `apply_patch` from post-training and go hunting for it in the shell, and
- *  read `skills/pier-*` beside the user's own skills instead of where Pier ships them. */
-export function surfacePrompt(instance: { publicUrl: string; skillsDir: string }, role?: AgentRole): string {
+ *  read `skills/pier-*` beside the user's own skills instead of where Pier ships them;
+ *  a file that is no project's change otherwise lands beside the project. */
+export function surfacePrompt(
+  instance: { publicUrl: string; skillsDir: string; workspaceDir: string; artifactsDir: string },
+  role?: AgentRole,
+): string {
   const reach = instance.publicUrl
     ? `Address: ${instance.publicUrl} — this instance's web workbench.`
     : "No public address is configured (the user sets one in Console → Settings), " +
@@ -210,6 +214,13 @@ ${reach}
 Skills: Pier's own (\`pier-*\`, the \`skills/pier-…\` its CLIs cite) are in
 \`${instance.skillsDir}\`; read a skill at the \`<location>\` its list entry gives,
 never a path guessed from another skill's.
+
+Files: a change to a project goes in it or its worktree, never beside or above
+it. Any other file goes under Pier's directory: a deliverable (report, plan,
+review, a draft the reader keeps) to
+\`${instance.artifactsDir}/<YYYY-MM-DD>-<slug>.<ext>\`, named by absolute path
+in your reply; scratch (notes, temp files, large output) in
+\`${instance.workspaceDir}\`. A place the user or the project names wins.
 
 Editing: there is no \`apply_patch\` here — not as a tool, not as a command —
 ${SURFACE_END}`;

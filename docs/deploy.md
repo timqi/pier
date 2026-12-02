@@ -270,3 +270,6 @@ Loopback bind; reach it over a tunnel, not a wider bind:
   another directory).
 - `~/.pier/inbox/<channel>/` — inbound chat attachments, never deleted by
   Pier; prune by hand (a pruned file becomes a broken attachment link).
+- `~/.pier/artifacts/` — agents' reports, plans and drafts that belong to no
+  project, never deleted by Pier; `artifacts/web/` holds `pier web fetch`'s
+  copies, pruned after `PIER_WEB_ARTIFACT_DAYS` (30).
