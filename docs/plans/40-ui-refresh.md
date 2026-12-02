@@ -1,6 +1,6 @@
 # 40 — Bot 身份、主色与动效
 
-**已定稿**（2026-12-02），未实施。worktree `pier.ui-refresh`（分支 `ui-refresh`，基线 `034865c4`）。只动 `web/`、`core/chains.ts`、`db.ts`；`native/` 不动。
+**已定稿**（2026-12-02），已实施：P1 `0eb4f30a`、P1b `6a37430d`、P3 `57b8e61b`、P2 `e1f218a9`。worktree `pier.ui-refresh`（分支 `ui-refresh`，基线 `034865c4`）。只动 `web/`、`core/chains.ts`、`db.ts`；`native/` 不动。
 
 字号、阅读列、行高、平面材质沿用 [33](33-ui-restyle.md) 和 [34](34-sidebar-polish.md)，一个像素不改。本文只加三样：chain 在界面上是一个有名字、头像和主色的 **bot**；这个主色贯穿它的侧栏行、对话、事项和状态面板；三处动效（气泡进入、流式光标、发送反馈）。
 
@@ -257,9 +257,10 @@ pier chain set <name|id> [--name <新名字>] [--glyph <字或 emoji> | --no-gly
 
 没验到的：
 
-- 流式那一回合是往 DOM 里摆的静态样子；没有接模型，动效本身（时长、曲线）一帧没录。
-- 浏览器是 agent-browser 驱动的 Chromium：`(hover: hover)` / `(pointer: fine)` 为 false，所以事项行的 ⋯ 一直显示；字体是系统回退字体；emoji 是借 `/usr/lib/firefox-esr/fonts/TwemojiMozilla.ttf` 画的，真机上是系统的 emoji 字体，样子不同。
-- 右键、长按菜单没有原型，只有文字描述；`grid-*` 图里末格的虚线 `New` 已定为不要，图没重拍。
+- P4 的实测在 `built/` 下（同名对照），agent-browser 驱动的 Chromium，隔离实例（端口 3996，桩模型逐词流式）：1440 与 390、亮暗；网格、四种角标、`pier chain new|set`、右键和长按菜单、bar ⋯、Rename、Appearance、归档、bot 对话的主色、chip、空 bot、Send ↔ Queue 与 Stop、流式光标、reduced motion 都在真页面上看过，角标的一次闪由 `document.getAnimations()` 证实。
+- 键盘的菜单键（ContextMenu、⇧F10）在无头 Chromium 里没触发 `contextmenu`，只验了处理函数；暗色只看了网格和对话（1440、390）；菜单、Appearance、归档只在亮色看过；390 没开 Appearance、bar ⋯ 和归档。
+- 动效时长和曲线读的是计算样式，没有逐帧录。
+- 字体是系统回退字体，emoji 借 Twemoji 画；真机上不同。
 - Safari、iOS、WKWebView、Tauri 均未验。
 
 ## 分阶段与代价

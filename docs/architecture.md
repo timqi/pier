@@ -93,8 +93,9 @@ src/
                vt:// = approve); channel tokens are rows here too
                (channels/config.ts)
   socket.ts    the Unix socket (`$PIER_HOME/pier.sock`, 0600) the `pier` CLI
-               reaches the running instance through — `/resolve`, `/task`, `/web`, `/login` —
-               every request naming its session; the bits are the auth
+               reaches the running instance through — `/resolve`, `/task`, `/web`,
+               `/search`, `/chain`, `/login` — every request naming its session;
+               the bits are the auth
   settings.ts  instance facts a human owns (public URL, model menu, title
                model, the auto-update switch, which of the built-in `pier`
                package's resources are on, tools, custom tools, accent)
