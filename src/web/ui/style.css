@@ -290,6 +290,9 @@ html[data-theme="dark"][data-accent="violet"], html[data-theme="dark"] [data-acc
 html {
   font-size: 112.5%; /* 18px base: a phone's chrome is read at arm's length and pressed with a thumb */
   --ease-surface: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --motion-press: 120ms;
+  --motion-swap: 150ms;
+  --motion-enter: 180ms;
   /* Panning is all a touch may do to the document: `user-scalable=no`
      (index.html) is the same sentence for engines that honour it, and a
      workbench zoomed by a stray double-tap is a phone stuck off-centre. The
@@ -497,6 +500,15 @@ html[data-theme="dark"] :is(.bot-face, .bot-count) { color: var(--color-neutral-
 .bot-replying, .bot-running { bottom: -0.0625rem; }
 .bot-replying { background: var(--color-sky-500); }
 .bot-running { border: 2px solid var(--color-sky-500); background: var(--slot-surface, var(--color-white)); }
+/* A badge that just appeared (chains.ts) grows in once while a ring of its colour spreads and fades. */
+.bot-badge[data-enter] { animation: badge-in var(--motion-enter) var(--ease-surface); }
+.bot-badge[data-enter]::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; opacity: 0;
+  border: 2px solid var(--color-sky-500); animation: badge-ring var(--motion-enter) ease-out;
+}
+:is(.bot-count, .bot-unread)[data-enter]::after { border-color: var(--color-amber-500); }
+@keyframes badge-in { from { opacity: 0; transform: scale(0.6); } }
+@keyframes badge-ring { from { opacity: 1; } to { opacity: 0; transform: scale(2.2); } }
 @media (pointer: coarse) { .bot-slot { min-height: 44px; min-width: 44px; } }
 #chain-rail { display: none; }
 /* 64rem is chains.ts DOCKED, the same number by hand. */
@@ -942,6 +954,31 @@ main {
   height: var(--composer-control-size);
   border-radius: 50%;
 }
+/* Send and Queue are one key: both icons stacked, the state's own fading in. */
+#send { display: grid; place-items: center; --press: 0.94; }
+#send > span { grid-area: 1 / 1; transition: opacity var(--motion-swap) var(--ease-surface), transform var(--motion-swap) var(--ease-surface); }
+#send[data-queue] > #send-arrow, #send:not([data-queue]) > #send-queue { opacity: 0; transform: scale(0.6); }
+/* Stop while a turn runs, entering and leaving as `.fab` does. */
+#composer #stop { transition: opacity var(--motion-swap) var(--ease-surface), transform var(--motion-swap) var(--ease-surface), background-color 180ms; }
+#composer #stop:not([data-show]) {
+  display: none;
+  opacity: 0;
+  transform: scale(0.8);
+  transition: opacity var(--motion-swap), transform var(--motion-swap), display var(--motion-swap) allow-discrete;
+}
+@starting-style { #composer #stop[data-show] { opacity: 0; transform: scale(0.8); } }
+/* The reply's still tail while it streams; code and tables grow on their own. */
+.stream > :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
+.stream > :is(ul, ol):last-child > li:last-child::after {
+  content: "";
+  display: inline-block;
+  width: 0.5em;
+  height: 1.05em;
+  margin-left: 0.125em;
+  vertical-align: text-bottom;
+  border-radius: 2px;
+  background: var(--color-indigo-500);
+}
 /* Voice mode (voice-input.ts): the hold bar takes the draft's place in the row,
    and the draft, while it holds text or a take runs, the card's whole width
    above it — the panel. 20px / 1.5 at every width, in px since the phone's
@@ -966,12 +1003,14 @@ main {
 #composer[data-cancel] #voice-status { color: var(--color-red-600); }
 #composer[data-cancel] #voice-dot { background: var(--color-red-600); }
 /* Opacity/transform entrances avoid layout animation; history replay skips them. */
-@keyframes surface-in {
-  from { opacity: 0; transform: translateY(6px) scale(0.98); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
+@keyframes surface-in { from { opacity: 0; transform: translateY(6px); } }
+/* The user's bubble rises from the composer's side. */
+@keyframes bubble-in { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
 #turns > [data-enter] {
-  animation: surface-in 240ms var(--ease-surface);
+  animation: surface-in var(--motion-enter) var(--ease-surface);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #turns > [data-kind="user"][data-enter] { animation-name: bubble-in; transform-origin: bottom right; }
 }
 /* A transformed modal would rebase fixed menus positioned in viewport space. */
 dialog[open]:not(#image-dialog) { animation: surface-fade 160ms ease-out; }
@@ -994,7 +1033,7 @@ dialog[open]:not(#image-dialog) { animation: surface-fade 160ms ease-out; }
   transform-origin: top center;
   opacity: 1;
   transform: none;
-  transition: opacity 180ms var(--ease-surface), transform 220ms var(--ease-surface);
+  transition: opacity 180ms var(--ease-surface), transform 200ms var(--ease-surface);
 }
 .popover[data-presentation="sheet"] {
   --menu-shift: translateY(1.25rem);
@@ -1023,9 +1062,9 @@ dialog[open]:not(#image-dialog) { animation: surface-fade 160ms ease-out; }
 }
 :is(#turns, #files-dialog) details[open]::details-content { block-size: auto; opacity: 1; }
 :is(.btn, .icon-btn, #composer button) {
-  transition: background-color 180ms, box-shadow 180ms, transform 180ms var(--ease-surface);
+  transition: background-color 180ms, box-shadow 180ms, transform var(--motion-press) var(--ease-surface);
 }
-:is(.btn, .icon-btn, #composer button, #fabs button):active:not(:disabled) { transform: scale(0.95); }
+:is(.btn, .icon-btn, #composer button, #fabs button):active:not(:disabled) { transform: scale(var(--press, 0.95)); }
 @media (prefers-contrast: more) {
   :is(.popover, .download-note, #bar, #queue-panel, .pagehead, #chain-rail, #composer > div) {
     border-color: var(--color-neutral-900);
@@ -1093,6 +1132,11 @@ dialog[open]:not(#image-dialog) { animation: surface-fade 160ms ease-out; }
   :is(.btn, .icon-btn, #composer button, #fabs button):active:not(:disabled) { transform: none; }
   .fab:not([data-show]) { transform: none; }
   @starting-style { .fab[data-show] { transform: none; } }
+  #send > span { transition-duration: 120ms; }
+  #send[data-queue] > #send-arrow, #send:not([data-queue]) > #send-queue, #composer #stop:not([data-show]) { transform: none; }
+  @starting-style { #composer #stop[data-show] { transform: none; } }
+  .bot-badge[data-enter] { animation: surface-fade 120ms ease-out; }
+  .bot-badge[data-enter]::after { content: none; }
 }
 
 .field-label { font-size: 0.75rem; font-weight: 500; color: var(--color-neutral-600); }

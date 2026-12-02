@@ -16,7 +16,7 @@ it("renders decorative SVG with a shared stroke and no competing accessible name
   expect(svg.children.length).toBeGreaterThan(0);
 });
 
-it("resolves every HTML slot without replacing cached IDs or hidden classes", () => {
+it("resolves every HTML slot without replacing cached IDs or classes", () => {
   const slots = [...html.matchAll(/<span\b([^>]*data-icon="([^"]+)"[^>]*)>/g)].map(([, attrs, name]) => {
     const slot = doc.createElement("span");
     slot.dataset.icon = name!;
@@ -35,8 +35,6 @@ it("resolves every HTML slot without replacing cached IDs or hidden classes", ()
     expect(slot.children).toHaveLength(1);
     expect(slot.children[0]!.localName).toBe("svg");
   }
-  expect(slots.find((s) => s.id === "send-queue")!.getAttribute("class")).toContain("hidden");
-  expect(slots.find((s) => s.id === "send-arrow")!.getAttribute("class")).not.toContain("hidden");
   const background = decodeURIComponent(doc.documentElement.style.getPropertyValue("--select-chevron"));
   expect(background).toContain('stroke="#737373"');
   expect(background).toContain('viewBox="0 0 24 24"');

@@ -77,24 +77,40 @@ export function botFace(c: Pick<ChainInfo, "name" | "accent" | "glyph">): HTMLEl
 
 /** Top right what waits on you — the count, else an unread dot; bottom right a
  *  still sky dot while it replies, a ring while an item of it runs. */
+const corners = (c: ChainInfo): [string, string] => [
+  c.waiting > 0 ? "bot-count" : c.unread ? "bot-unread" : "",
+  c.head?.state === "streaming" ? "bot-replying" : deps.running(c.id) ? "bot-running" : "",
+];
+const WORDS: Record<string, string> = { "bot-unread": "unread", "bot-replying": "replying", "bot-running": "an item running" };
+
+/** Each bot's corners as last rendered, and the `<id> <badge>`s the current render
+ *  saw appear: only those pulse, so a redraw, a switch or a reopened sidebar does not. */
+const seen = new Map<string, [string, string]>();
+const entering = new Set<string>();
+
 function badges(c: ChainInfo): { marks: HTMLElement[]; words: string[] } {
   const marks: HTMLElement[] = [];
   const words: string[] = [];
-  if (c.waiting > 0) {
-    marks.push(h("span", "bot-badge bot-count", String(c.waiting)));
-    words.push(`${c.waiting} waiting`);
-  } else if (c.unread) {
-    marks.push(h("span", "bot-badge bot-unread"));
-    words.push("unread");
-  }
-  if (c.head?.state === "streaming") {
-    marks.push(h("span", "bot-badge bot-replying"));
-    words.push("replying");
-  } else if (deps.running(c.id)) {
-    marks.push(h("span", "bot-badge bot-running"));
-    words.push("an item running");
+  for (const kind of corners(c).filter(Boolean)) {
+    const mark = h("span", `bot-badge ${kind}`, ...(kind === "bot-count" ? [String(c.waiting)] : []));
+    mark.toggleAttribute("data-enter", entering.has(`${c.id} ${kind}`));
+    marks.push(mark);
+    words.push(WORDS[kind] ?? `${c.waiting} waiting`);
   }
   return { marks, words };
+}
+
+/** A corner pulses when it lights from empty, or the bottom one swaps ring and dot;
+ *  a count going 1 → 2 or unread → count does not. A bot's first render never does. */
+function noteCorners(): void {
+  entering.clear();
+  for (const c of active()) {
+    const [top, bottom] = corners(c);
+    const was = seen.get(c.id);
+    if (was && top && !was[0]) entering.add(`${c.id} ${top}`);
+    if (was && bottom && bottom !== was[1]) entering.add(`${c.id} ${bottom}`);
+    seen.set(c.id, [top, bottom]);
+  }
 }
 
 function paintSlot(slot: HTMLElement, c: ChainInfo): void {
@@ -241,7 +257,9 @@ function draw(force = false): void {
 export function renderChains(): void {
   const was = sidebarDocked();
   rail.toggleAttribute("data-on", deps.list() !== null && localStorage.getItem(RAIL) !== "off");
+  noteCorners();
   draw();
+  entering.clear();
   const shownFace = appearance?.preview.isConnected ? byId(appearance.id) : undefined;
   if (shownFace) appearance?.preview.replaceChildren(botFace(shownFace));
   if (sidebarDocked() !== was) deps.docked();

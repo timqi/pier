@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fake, installPage, type FakeDocument, type FakeElement } from "./dom.testkit.js";
 
 const state = vi.hoisted(() => ({
-  appendTurn: vi.fn(), fetch: vi.fn(), reload: vi.fn(), id: "a" as string | null, visible: true, transcriptOnly: false,
+  appendTurn: vi.fn(), fetch: vi.fn(), reload: vi.fn(), id: "a" as string | null, visible: true, transcriptOnly: false, session: "idle" as "idle" | "streaming",
   pane: { offsetWidth: 0, clientWidth: 0 },
   observed: [] as { target: unknown; options?: ResizeObserverOptions; fire: () => void }[],
   pagehide: null as (() => void) | null,
@@ -53,7 +53,7 @@ let stored: Map<string, string>;
 beforeEach(async () => {
   vi.resetModules();
   vi.clearAllMocks();
-  state.id = "a"; state.visible = true; state.transcriptOnly = false; state.observed = [];
+  state.id = "a"; state.visible = true; state.transcriptOnly = false; state.session = "idle"; state.observed = [];
   drafts = new Map();
   stored = new Map();
   vi.stubGlobal("window", { addEventListener: (type: string, fn: () => void) => { if (type === "pagehide") state.pagehide = fn; } });
@@ -85,7 +85,7 @@ beforeEach(async () => {
   vi.stubGlobal("localStorage", storage(stored));
   composer = await import("./composer.js");
   composer.initComposer({
-    sessionId: () => state.id, sessionState: () => "idle",
+    sessionId: () => state.id, sessionState: () => state.session,
     chatVisible: () => state.visible, setState: vi.fn(), reload: state.reload, continuous: () => false, transcriptOnly: () => state.transcriptOnly,
   });
 });
@@ -429,6 +429,19 @@ it("hides the box and the queue's actions in a transcript-only session, the queu
   state.transcriptOnly = false;
   composer.updateComposer();
   expect(node("#composer").hasAttribute("data-transcript-only")).toBe(false);
+});
+
+// Both of Send's icons stay laid out for the cross-fade (style.css); Stop fades out unreachable.
+it("turns Send into Queue and shows Stop while a turn streams, Stop inert once it ends", () => {
+  const shape = () => [node("#send").hasAttribute("data-queue"), node("#send").title, node("#stop").hasAttribute("data-show"), node("#stop").inert];
+  composer.updateComposer();
+  expect(shape()).toEqual([false, "Send", false, true]);
+  state.session = "streaming";
+  composer.updateComposer();
+  expect(shape()).toEqual([true, "Queue — delivered when the turn ends", true, false]);
+  state.session = "idle";
+  composer.updateComposer();
+  expect(shape()).toEqual([false, "Send", false, true]);
 });
 
 describe("queue control failures", () => {

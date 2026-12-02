@@ -52,8 +52,6 @@ let deps: ComposerDeps;
 const composer = $<HTMLFormElement>("#composer");
 const input = $<HTMLTextAreaElement>("#input");
 const sendBtn = $<HTMLButtonElement>("#send");
-const sendArrow = $("#send-arrow");
-const sendQueue = $("#send-queue");
 const stopBtn = $("#stop");
 const queuePanel = $("#queue-panel");
 const queueRows = $("#queue-rows");
@@ -168,10 +166,10 @@ export function updateComposer(): void {
         : "cursor-pointer bg-indigo-600 text-white hover:bg-indigo-500 active:bg-indigo-700 dark:text-neutral-50"
   }`;
   sendBtn.title = !ready ? "No session" : streaming ? "Queue — delivered when the turn ends" : "Send";
-  sendArrow.classList.toggle("hidden", streaming);
-  sendQueue.classList.toggle("hidden", !streaming);
-  stopBtn.classList.toggle("hidden", !streaming);
-  stopBtn.classList.toggle("flex", streaming);
+  // Both icons stay laid out and Stop fades out (style.css): leaving, it takes no focus or click.
+  sendBtn.toggleAttribute("data-queue", streaming);
+  stopBtn.toggleAttribute("data-show", streaming);
+  stopBtn.inert = !streaming;
 }
 
 // --- pending queue panel (avibe ChatQueueRow concept) -----------------------

@@ -143,6 +143,41 @@ it("badges a slot's two corners and says them in its label", () => {
   expect(slot("main").querySelector(".bot-avatar")!.querySelectorAll(".bot-badge")).toHaveLength(2);
 });
 
+// A badge pulses once as it appears (style.css): the render that saw its corner light marks it, on every surface, and only that render.
+it("marks a badge entering only when its corner lights, never on a bot's first render, a redraw or a reopened sidebar", () => {
+  const rail = fake(document.querySelector("#chain-rail"));
+  const set = (id: string, over: Partial<ChainInfo>) => { list = { ...list!, chains: list!.chains.map((c) => (c.id === id ? { ...c, ...over } : c)) }; };
+  const entering = (id: string, root = rail) => slot(id, root).querySelectorAll("[data-enter]").map((b) => b.className.replace("bot-badge ", ""));
+  chains.renderChains();
+  expect([entering("main"), entering("ops")]).toEqual([[], []]);
+  // A count going 2 → 3 rests; a corner lit from empty pulses, on the floated list too.
+  chains.openChains();
+  set("main", { waiting: 3 });
+  set("ops", { waiting: 1 });
+  running = ["main"];
+  chains.renderChains();
+  expect([entering("main"), entering("ops"), entering("ops", floated())]).toEqual([["bot-running"], ["bot-count"], ["bot-count"]]);
+  // Switching bot repaints the same corners: nothing pulses again.
+  current = "ops";
+  chains.renderChains();
+  expect([entering("main"), entering("ops")]).toEqual([[], []]);
+  // The bottom corner swapping ring for dot pulses; the top one going count → unread does not.
+  set("main", { head: { sessionId: "h", state: "streaming" } });
+  set("ops", { waiting: 0, unread: true });
+  chains.renderChains();
+  expect([entering("main"), entering("ops")]).toEqual([["bot-replying"], []]);
+  // Lit while the sidebar was off screen: reopening it does not replay that.
+  const rects = vi.spyOn(FakeElement.prototype, "getClientRects").mockReturnValue([]);
+  set("main", { waiting: 0, head: undefined });
+  chains.renderChains();
+  set("main", { waiting: 1 });
+  chains.renderChains();
+  rects.mockReturnValue([{}]);
+  chains.renderChains();
+  expect(marks("main")).toEqual(["bot-count", "bot-running"]);
+  expect(entering("main")).toEqual([]);
+});
+
 // The slot menu: right click, the menu key or a held finger; no ⋯ on a slot. Rename's field opens under the grid.
 it("opens a slot's menu, renames under the grid, opens the charter, and archives after the open count's confirm", async () => {
   chains.openChains();
