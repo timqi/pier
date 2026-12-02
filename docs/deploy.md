@@ -273,3 +273,5 @@ Loopback bind; reach it over a tunnel, not a wider bind:
 - `~/.pier/artifacts/` — agents' reports, plans and drafts that belong to no
   project, never deleted by Pier; `artifacts/web/` holds `pier web fetch`'s
   copies, pruned after `PIER_WEB_ARTIFACT_DAYS` (30).
+- `~/.pier/workspace/scratch/` — agents' notes and temp files, never deleted by
+  Pier; prune by hand.

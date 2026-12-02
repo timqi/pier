@@ -199,7 +199,7 @@ export const SURFACE_END = "so do not call one or go looking for one in the shel
  *  read `skills/pier-*` beside the user's own skills instead of where Pier ships them;
  *  a file that is no project's change otherwise lands beside the project. */
 export function surfacePrompt(
-  instance: { publicUrl: string; skillsDir: string; workspaceDir: string; artifactsDir: string },
+  instance: { publicUrl: string; skillsDir: string; scratchDir: string; artifactsDir: string },
   role?: AgentRole,
 ): string {
   const reach = instance.publicUrl
@@ -220,7 +220,7 @@ it. Any other file goes under Pier's directory: a deliverable (report, plan,
 review, a draft the reader keeps) to
 \`${instance.artifactsDir}/<YYYY-MM-DD>-<slug>.<ext>\`, named by absolute path
 in your reply; scratch (notes, temp files, large output) in
-\`${instance.workspaceDir}\`. A place the user or the project names wins.
+\`${instance.scratchDir}\`. A place the user or the project names wins.
 
 Editing: there is no \`apply_patch\` here — not as a tool, not as a command —
 ${SURFACE_END}`;

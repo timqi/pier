@@ -16,6 +16,10 @@ export const pierPath = (...parts: string[]): string => join(PIER_HOME, ...parts
  *  directory; `home` is the main session's memory, never a chat's scratch. */
 export const PIER_WORKSPACE = pierPath("workspace");
 
+/** An agent's notes and temp files, apart from the chats that start in the
+ *  workspace itself. */
+export const PIER_SCRATCH = join(PIER_WORKSPACE, "scratch");
+
 /** An agent's deliverables that belong to no project; `web/` is `pier web
  *  fetch`'s, pruned on its own retention, the rest Pier never deletes. */
 export const PIER_ARTIFACTS = pierPath("artifacts");

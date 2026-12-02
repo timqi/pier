@@ -1,6 +1,6 @@
 // Wiring only — no logic lives here. See docs/architecture.md.
 
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { hostname as machineName } from "node:os";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
@@ -37,7 +37,7 @@ import { itemRunTree, openItemsStatus } from "./tasks/open-items.js";
 import { registerTaskRoutes } from "./tasks/routes.js";
 import { TaskService } from "./tasks/service.js";
 import { TaskStore } from "./tasks/store.js";
-import { PIER_ARTIFACTS, PIER_HOME, PIER_WORKSPACE, pierPath, resolveAgentDir } from "./paths.js";
+import { PIER_ARTIFACTS, PIER_HOME, PIER_SCRATCH, pierPath, resolveAgentDir } from "./paths.js";
 import { CUSTOM_TOOL_RULES, MANAGED, ManagedTools, normalizeCustomTools, prependPath, writePierShim } from "./tools.js";
 import { toolsTask } from "./tools-task.js";
 import { Secrets } from "./secrets.js";
@@ -94,6 +94,10 @@ for (const stale of ["settings.json", "pins.json", "unread.json"]) {
   }
 }
 
+// Every agent's prompt names these two as where its files go (agent/roles.ts);
+// the scratch directory's parent is the workspace, so both exist.
+for (const dir of [PIER_ARTIFACTS, PIER_SCRATCH]) mkdirSync(dir, { recursive: true });
+
 const settings = new SettingsStore(db);
 
 // Unlocked below: vt mode waits on a human approval, and nothing that needs a
@@ -118,7 +122,7 @@ const taskStore = new TaskStore(db);
 const factory = new PiAgentFactory(
   // Getters, read per session open: a Console change reaches the next session
   // without a restart.
-  (role) => surfacePrompt({ publicUrl: settings.get().publicUrl, skillsDir, workspaceDir: PIER_WORKSPACE, artifactsDir: PIER_ARTIFACTS }, role),
+  (role) => surfacePrompt({ publicUrl: settings.get().publicUrl, skillsDir, scratchDir: PIER_SCRATCH, artifactsDir: PIER_ARTIFACTS }, role),
   // Documents Pier's own tools, so it loads only inside a Pier session.
   [skillsDir],
   new CredentialStore(db, secrets),

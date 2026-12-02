@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DISPATCHER, lead, MODEL_TABLE, ROLE_GUARD, RUN_RESULT, SURFACE_END, surfacePrompt, WORKER } from "./roles.js";
 
 // What code or the CLI parses back out of these prompts, not their sentences.
-const instance = { publicUrl: "", skillsDir: "/opt/pier/skills", workspaceDir: "/srv/pier/workspace", artifactsDir: "/srv/pier/artifacts" };
+const instance = { publicUrl: "", skillsDir: "/opt/pier/skills", scratchDir: "/srv/pier/workspace/scratch", artifactsDir: "/srv/pier/artifacts" };
 const tokens = (text: string): number => Math.ceil(text.length / 4);
 
 describe("the dispatcher contract", () => {
@@ -151,7 +151,7 @@ describe("the surface prompt", () => {
     for (const role of [undefined, "lead", "worker"] as const) {
       const prompt = surfacePrompt(instance, role);
       expect(prompt).toContain("`/srv/pier/artifacts/<YYYY-MM-DD>-<slug>.<ext>`");
-      expect(prompt).toContain("`/srv/pier/workspace`");
+      expect(prompt).toContain("`/srv/pier/workspace/scratch`");
     }
   });
 
