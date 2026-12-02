@@ -159,6 +159,15 @@ pier slack post --as-user <channel|link> <text|-> [--thread <ts>]
 4. 用户令牌下 `markdown` block 是否被接受；`is_ext_shared` 是否可读、外部共享频道能否发。
 5. `conversations.history`/`replies` 在内部自建 App + 用户令牌下的实际限速档。
 
+### 阶段 0 进度（2026-12-03）
+
+- vault 里没有 `SLACK_USER_TOKEN`：五项都卡在用户侧（加 user scopes → Reinstall → 把 xoxp 存进 vault）。
+- 重装前基线（第 2 项对照用，`pier slack whoami`）：bot user `U0BBND09J00`、bot `B0BAVVATDB3`、
+  team `TBMGJFQG4`（qiqi-agent @ f2pool+stakefish）。重装后同一条命令仍成功且三个 id 不变 → `xoxb` 没换。
+- 拿到令牌后还要用户定：实测用的频道（bot 在场、另有一位成员能看作者行）；第 3 项的吊销/`auth.revoke`
+  是破坏性的，放最后，做之前再问。
+- 适配器代码未动。
+
 ## 人日
 
 | 阶段 | 内容 | 人日 |
