@@ -961,15 +961,15 @@ main {
 #send { display: grid; place-items: center; --press: 0.94; }
 #send > span { grid-area: 1 / 1; transition: opacity var(--motion-swap) var(--ease-surface), transform var(--motion-swap) var(--ease-surface); }
 #send[data-queue] > #send-arrow, #send:not([data-queue]) > #send-queue { opacity: 0; transform: scale(0.6); }
-/* Stop while a turn runs, entering and leaving as `.fab` does. */
-#composer #stop { transition: opacity var(--motion-swap) var(--ease-surface), transform var(--motion-swap) var(--ease-surface), background-color 180ms; }
+/* Stop while a turn runs, entering and leaving as `.fab` does; the entry rides `scale` so the press keeps `transform`'s 120ms. */
+#composer #stop { transition: opacity var(--motion-swap) var(--ease-surface), scale var(--motion-swap) var(--ease-surface), transform var(--motion-press) var(--ease-surface), background-color 180ms; }
 #composer #stop:not([data-show]) {
   display: none;
   opacity: 0;
-  transform: scale(0.8);
-  transition: opacity var(--motion-swap), transform var(--motion-swap), display var(--motion-swap) allow-discrete;
+  scale: 0.8;
+  transition: opacity var(--motion-swap), scale var(--motion-swap), transform var(--motion-press), display var(--motion-swap) allow-discrete;
 }
-@starting-style { #composer #stop[data-show] { opacity: 0; transform: scale(0.8); } }
+@starting-style { #composer #stop[data-show] { opacity: 0; scale: 0.8; } }
 /* The reply's still tail while it streams; code and tables grow on their own.
    In a list it is the innermost last item's: its own text, or its last paragraph when loose. */
 .stream > :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
@@ -1138,8 +1138,9 @@ dialog[open]:not(#image-dialog) { animation: surface-fade 160ms ease-out; }
   .fab:not([data-show]) { transform: none; }
   @starting-style { .fab[data-show] { transform: none; } }
   #send > span { transition-duration: 120ms; }
-  #send[data-queue] > #send-arrow, #send:not([data-queue]) > #send-queue, #composer #stop:not([data-show]) { transform: none; }
-  @starting-style { #composer #stop[data-show] { transform: none; } }
+  #send[data-queue] > #send-arrow, #send:not([data-queue]) > #send-queue { transform: none; }
+  #composer #stop:not([data-show]) { scale: none; }
+  @starting-style { #composer #stop[data-show] { scale: none; } }
   .bot-badge[data-enter] { animation: surface-fade 120ms ease-out; }
   .bot-badge[data-enter]::after { content: none; }
 }
