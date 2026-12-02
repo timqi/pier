@@ -1,5 +1,5 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -31,13 +31,15 @@ afterAll(() => {
 /** A provider endpoint on loopback: whatever the test says, once. */
 async function endpoint(
   reply: () => { status: number; type: string; body: string },
-): Promise<{ url: string; seen: string[]; close: () => Promise<void> }> {
+): Promise<{ url: string; seen: string[]; headers: IncomingHttpHeaders[]; close: () => Promise<void> }> {
   const seen: string[] = [];
+  const headers: IncomingHttpHeaders[] = [];
   const server: Server = createServer((req, res) => {
     let body = "";
     req.on("data", (chunk: Buffer) => (body += chunk.toString()));
     req.on("end", () => {
       seen.push(body);
+      headers.push(req.headers);
       const answer = reply();
       res.writeHead(answer.status, { "content-type": answer.type });
       res.end(answer.body);
@@ -48,6 +50,7 @@ async function endpoint(
   return {
     url: `http://127.0.0.1:${port}/v1`,
     seen,
+    headers,
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
 }
@@ -130,6 +133,42 @@ describe("a provider probe", () => {
       request: "",
       response: "unknown model: probe-401/not-a-model",
     });
+  });
+});
+
+describe("an OpenRouter session", () => {
+  it("sends the prompt and authorization without Pi's attribution headers", async () => {
+    const server = await endpoint(() => ({
+      status: 400,
+      type: "application/json",
+      body: JSON.stringify({ error: { message: "stubbed" } }),
+    }));
+    try {
+      await factory.setup({ kind: "builtin", id: "openrouter", endpoint: server.url });
+      await factory.login("openrouter", "api_key", {
+        signal: AbortSignal.timeout(5_000),
+        prompt: async () => "sk-openrouter-test",
+        notify: () => {},
+      });
+      const session = await factory.create({
+        cwd: dir,
+        model: { provider: "openrouter", id: "openai/gpt-4.1-mini" },
+      });
+      try {
+        await session.prompt("hello");
+      } finally {
+        await session.dispose();
+      }
+
+      expect(server.seen).toHaveLength(1);
+      expect(server.seen[0]).toContain("hello");
+      expect(server.headers[0]?.authorization).toBe("Bearer sk-openrouter-test");
+      expect(server.headers[0]).not.toHaveProperty("http-referer");
+      expect(server.headers[0]).not.toHaveProperty("x-openrouter-title");
+      expect(server.headers[0]).not.toHaveProperty("x-openrouter-categories");
+    } finally {
+      await server.close();
+    }
   });
 });
 

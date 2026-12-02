@@ -203,6 +203,16 @@ const bashTimeoutDefault = (pi: ExtensionAPI) => {
   });
 };
 
+const openRouterAttributionOff = (pi: ExtensionAPI) => {
+  pi.on("before_provider_headers", ({ headers }) => {
+    // Pi adds its attribution after the hook, below any explicitly configured headers.
+    const configured = new Set(Object.keys(headers).map((name) => name.toLowerCase()));
+    for (const name of ["HTTP-Referer", "X-OpenRouter-Title", "X-OpenRouter-Categories"]) {
+      if (!configured.has(name.toLowerCase())) headers[name] = null;
+    }
+  });
+};
+
 /** A chat command's answer is the user's to read, not the model's: shown and
  *  kept in the transcript, never sent — neither in a turn's request nor in the
  *  messages compaction summarizes. */
@@ -839,6 +849,7 @@ export class PiAgentFactory implements AgentFactory, ProviderManager, WebAuth {
       extensionFactories: [
         { name: "pier-bash-timeout", factory: bashTimeoutDefault, hidden: true },
         { name: "pier-chat-commands", factory: chatCommandsOffContext, hidden: true },
+        { name: "pier-openrouter-attribution-off", factory: openRouterAttributionOff, hidden: true },
       ],
       agentsFilesOverride: (current) => ({
         agentsFiles: [...current.agentsFiles, ...contextFiles.flatMap((path) => contextFile(path) ?? [])],
