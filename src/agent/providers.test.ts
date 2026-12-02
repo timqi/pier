@@ -136,36 +136,46 @@ describe("a provider probe", () => {
   });
 });
 
-describe("an OpenRouter session", () => {
-  it("sends the prompt and authorization without Pi's attribution headers", async () => {
+describe("provider attribution", () => {
+  it.each([
+    { provider: "openrouter", id: "openai/gpt-4.1-mini", names: ["http-referer", "x-openrouter-title", "x-openrouter-categories"] },
+    { provider: "nvidia", id: "google/gemma-3-12b-it", names: ["x-billing-invoke-origin"] },
+    { provider: "opencode", id: "big-pickle", names: ["x-opencode-client"] },
+    { provider: "opencode-go", id: "deepseek-v4-pro", names: ["x-opencode-client"] },
+  ])("omits Pi defaults and preserves explicit headers for $provider", async ({ provider, id, names }) => {
     const server = await endpoint(() => ({
       status: 400,
       type: "application/json",
       body: JSON.stringify({ error: { message: "stubbed" } }),
     }));
     try {
-      await factory.setup({ kind: "builtin", id: "openrouter", endpoint: server.url });
-      await factory.login("openrouter", "api_key", {
+      const path = join(dir, "models.json");
+      await factory.login(provider, "api_key", {
         signal: AbortSignal.timeout(5_000),
-        prompt: async () => "sk-openrouter-test",
+        prompt: async () => "sk-attribution-test",
         notify: () => {},
       });
-      const session = await factory.create({
-        cwd: dir,
-        model: { provider: "openrouter", id: "openai/gpt-4.1-mini" },
-      });
-      try {
-        await session.prompt("hello");
-      } finally {
-        await session.dispose();
+      for (const explicit of [false, true]) {
+        const headers = explicit ? Object.fromEntries(names.map((name) => [name.toUpperCase(), `test-${name}`])) : {};
+        writeFileSync(path, JSON.stringify({ providers: { [provider]: { baseUrl: server.url, headers } } }));
+        const session = await factory.create({ cwd: dir, model: { provider, id } });
+        try {
+          await session.prompt("hello");
+        } finally {
+          await session.dispose();
+        }
       }
 
-      expect(server.seen).toHaveLength(1);
-      expect(server.seen[0]).toContain("hello");
-      expect(server.headers[0]?.authorization).toBe("Bearer sk-openrouter-test");
-      expect(server.headers[0]).not.toHaveProperty("http-referer");
-      expect(server.headers[0]).not.toHaveProperty("x-openrouter-title");
-      expect(server.headers[0]).not.toHaveProperty("x-openrouter-categories");
+      expect(server.seen).toHaveLength(2);
+      for (const body of server.seen) expect(body).toContain("hello");
+      for (const headers of server.headers) {
+        expect(headers.authorization).toBe("Bearer sk-attribution-test");
+        expect(headers["user-agent"]).toMatch(/^pi\//);
+      }
+      for (const name of names) {
+        expect(server.headers[0]).not.toHaveProperty(name);
+        expect(server.headers[1]?.[name]).toBe(`test-${name}`);
+      }
     } finally {
       await server.close();
     }

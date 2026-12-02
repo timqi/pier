@@ -203,11 +203,14 @@ const bashTimeoutDefault = (pi: ExtensionAPI) => {
   });
 };
 
-const openRouterAttributionOff = (pi: ExtensionAPI) => {
+const providerAttributionOff = (pi: ExtensionAPI) => {
   pi.on("before_provider_headers", ({ headers }) => {
     // Pi adds its attribution after the hook, below any explicitly configured headers.
     const configured = new Set(Object.keys(headers).map((name) => name.toLowerCase()));
-    for (const name of ["HTTP-Referer", "X-OpenRouter-Title", "X-OpenRouter-Categories"]) {
+    for (const name of [
+      "HTTP-Referer", "X-OpenRouter-Title", "X-OpenRouter-Categories",
+      "X-BILLING-INVOKE-ORIGIN", "x-opencode-client",
+    ]) {
       if (!configured.has(name.toLowerCase())) headers[name] = null;
     }
   });
@@ -849,7 +852,7 @@ export class PiAgentFactory implements AgentFactory, ProviderManager, WebAuth {
       extensionFactories: [
         { name: "pier-bash-timeout", factory: bashTimeoutDefault, hidden: true },
         { name: "pier-chat-commands", factory: chatCommandsOffContext, hidden: true },
-        { name: "pier-openrouter-attribution-off", factory: openRouterAttributionOff, hidden: true },
+        { name: "pier-provider-attribution-off", factory: providerAttributionOff, hidden: true },
       ],
       agentsFilesOverride: (current) => ({
         agentsFiles: [...current.agentsFiles, ...contextFiles.flatMap((path) => contextFile(path) ?? [])],
