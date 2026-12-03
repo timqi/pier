@@ -66,7 +66,7 @@ class FakeApi implements SlackUserApi {
   }
 
   async filesInfo(id: string): Promise<SlackFile> {
-    return { id, name: "a.pdf", url_private: "https://files.slack.com/a.pdf" };
+    return { id, name: "a.pdf", url_private: "https://files.slack.com/a.pdf", size: id === "FBIG" ? 201 << 20 : 3 };
   }
 
   async downloadFile(): Promise<{ bytes: Uint8Array; mimeType: string }> {
@@ -160,6 +160,7 @@ describe("SlackUser", () => {
     expect([...readFileSync(path)]).toEqual([1, 2, 3]);
     await expect(ask({ op: "download", file: "F1", path: "rel/a.pdf" })).rejects.toThrow("path: not absolute");
     await expect(ask({ op: "download", file: "https://evil", path })).rejects.toThrow("file: not an id");
+    await expect(ask({ op: "download", file: "FBIG", path })).rejects.toThrow("file: FBIG is over 200 MiB");
   });
 
   it("drafts a post to a new target and sends nothing until a later turn confirms it", async () => {

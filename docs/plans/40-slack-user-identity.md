@@ -1,6 +1,6 @@
 # Slack 用户身份读写
 
-状态：按 2026-12-03 的用户决定重写，实现中（branch `slack-user-token`，进度见文末）。不碰 `native/`。
+状态：按 2026-12-03 的用户决定重写，已实现、已 review，未合并、未在真实 Slack 上跑过（branch `slack-user-token`，进度见文末）。不碰 `native/`。
 背景调研：`/home/qiqi/.pier/artifacts/2026-12-02-slack-user-token.md`。
 
 落地时要更新的 owner 文档：04（身份划分、固定的 gate、Slack facts）、07（用户令牌不在 vault）、
@@ -58,7 +58,7 @@
 | --- | --- |
 | `whoami` | `{owner: {id, name} \| null, bot: <bot user id>}`；`null` = 没配令牌，CLI 走 bot |
 | `call` `{method, params}` | 只读方法白名单（`conversations.history/replies/info/list/members`、`users.list/info`、`auth.test`、`files.info`、`chat.getPermalink` 等 CLI 读命令实际用到的）以用户令牌代调，原样答 body；其它方法 → `422 <method>: not allowed as the user` |
-| `download` `{file, path}` | 用户令牌取 `url_private`，Pier 把文件写到 `path` |
+| `download` `{file, path}` | 用户令牌取 `url_private`（只发往 `slack.com` 的主机），Pier 把文件写到 `path`；上限 200 MiB |
 | `post` `{channel, thread_ts?, text}` | 目标已知 → 立即发，答 `{channel, ts}`；新目标 → 答 `{draft: id, to}`，不发 |
 | `edit` `{channel, ts, text}` | 仅 `slack_sends` 里的消息；带脚注重发 blocks |
 | `delete` `{channel, ts}` | 仅 `slack_sends` 里的消息；总是答 `{draft: id, to}`，不删 |
@@ -134,4 +134,5 @@ Slack 的错误码原样进 `422 {error}`；CLI 打成 `slack: <error>`，退出
 - [x] B1：`userToken` 存储、Console 凭据框与 owner 行、manifest
 - [x] B2：`slack-user.ts`、`/slack` 路由、CLI 分流与 `confirm`、回环防护
 - [x] B3：owner 文档、skill、预算行
-- [ ] 整体 review（goal）
+- [x] 整体 review（goal `feqnz37prc6sns3a`，clean at `58f8aa00`）；其后补了两处 P2：`deploy.md` 的撤销步骤、用户身份 `download` 200 MiB 上限
+- [ ] 真实 Slack 与浏览器回归（未做）：用户身份消息的回声是否带原 blocks（回环防护靠它）、`markdown` block 被拒时的错误码、Console 的 owner 行在两种宽度下的样子

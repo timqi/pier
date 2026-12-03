@@ -9,9 +9,12 @@ import { dirname, isAbsolute } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { logger } from "../log.js";
 import type { ChannelStore } from "./config.js";
-import { BATCH_RETRIES, DOWNLOAD_MAX, markdownOr, SlackApi, type SlackBlock, type SlackResponse } from "./slack-api.js";
+import { BATCH_RETRIES, markdownOr, SlackApi, type SlackBlock, type SlackResponse } from "./slack-api.js";
 import { chunk, context, markdown, MARKDOWN_MAX, MRKDWN_MAX, section, toMrkdwn } from "./slack-render.js";
 import type { SlackOwner } from "./types.js";
+
+/** A file `download` buffers in the service process; larger ones are the Slack client's. */
+const USER_DOWNLOAD_MAX = 200 << 20;
 
 const log = logger("slack");
 
@@ -159,7 +162,10 @@ export class SlackUser {
         const path = str(p.path, "path");
         if (!isAbsolute(path)) fail(`path: not absolute: ${path}`);
         // The URL is Slack's answer, never the caller's, and `downloadFile` sends the token to Slack's hosts only.
-        const { bytes } = await api.downloadFile(await api.filesInfo(file), DOWNLOAD_MAX);
+        const info = await api.filesInfo(file);
+        // Held whole in the service's memory, unlike the bot path's short-lived CLI process.
+        if ((info.size ?? 0) > USER_DOWNLOAD_MAX) fail(`file: ${file} is over ${String(USER_DOWNLOAD_MAX >> 20)} MiB — open it in Slack`);
+        const { bytes } = await api.downloadFile(info, USER_DOWNLOAD_MAX);
         mkdirSync(dirname(path), { recursive: true });
         writeFileSync(path, bytes);
         return { path, bytes: bytes.length };
