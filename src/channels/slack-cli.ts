@@ -12,7 +12,8 @@ import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
   BATCH_RETRIES,
-  isBlockRejection,
+  DOWNLOAD_MAX,
+  markdownOr,
   SlackApi,
   type SlackHistoryPage,
   type SlackMessageEvent,
@@ -42,8 +43,6 @@ const PAGE = 200;
 /** Epoch seconds at the year 2100: past this, the caller meant milliseconds,
  *  and Slack would answer an empty read indistinguishable from a quiet channel. */
 const MAX_SECONDS = 4_102_444_800;
-/** Downloads are not the inbox: a cap only against a runaway response. */
-const DOWNLOAD_MAX = 1 << 30;
 
 /** One `/slack` operation on the running Pier: its result, or its refusal thrown as one line. */
 export type PierSlack = (params: Record<string, unknown>) => Promise<unknown>;
@@ -337,16 +336,6 @@ function warnInertMention(io: SlackCliIo, text: string): void {
   io.stderr(`slack: note: ${word} is plain text and notified nobody — Slack needs ${needs}; edit this ts if it was meant to reach someone`);
 }
 
-/** Slack's own markdown renderer; a workspace that predates the block gets plain text. */
-async function send<T>(withBlocks: () => Promise<T>, plain: () => Promise<T>): Promise<T> {
-  try {
-    return await withBlocks();
-  } catch (err) {
-    if (!isBlockRejection(err)) throw err;
-    return plain();
-  }
-}
-
 /** Pier's answer, or undefined for a message Pier did not send as the user: that one is the bot's. */
 async function asUser<T>(asked: Promise<unknown>): Promise<T | undefined> {
   try {
@@ -544,7 +533,8 @@ const COMMANDS: Record<string, Command> = {
         else client.io.stdout(sent.ts);
       } else {
         const base = { channel: a.channel, thread_ts: a.thread, text };
-        const sent = await send(
+        // A workspace that predates the block gets plain text.
+        const sent = await markdownOr(
           () => client.api.postMessage({ ...base, blocks: [markdown(text)] }),
           () => client.api.postMessage(base),
         );
@@ -563,7 +553,7 @@ const COMMANDS: Record<string, Command> = {
       const base = { channel: a.channel, ts: a.ts!, text };
       if (!client.user || !(await asUser(client.pier({ op: "edit", ...base })))) {
         const api = await client.bot();
-        await send(
+        await markdownOr(
           () => api.updateMessage({ ...base, blocks: [markdown(text)] }),
           () => api.updateMessage(base),
         );

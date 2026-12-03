@@ -108,8 +108,8 @@ export function registerChannelRoutes(
       token: kept(asString(body.token), current.token),
       appToken: kept(asString(body.appToken), current.appToken),
       // Emptying this one is how Pier forgets it (revoking is Slack's); absent is unchanged.
-      userToken: typeof body.userToken === "string" && body.userToken !== maskToken(current.userToken)
-        ? body.userToken.trim()
+      userToken: typeof body.userToken === "string" && asString(body.userToken) !== maskToken(current.userToken)
+        ? asString(body.userToken)
         : current.userToken,
       users: current.users,
       chats: parseChats(body.chats, current.chats),

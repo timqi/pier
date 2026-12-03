@@ -9,6 +9,8 @@ import { readCapped } from "../core/inbox.js";
 const BASE = "https://slack.com/api";
 /** 429s one call of `pier slack` sits through before giving up: a batch process can wait. */
 export const BATCH_RETRIES = 4;
+/** `pier slack file` is not the inbox: a cap only against a runaway response. */
+export const DOWNLOAD_MAX = 1 << 30;
 
 export interface SlackFile {
   id: string;
@@ -207,6 +209,16 @@ export interface SlackResponse {
  *  would otherwise permanently downgrade the renderer. */
 export const isBlockRejection = (err: unknown): boolean =>
   /invalid_blocks|unsupported_block_type/.test(String(err));
+
+/** One send with the `markdown` block, or `without` it when the workspace refuses the block. */
+export async function markdownOr<T>(withMarkdown: () => Promise<T>, without: () => Promise<T>): Promise<T> {
+  try {
+    return await withMarkdown();
+  } catch (err) {
+    if (!isBlockRejection(err)) throw err;
+    return without();
+  }
+}
 
 /** Younger than this was a failed attempt: Slack answers "too many
  *  connections" by accepting the socket and closing it straight away. */

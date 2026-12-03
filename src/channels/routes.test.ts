@@ -101,6 +101,9 @@ describe("channel config routes", () => {
     expect(row()).not.toContain("xoxp-REAL-USER");
     await put({ ...masked, enabled: true });
     expect(store.get("slack").userToken).toBe("xoxp-REAL-USER");
+    // The mask with a stray space is still the mask, never a token to store.
+    await put({ ...masked, userToken: ` ${masked.userToken} ` });
+    expect(store.get("slack").userToken).toBe("xoxp-REAL-USER");
     // A client that sends no field changes nothing; an emptied one is the forget.
     const { userToken: _omitted, ...without } = masked;
     await put(without);

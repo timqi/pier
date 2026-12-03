@@ -9,7 +9,7 @@ import { dirname, isAbsolute } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { logger } from "../log.js";
 import type { ChannelStore } from "./config.js";
-import { BATCH_RETRIES, isBlockRejection, SlackApi, type SlackBlock, type SlackResponse } from "./slack-api.js";
+import { BATCH_RETRIES, DOWNLOAD_MAX, markdownOr, SlackApi, type SlackBlock, type SlackResponse } from "./slack-api.js";
 import { chunk, context, markdown, MARKDOWN_MAX, MRKDWN_MAX, section, toMrkdwn } from "./slack-render.js";
 import type { SlackOwner } from "./types.js";
 
@@ -23,7 +23,6 @@ const READS = new Set([
   "conversations.history",
   "conversations.info",
   "conversations.list",
-  "conversations.members",
   "conversations.replies",
   "files.info",
   "users.info",
@@ -32,8 +31,6 @@ const READS = new Set([
 const DRAFT_MS = 24 * 60 * 60 * 1000;
 /** The Console's owner line waits this long; the check goes on and is cached. */
 const VERIFY_MS = 3000;
-/** Downloads are not the inbox: a cap only against a runaway response. */
-const DOWNLOAD_MAX = 1 << 30;
 const TS = /^\d+\.\d+$/;
 /** Slack's own refusal, as `SlackApi` words it; anything else left the outcome unknown. */
 const SLACK_ANSWER = /^slack [\w.]+: [a-z_]+$/;
@@ -180,7 +177,7 @@ export class SlackUser {
       case "edit": {
         const { channel, ts } = this.sent(p);
         const text = body(p.text);
-        await this.once("chat.update", () => this.signed(bot, text, (blocks) => api.updateMessage({ channel, ts, text, blocks })));
+        await this.signed("chat.update", bot, text, (blocks) => api.updateMessage({ channel, ts, text, blocks }));
         log.info(`${sessionId}: edited as the user ${channel} ${ts}`);
         return { channel, ts };
       }
@@ -218,8 +215,7 @@ export class SlackUser {
 
   /** Slack answers the conversation it posted in; both ids become known targets. */
   private async post(api: SlackUserApi, bot: string, sessionId: string, channel: string, thread: string | undefined, text: string): Promise<{ channel: string; ts: string }> {
-    const sent = await this.once("chat.postMessage", () =>
-      this.signed(bot, text, (blocks) => api.postMessage({ channel, thread_ts: thread, text, blocks })));
+    const sent = await this.signed("chat.postMessage", bot, text, (blocks) => api.postMessage({ channel, thread_ts: thread, text, blocks }));
     this.deps.db.prepare("INSERT OR IGNORE INTO slack_sends(channel, ts, target, at) VALUES (?, ?, ?, ?)")
       .run(sent.channel, sent.ts, channel, this.now());
     log.info(`${sessionId}: posted as the user to ${sent.channel} ${sent.ts}`);
@@ -245,15 +241,13 @@ export class SlackUser {
   }
 
   /** The footer is Pier's, not the caller's: the body cannot leave it out. */
-  private async signed<T>(bot: string, text: string, send: (blocks: SlackBlock[]) => Promise<T>): Promise<T> {
+  private async signed<T>(method: string, bot: string, text: string, send: (blocks: SlackBlock[]) => Promise<T>): Promise<T> {
     if (!bot) fail("no bot user id yet — the Slack adapter has not connected once");
     const footer = context(`via <@${bot}>`);
-    try {
-      return await send([markdown(text), footer]);
-    } catch (err) {
-      if (!isBlockRejection(err)) throw err;
-      return send([...chunk(toMrkdwn(text), MRKDWN_MAX).map(section), footer]);
-    }
+    return this.once(method, () => markdownOr(
+      () => send([markdown(text), footer]),
+      () => send([...chunk(toMrkdwn(text), MRKDWN_MAX).map(section), footer]),
+    ));
   }
 
   /** A send Slack did not answer may still have landed: never retried, and said so. */

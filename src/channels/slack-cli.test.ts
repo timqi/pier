@@ -792,6 +792,24 @@ describe("as the user", () => {
     expect(fake.forms("chat.delete")).toEqual([{ channel: "C1", ts: "1700.000300" }]);
   });
 
+  it("never becomes the bot on any other refusal: a token Slack rejects, or an edit or delete Slack refuses", async () => {
+    const revoked: PierSlack = async () => {
+      throw new Error("slack auth.test: token_revoked");
+    };
+    for (const argv of [["history", "C1"], ["post", "C1", "hello"], ["react", "C1", "1700.000200", "eyes"]]) {
+      const { code, err } = await run(argv, { "conversations.history": { ok: true, messages: [] }, "chat.postMessage": { ok: true, ts: "1.1" }, "reactions.add": { ok: true } }, "xoxb-test", revoked);
+      expect(code).toBe(1);
+      expect(err).toBe("slack: auth.test: token_revoked\n");
+    }
+    const refused = asUser({ edit: new Error("slack chat.update: cant_update_message"), delete: new Error("slack chat.getPermalink: message_not_found") });
+    const edit = await run(["edit", "C1", "1700.000200", "fixed"], { "chat.update": { ok: true } }, "xoxb-test", refused.pier);
+    expect(edit.err).toBe("slack: chat.update: cant_update_message\n");
+    const gone = await run(["delete", "C1", "1700.000200"], { "chat.delete": { ok: true } }, "xoxb-test", refused.pier);
+    expect(gone.err).toBe("slack: chat.getPermalink: message_not_found\n");
+    expect(fake.calls).toEqual([]);
+    expect(tokenAsked).toBe(0);
+  });
+
   it("reacts as the bot, confirms through Pier, and prints Pier's refusal as one line", async () => {
     const { pier } = asUser({ confirm: { channel: "C1", ts: "1700.000200" } });
     const reacted = await run(["react", "C1", "1700.000200", "eyes"], { "reactions.add": { ok: true } }, "xoxb-test", pier);

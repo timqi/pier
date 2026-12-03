@@ -146,7 +146,7 @@ describe("SlackUser", () => {
     const { ask, api } = setup();
     expect(await ask({ op: "call", method: "conversations.history", params: { channel: "C1", limit: 200 } }))
       .toEqual({ ok: true, method: "conversations.history", params: { channel: "C1", limit: 200 } });
-    for (const method of ["chat.postMessage", "chat.delete", "reactions.add", "conversations.join", "search.messages"]) {
+    for (const method of ["chat.postMessage", "chat.delete", "reactions.add", "conversations.join", "conversations.members", "search.messages"]) {
       await expect(ask({ op: "call", method, params: {} })).rejects.toThrow(`${method}: not allowed as the user`);
     }
     await expect(ask({ op: "call", method: "users.info", params: { user: { nested: 1 } } })).rejects.toThrow("params.user");
@@ -257,6 +257,17 @@ describe("SlackUser", () => {
     expect(api.posts).toHaveLength(1);
     api.failNext = new Error("slack chat.postMessage: channel_not_found");
     await expect(ask({ op: "post", channel: "C1", text: "x" })).rejects.toThrow("slack chat.postMessage: channel_not_found");
+  });
+
+  it("refuses to send unsigned before the bot is known, and says that rather than outcome unknown", async () => {
+    const { ask, api, config, nextTurn } = setup();
+    await known(ask, nextTurn);
+    config.botId = "";
+    const why = "no bot user id yet — the Slack adapter has not connected once";
+    await expect(ask({ op: "post", channel: "C1", text: "x" })).rejects.toThrow(why);
+    await expect(ask({ op: "edit", channel: "C1", ts: "100.000001", text: "x" })).rejects.toThrow(why);
+    expect(api.posts).toHaveLength(1);
+    expect(api.updates).toEqual([]);
   });
 
   it("validates params at the boundary", async () => {
