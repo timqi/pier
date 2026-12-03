@@ -139,7 +139,7 @@ describe("a provider probe", () => {
 describe("provider attribution", () => {
   it.each([
     { provider: "openrouter", id: "openai/gpt-4.1-mini", names: ["http-referer", "x-openrouter-title", "x-openrouter-categories"] },
-    { provider: "nvidia", id: "google/gemma-3-12b-it", names: ["x-billing-invoke-origin"] },
+    { provider: "nvidia", id: "mistralai/mistral-large-4-1t-a52b", names: ["x-billing-invoke-origin"] },
     { provider: "opencode", id: "big-pickle", names: ["x-opencode-client"] },
     { provider: "opencode-go", id: "deepseek-v4-pro", names: ["x-opencode-client"] },
   ])("omits Pi defaults and preserves explicit headers for $provider", async ({ provider, id, names }) => {

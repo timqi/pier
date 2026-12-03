@@ -52,7 +52,7 @@ describe("a session's system prompt", () => {
   it("is the text its requests carried, by source, and follows a change made on resume", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "pier-system-prompt-cwd-"));
     writeFileSync(join(cwd, "AGENTS.md"), "project rules v1");
-    const model = { provider: "anthropic", id: "claude-sonnet-4-5" };
+    const model = { provider: "anthropic", id: "claude-sonnet-4-6" };
     const session = await factory.create({ cwd, role: "worker", model });
     await session.prompt("hello").catch(() => {});
     const first = await factory.readSystemPrompt(session.id);
@@ -93,7 +93,7 @@ describe("a session's system prompt", () => {
       const charter = join(home, "chains", chain, "AGENTS.md");
       mkdirSync(dirname(charter), { recursive: true });
       writeFileSync(charter, `charter of ${chain}`);
-      const session = await factory.create({ cwd: home, model: { provider: "anthropic", id: "claude-sonnet-4-5" }, contextFiles: [charter] });
+      const session = await factory.create({ cwd: home, model: { provider: "anthropic", id: "claude-sonnet-4-6" }, contextFiles: [charter] });
       reopened.set(session.id, { contextFiles: [charter] });
       await session.prompt("hello").catch(() => {});
       expect(files(sent.at(-1)!)).toEqual([[join(home, "AGENTS.md"), "home rules"], [charter, `charter of ${chain}`]]);
@@ -113,7 +113,7 @@ describe("a session's system prompt", () => {
 
   it("reaches the first request of a session a system input opens \u2014 every task run", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "pier-system-prompt-run-"));
-    const model = { provider: "anthropic", id: "claude-sonnet-4-5" };
+    const model = { provider: "anthropic", id: "claude-sonnet-4-6" };
     const session = await factory.create({ cwd, role: "worker", model });
     const before = sent.length;
     // Pi builds the prompt in `prompt()` only; the custom message a run opens
@@ -132,7 +132,7 @@ describe("a session's system prompt", () => {
 describe("a chat command's answer", () => {
   it("is shown in the transcript and never reaches the model; a seed does", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "pier-chat-command-"));
-    const session = await factory.create({ cwd, model: { provider: "anthropic", id: "claude-sonnet-4-5" } });
+    const session = await factory.create({ cwd, model: { provider: "anthropic", id: "claude-sonnet-4-6" } });
     await session.systemInput("seed digest", { kind: "session-seed", reason: "first", previousSessionId: null }, "append");
     await session.systemInput("Waiting on you\n- storage", { kind: "chat-command", command: "status" }, "append");
     await session.systemInput("nothing running", { kind: "chat-command", command: "stop" }, "append");
@@ -151,7 +151,7 @@ describe("a chat command's answer", () => {
 describe("a session holding only Pier's input", () => {
   it("is on disk, so closing it loses nothing \u2014 a seeded head evicted before anyone spoke", async () => {
     const cwd = mkdtempSync(join(tmpdir(), "pier-seed-only-"));
-    const session = await factory.create({ cwd, model: { provider: "anthropic", id: "claude-sonnet-4-5" } });
+    const session = await factory.create({ cwd, model: { provider: "anthropic", id: "claude-sonnet-4-6" } });
     await session.systemInput("seed digest", { kind: "session-seed", reason: "idle", previousSessionId: null }, "append");
     await session.systemInput("nothing running", { kind: "chat-command", command: "stop" }, "append");
     await session.dispose();

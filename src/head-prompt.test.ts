@@ -19,7 +19,7 @@ import { pierPath } from "./paths.js";
 import { Secrets } from "./secrets.js";
 
 const home = pierPath("home");
-const model = { provider: "anthropic", id: "claude-sonnet-4-5" };
+const model = { provider: "anthropic", id: "claude-sonnet-4-6" };
 /** Every request, in order: its `system` text, its `messages` and its first message as JSON. */
 const sent: { system: string; messages: string; first: string }[] = [];
 const db = openDb(":memory:");

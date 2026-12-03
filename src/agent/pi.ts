@@ -2,7 +2,7 @@
 // Implements the AgentFactory/AgentSession seam from src/core/types.ts on the
 // Pi SDK. No Pi type may appear in an exported signature.
 
-import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, sep } from "node:path";
 import {
   createAgentSession,
@@ -486,6 +486,8 @@ export class PiSession implements AgentSession {
     const file = manager.getSessionFile();
     if (!file || existsSync(file)) return;
     try {
+      // Pi makes the session directory only at its own first write.
+      mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, [manager.getHeader(), ...manager.getEntries()].map((e) => `${JSON.stringify(e)}\n`).join(""), { flag: "wx" });
       // Re-read, so Pi counts the file as written and appends to it from here on.
       manager.setSessionFile(file);
