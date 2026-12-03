@@ -187,13 +187,24 @@ export interface SlackClient {
   /** Needs the `files:read` scope. */
   filesInfo(id: string): Promise<SlackFile>;
   downloadFile(file: SlackFile, maxBytes: number): Promise<{ bytes: Uint8Array; mimeType: string }>;
-  /** Needs the `files:write` scope. No thread posts to the channel itself. */
+  /** Needs the `files:write` scope. No thread posts to the channel itself.
+   *  `comment` is the share message: plain text, or blocks; `fallback` is
+   *  shared instead, on the same file, when Slack refuses those blocks. */
   uploadFile(
     channel: string,
     threadTs: string | undefined,
     file: { name: string; bytes: Uint8Array },
-    comment?: string,
+    comment?: string | SlackBlock[],
+    fallback?: SlackBlock[],
   ): Promise<{ id: string }>;
+}
+
+/** An upload stopped before Slack shared it, by `code`: `missing_scope` (no
+ *  `files:write`), `no_upload_url`, or the upload host's HTTP status. */
+export class SlackUploadError extends Error {
+  constructor(message: string, readonly code: string) {
+    super(message);
+  }
 }
 
 export interface SlackResponse {
@@ -507,7 +518,8 @@ export class SlackApi implements SlackClient {
     channel: string,
     threadTs: string | undefined,
     file: { name: string; bytes: Uint8Array },
-    comment?: string,
+    comment?: string | SlackBlock[],
+    fallback?: SlackBlock[],
   ): Promise<{ id: string }> {
     const slot = await this.read<SlackResponse & { upload_url?: string; file_id?: string }>(
       "files.getUploadURLExternal",
@@ -515,13 +527,14 @@ export class SlackApi implements SlackClient {
     ).catch((err: unknown) => {
       // The manifest is only applied when an app is created; name the fix.
       if (!/missing_scope/.test(String(err))) throw err;
-      throw new Error(
+      throw new SlackUploadError(
         "the Slack app is missing the files:write scope — add it under " +
           "OAuth & Permissions and reinstall the app",
+        "missing_scope",
       );
     });
     if (!slot.upload_url || !slot.file_id) {
-      throw new Error("slack files.getUploadURLExternal: no upload url");
+      throw new SlackUploadError("slack files.getUploadURLExternal: no upload url", "no_upload_url");
     }
     const put = await fetch(slot.upload_url, {
       method: "POST",
@@ -530,13 +543,17 @@ export class SlackApi implements SlackClient {
       body: new Uint8Array(file.bytes),
       signal: AbortSignal.timeout(120_000),
     });
-    if (!put.ok) throw new Error(`slack file upload: ${put.status}`);
-    const done = await this.call<SlackResponse & { files?: { id?: string }[] }>("files.completeUploadExternal", {
-      files: [{ id: slot.file_id, title: file.name }],
-      channel_id: channel,
-      thread_ts: threadTs || undefined,
-      initial_comment: comment,
-    });
+    if (!put.ok) throw new SlackUploadError(`slack file upload: ${put.status}`, String(put.status));
+    const share = (shared: string | SlackBlock[] | undefined) =>
+      this.call<SlackResponse & { files?: { id?: string }[] }>("files.completeUploadExternal", {
+        files: [{ id: slot.file_id, title: file.name }],
+        channel_id: channel,
+        thread_ts: threadTs || undefined,
+        // Slack ignores `blocks` beside an `initial_comment`.
+        ...(typeof shared === "string" ? { initial_comment: shared } : { blocks: shared }),
+      });
+    // A refused block shares nothing: the bytes already sent are shared again, not re-sent.
+    const done = fallback ? await markdownOr(() => share(comment), () => share(fallback)) : await share(comment);
     return { id: done.files?.[0]?.id ?? slot.file_id };
   }
 }

@@ -230,11 +230,14 @@ pier vault run SLACK_BOT_TOKEN=SLACK_TOKEN -- ./script.py
 - Channel tokens are vault rows too (`SLACK_TOKEN`, `SLACK_APP_TOKEN`,
   `LARK_APP_ID`, `LARK_APP_SECRET`): removing one there empties that channel's credential.
 - Slack's optional user token (Console › Channels › Slack › User token, the
-  manifest's user scopes, then Reinstall to Workspace) makes `pier slack` read
-  and post as you; it is sealed in the channel row, not the vault. The line
-  under the field says `Acting as <name>`. Emptying the field makes Pier forget
-  it; the token stays valid until revoked at Slack (the app's `OAuth &
-  Permissions` › Revoke Tokens, or your own Apps › Pier › Remove).
+  manifest's user scopes, then Reinstall to Workspace) makes `pier slack` read,
+  post and upload as you. An app created before `files:write` was a user
+  scope refuses uploads as you: add it under OAuth & Permissions › User Token
+  Scopes, reinstall, paste the new token. It is sealed in the channel row, not
+  the vault. The line under the field says `Acting as <name>`. Emptying the
+  field makes Pier forget it; the token stays valid until revoked at Slack
+  (the app's `OAuth & Permissions` › Revoke Tokens, or your own Apps › Pier ›
+  Remove).
 - Voice input in the web composer uses the recognizer Console › Settings ›
   Instance › Voice input names (Doubao by default, Qwen, or Off), which reads
   `DOUBAO_ASR_API_KEY` (Volcengine console › API Key, streaming ASR 2.0

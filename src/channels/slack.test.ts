@@ -450,10 +450,18 @@ describe("inbound hygiene", () => {
     await feed(
       message({ ...signed, ts: "1703.000100" }),
       message({ subtype: "message_changed", ts: "1703.000200", user: undefined, message: { user: "U42", ...signed } } as Partial<SlackMessageEvent>),
+      // An upload as the user with no comment: the footer is its only block.
+      message({
+        text: "",
+        ts: "1703.000250",
+        subtype: "file_share",
+        blocks: [signed.blocks[1]!],
+        files: [{ id: "F7", name: "r.md", mimetype: "text/markdown", url_private_download: "https://files/r.md" }],
+      }),
       // Another bot's footer, or the footer not last, is the user speaking.
       message({ text: `hi <@${ME}>`, ts: "1703.000300", blocks: [{ type: "context", elements: [{ type: "mrkdwn", text: "via <@UOTHER>" }] }] }),
     );
-    expect(dropped).toContain("message sent as the user through this bot, dropped");
+    expect(dropped.filter((d) => d === "message sent as the user through this bot, dropped")).toHaveLength(2);
     expect(inbound).toHaveLength(1);
     expect(inbound[0]!.text).toContain("hi");
   });

@@ -1,20 +1,20 @@
 // What Pier does as the Slack user: the `/slack` route of the CLI socket, so
-// `pier slack` reads and posts as the user while the user token stays in this
+// `pier slack` reads, posts and uploads as the user while the user token stays in this
 // process. Every send carries the bot's footer, is recorded, and goes to a new
 // target or deletes only after a draft is confirmed in a later turn.
 
 import { randomUUID } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute } from "node:path";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { logger } from "../log.js";
 import type { ChannelStore } from "./config.js";
-import { BATCH_RETRIES, markdownOr, SlackApi, type SlackBlock, type SlackResponse } from "./slack-api.js";
+import { BATCH_RETRIES, markdownOr, SlackApi, type SlackBlock, type SlackResponse, SlackUploadError } from "./slack-api.js";
 import { chunk, context, markdown, MARKDOWN_MAX, MRKDWN_MAX, section, toMrkdwn } from "./slack-render.js";
 import type { SlackOwner } from "./types.js";
 
-/** A file `download` buffers in the service process; larger ones are the Slack client's. */
-const USER_DOWNLOAD_MAX = 200 << 20;
+/** A file `download` or `upload` buffers in the service process; larger ones are the Slack client's. */
+const USER_FILE_MAX = 200 << 20;
 
 const log = logger("slack");
 
@@ -37,16 +37,25 @@ const VERIFY_MS = 3000;
 const TS = /^\d+\.\d+$/;
 /** Slack's own refusal, as `SlackApi` words it; anything else left the outcome unknown. */
 const SLACK_ANSWER = /^slack [\w.]+: [a-z_]+$/;
+const answered = (err: unknown): boolean => err instanceof Error && SLACK_ANSWER.test(err.message);
+/** An upload also stops, unshared, before Slack's last call. */
+const uploadAnswered = (err: unknown): boolean => err instanceof SlackUploadError || answered(err);
 const REFUSED_TOKEN = /: (invalid_auth|token_revoked|token_expired|account_inactive|not_authed)$/;
 
 export const NO_USER_TOKEN = "no user token (Console → Channels → Slack)";
 /** The refusal `pier slack edit|delete` reads as "the bot's message": it falls back to the bot path. */
 export const NOT_SENT_AS_USER = "not sent by Pier as the user";
 
-export type SlackUserApi = Pick<SlackApi, "read" | "postMessage" | "updateMessage" | "deleteMessage" | "filesInfo" | "downloadFile" | "userName">;
+export type SlackUserApi = Pick<
+  SlackApi,
+  "read" | "postMessage" | "updateMessage" | "deleteMessage" | "filesInfo" | "downloadFile" | "uploadFile" | "userName"
+>;
+
+type Upload = { channel: string; thread_ts?: string; path: string; comment?: string };
 
 type Draft = { at: number; to: string; session: string } & (
   | { kind: "post"; channel: string; thread_ts?: string; text: string }
+  | ({ kind: "upload" } & Upload)
   | { kind: "delete"; channel: string; ts: string }
 );
 
@@ -74,11 +83,25 @@ const id = (value: unknown, name: string, shape: RegExp): string => {
   return shape.test(given) ? given : fail(`${name}: not an id: ${given}`);
 };
 
-const body = (value: unknown): string => {
-  const text = str(value, "text");
-  if (!text.trim()) fail("text: empty");
-  return text.length > MARKDOWN_MAX ? fail(`text: ${text.length} chars; Slack takes ${MARKDOWN_MAX} per message`) : text;
+const body = (value: unknown, name = "text"): string => {
+  const text = str(value, name);
+  if (!text.trim()) fail(`${name}: empty`);
+  return text.length > MARKDOWN_MAX ? fail(`${name}: ${text.length} chars; Slack takes ${MARKDOWN_MAX} per message`) : text;
 };
+
+/** A regular file the service may hold whole: its size, or the refusal. */
+const uploadable = (path: string): number => {
+  let stat;
+  try {
+    stat = statSync(path);
+  } catch (err) {
+    return fail(`path: ${(err as NodeJS.ErrnoException).code ?? String(err)}: ${path}`);
+  }
+  if (!stat.isFile()) fail(`path: not a file: ${path}`);
+  return stat.size > USER_FILE_MAX ? tooBig(path) : stat.size;
+};
+
+const tooBig = (path: string): never => fail(`path: ${path} is over ${String(USER_FILE_MAX >> 20)} MiB — upload it in Slack`);
 
 export class SlackUser {
   private verified?: { token: string; owner: Promise<SlackOwner> };
@@ -96,8 +119,8 @@ export class SlackUser {
     const config = this.deps.store.get("slack");
     const token = config.userToken;
     if (p.op === "whoami") return { owner: token ? await this.owner(token) : null, bot: config.botId };
-    if (!["call", "download", "post", "edit", "delete", "confirm"].includes(String(p.op))) {
-      fail("op: whoami | call | download | post | edit | delete | confirm");
+    if (!["call", "download", "post", "upload", "edit", "delete", "confirm"].includes(String(p.op))) {
+      fail("op: whoami | call | download | post | upload | edit | delete | confirm");
     }
     if (!token) fail(NO_USER_TOKEN);
     await this.owner(token);
@@ -164,8 +187,8 @@ export class SlackUser {
         // The URL is Slack's answer, never the caller's, and `downloadFile` sends the token to Slack's hosts only.
         const info = await api.filesInfo(file);
         // Held whole in the service's memory, unlike the bot path's short-lived CLI process.
-        if ((info.size ?? 0) > USER_DOWNLOAD_MAX) fail(`file: ${file} is over ${String(USER_DOWNLOAD_MAX >> 20)} MiB — open it in Slack`);
-        const { bytes } = await api.downloadFile(info, USER_DOWNLOAD_MAX);
+        if ((info.size ?? 0) > USER_FILE_MAX) fail(`file: ${file} is over ${String(USER_FILE_MAX >> 20)} MiB — open it in Slack`);
+        const { bytes } = await api.downloadFile(info, USER_FILE_MAX);
         mkdirSync(dirname(path), { recursive: true });
         writeFileSync(path, bytes);
         return { path, bytes: bytes.length };
@@ -179,6 +202,20 @@ export class SlackUser {
           return this.draft({ kind: "post", channel, ...(thread ? { thread_ts: thread } : {}), text, at: this.now(), to, session: sessionId });
         }
         return this.post(api, bot, sessionId, channel, thread, text);
+      }
+      case "upload": {
+        const channel = id(p.channel, "channel", /^[CDG][A-Z0-9]+$/);
+        const thread = p.thread_ts === undefined ? undefined : id(p.thread_ts, "thread_ts", TS);
+        const path = str(p.path, "path");
+        if (!isAbsolute(path)) fail(`path: not absolute: ${path}`);
+        const comment = p.comment === undefined ? undefined : body(p.comment, "comment");
+        const size = uploadable(path);
+        const upload: Upload = { channel, ...(thread ? { thread_ts: thread } : {}), path, ...(comment ? { comment } : {}) };
+        if (!this.known(channel)) {
+          const to = `${await this.describe(api, channel)}${thread ? `, in the thread ${thread}` : ""} — the file ${basename(path)} (${size} bytes)`;
+          return this.draft({ kind: "upload", ...upload, at: this.now(), to, session: sessionId });
+        }
+        return this.upload(api, bot, sessionId, upload);
       }
       case "edit": {
         const { channel, ts } = this.sent(p);
@@ -200,8 +237,11 @@ export class SlackUser {
         // Its own session's later turn: any other session's turn says nothing of this user's click.
         if (!draft || draft.session !== sessionId || this.now() - draft.at > DRAFT_MS) fail(`draft ${key}: unknown or expired — post again`);
         if (!(this.deps.turnStartedAt(sessionId) > draft.at)) fail(`draft ${key}: confirm in the turn after the user's click`);
+        // A file gone or grown since the draft keeps the draft: the user may fix it and confirm again.
+        if (draft.kind === "upload") uploadable(draft.path);
         this.drafts.delete(key);
         if (draft.kind === "post") return this.post(api, bot, sessionId, draft.channel, draft.thread_ts, draft.text);
+        if (draft.kind === "upload") return this.upload(api, bot, sessionId, draft);
         const { channel, ts } = draft;
         await this.once("chat.delete", () => api.deleteMessage(channel, ts));
         log.info(`${sessionId}: deleted as the user ${channel} ${ts}`);
@@ -228,6 +268,29 @@ export class SlackUser {
     return { channel: sent.channel, ts: sent.ts };
   }
 
+  /** Read at send time, so a confirmed draft sends the file as it is then. Slack
+   *  answers no message ts for a share: the file id stands in the ledger's `ts`,
+   *  keeping the conversation known while no `edit`/`delete` (a ts) can name it. */
+  private async upload(api: SlackUserApi, bot: string, sessionId: string, u: Upload): Promise<{ channel: string; file: string; name: string; thread_ts?: string }> {
+    const file = { name: basename(u.path), bytes: readFileSync(u.path) };
+    // The stat came first; the file may have grown since.
+    if (file.bytes.length > USER_FILE_MAX) tooBig(u.path);
+    const [blocks, fallback] = this.signature(bot, u.comment ?? "");
+    let id: string;
+    try {
+      ({ id } = await this.once("files.completeUploadExternal", () => api.uploadFile(u.channel, u.thread_ts, file, blocks, fallback), uploadAnswered));
+    } catch (err) {
+      if (err instanceof SlackUploadError && err.code === "missing_scope") {
+        fail("the user token lacks files:write — add it to the app's User Token Scopes, reinstall, and paste the new user token (Console → Channels → Slack)");
+      }
+      throw err;
+    }
+    this.deps.db.prepare("INSERT OR IGNORE INTO slack_sends(channel, ts, target, at) VALUES (?, ?, ?, ?)")
+      .run(u.channel, id, u.channel, this.now());
+    log.info(`${sessionId}: uploaded as the user ${id} to ${u.channel}`);
+    return { channel: u.channel, file: id, name: file.name, ...(u.thread_ts ? { thread_ts: u.thread_ts } : {}) };
+  }
+
   private known(target: string): boolean {
     return !!this.deps.db.prepare("SELECT 1 FROM slack_sends WHERE channel = ? OR target = ? LIMIT 1").get(target, target);
   }
@@ -246,22 +309,27 @@ export class SlackUser {
     return { draft: key, to: draft.to };
   }
 
-  /** The footer is Pier's, not the caller's: the body cannot leave it out. */
-  private async signed<T>(method: string, bot: string, text: string, send: (blocks: SlackBlock[]) => Promise<T>): Promise<T> {
+  /** The footer is Pier's, not the caller's: the body cannot leave it out, and
+   *  an upload with no comment still carries it — it is what the adapter drops the echo by.
+   *  The blocks, and the mrkdwn sections for a workspace that refuses the markdown block. */
+  private signature(bot: string, text: string): [SlackBlock[], SlackBlock[] | undefined] {
     if (!bot) fail("no bot user id yet — the Slack adapter has not connected once");
     const footer = context(`via <@${bot}>`);
-    return this.once(method, () => markdownOr(
-      () => send([markdown(text), footer]),
-      () => send([...chunk(toMrkdwn(text), MRKDWN_MAX).map(section), footer]),
-    ));
+    if (!text) return [[footer], undefined];
+    return [[markdown(text), footer], [...chunk(toMrkdwn(text), MRKDWN_MAX).map(section), footer]];
+  }
+
+  private async signed<T>(method: string, bot: string, text: string, send: (blocks: SlackBlock[]) => Promise<T>): Promise<T> {
+    const [blocks, fallback] = this.signature(bot, text);
+    return this.once(method, () => fallback ? markdownOr(() => send(blocks), () => send(fallback)) : send(blocks));
   }
 
   /** A send Slack did not answer may still have landed: never retried, and said so. */
-  private async once<T>(method: string, send: () => Promise<T>): Promise<T> {
+  private async once<T>(method: string, send: () => Promise<T>, definite = answered): Promise<T> {
     try {
       return await send();
     } catch (err) {
-      if (err instanceof Error && SLACK_ANSWER.test(err.message)) throw err;
+      if (definite(err)) throw err;
       log.error(`${method} as the user: no answer from Slack`, err);
       return fail("outcome unknown — check the channel before sending again");
     }

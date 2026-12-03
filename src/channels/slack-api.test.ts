@@ -6,7 +6,7 @@
 // touches the network.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { SlackApi, type SocketLike } from "./slack-api.js";
+import { type SlackBlock, SlackApi, SlackUploadError, type SocketLike } from "./slack-api.js";
 
 class FakeSocket implements SocketLike {
   onmessage: ((ev: { data: unknown }) => void) | null = null;
@@ -183,6 +183,47 @@ describe("web api", () => {
     });
     await build().postMessage({ channel: "C1", text: "x", blocks: [{ type: "markdown", text: "x" }] });
     expect(seen[0]).toContain("application/json");
+  });
+
+  it("shares an upload under blocks without an initial_comment, which would void them", async () => {
+    const done: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", (url: string, init: { body: unknown }) => {
+      if (String(url).endsWith("files.completeUploadExternal")) done.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+      const body = String(url).includes("getUploadURLExternal") ? { ok: true, upload_url: "https://files.slack.com/up", file_id: "F1" } : { ok: true };
+      return Promise.resolve(new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } }));
+    });
+    const blocks: SlackBlock[] = [{ type: "context", elements: [{ type: "mrkdwn", text: "via <@UBOT>" }] }];
+    expect(await build().uploadFile("C1", undefined, { name: "a.txt", bytes: new Uint8Array([1]) }, blocks)).toEqual({ id: "F1" });
+    expect(done[0]).toEqual({ files: [{ id: "F1", title: "a.txt" }], channel_id: "C1", blocks });
+  });
+
+  it("shares the same upload again under the fallback when Slack refuses the blocks, and types a stop before sharing", async () => {
+    const calls: { url: string; body: Record<string, unknown> | undefined }[] = [];
+    let scope = true;
+    vi.stubGlobal("fetch", (url: string, init: { body: unknown }) => {
+      const u = String(url);
+      calls.push({ url: u, body: u.includes("slack.com/api/") && !u.includes("getUploadURL") ? JSON.parse(String(init.body)) as Record<string, unknown> : undefined });
+      const body = u.includes("getUploadURLExternal")
+        ? (scope ? { ok: true, upload_url: "https://files.slack.com/up", file_id: "F1" } : { ok: false, error: "missing_scope" })
+        : u.endsWith("files.completeUploadExternal") && (calls.at(-1)!.body!.blocks as SlackBlock[])[0]!.type === "markdown"
+        ? { ok: false, error: "invalid_blocks" }
+        : { ok: true };
+      return Promise.resolve(new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } }));
+    });
+    const markdown: SlackBlock[] = [{ type: "markdown", text: "**x**" }];
+    const sections: SlackBlock[] = [{ type: "section", text: { type: "mrkdwn", text: "*x*" } }];
+    expect(await build().uploadFile("C1", undefined, { name: "a.txt", bytes: new Uint8Array([1]) }, markdown, sections)).toEqual({ id: "F1" });
+    expect(calls.map((c) => c.url.replace(/^https:\/\/[^/]+\/(api\/)?/, ""))).toEqual([
+      "files.getUploadURLExternal",
+      "up",
+      "files.completeUploadExternal",
+      "files.completeUploadExternal",
+    ]);
+    expect(calls[3]!.body).toMatchObject({ files: [{ id: "F1" }], blocks: sections });
+    scope = false;
+    const err = await build().uploadFile("C1", undefined, { name: "a.txt", bytes: new Uint8Array([1]) }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SlackUploadError);
+    expect((err as SlackUploadError).code).toBe("missing_scope");
   });
 
   it("drops thread_ts from an update, which chat.update rejects", async () => {

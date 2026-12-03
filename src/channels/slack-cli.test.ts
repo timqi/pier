@@ -5,7 +5,7 @@
 
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type PierSlack, permalink, runSlackCli, toTs } from "./slack-cli.js";
 import { localDate, localStamp, localTime, tzLabel } from "./slack-transcript.js";
@@ -822,6 +822,25 @@ describe("as the user", () => {
     const late = await run(["confirm", "ab12"], {}, "xoxb-test", refused.pier);
     expect(late.code).toBe(1);
     expect(late.err).toBe("slack: draft ab12: confirm in the turn after the user's click\n");
+  });
+
+  it("has Pier upload the file by its absolute path, drafting for a new target, and prints the confirmed upload", async () => {
+    const { pier, asked } = asUser({ upload: { channel: "C1", file: "F9", name: "r.md", thread_ts: "1700.000100" } });
+    const sent = await run(["upload", "C1", "r.md", "--thread", "1700.000100", "--comment", "this week"], {}, "xoxb-test", pier);
+    expect(sent.err).toBe("");
+    expect(sent.out).toBe("F9 r.md → C1 thread 1700.000100\n");
+    expect(asked.at(-1)).toEqual({ op: "upload", channel: "C1", thread_ts: "1700.000100", path: resolve("r.md"), comment: "this week" });
+
+    const drafting = asUser({ upload: { draft: "ab12", to: "#general (C1) — the file r.md (9 bytes)" } });
+    const draft = await run(["upload", "C1", "/tmp/r.md"], {}, "xoxb-test", drafting.pier);
+    expect(draft.out).toBe(
+      "draft ab12 — not sent. Show the user who it goes to, the file and the full comment, with buttons [发送] | [取消]; when 发送 comes back: pier slack confirm ab12\n" +
+      "to #general (C1) — the file r.md (9 bytes)\n",
+    );
+    const confirmed = asUser({ confirm: { channel: "C1", file: "F9", name: "r.md" } });
+    expect((await run(["confirm", "ab12"], {}, "xoxb-test", confirmed.pier)).out).toBe("F9 r.md → C1\n");
+    expect(fake.calls).toEqual([]);
+    expect(tokenAsked).toBe(0);
   });
 
   it("has Pier download a file to the path it would have written", async () => {

@@ -1,13 +1,14 @@
 // `/slack` as the user against a scripted client: the allowlist, the footer
 // Pier adds, the ledger that decides known targets and what may be edited, and
-// the draft a new target or a delete waits in until a later turn confirms it.
+// the draft a new target, an upload to one or a delete waits in until a later
+// turn confirms it.
 
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { openDb } from "../db.js";
-import type { SlackBlock, SlackFile, SlackResponse, SlackSend } from "./slack-api.js";
+import { type SlackBlock, type SlackFile, type SlackResponse, type SlackSend, SlackUploadError } from "./slack-api.js";
 import { NO_USER_TOKEN, NOT_SENT_AS_USER, SlackUser, type SlackUserApi } from "./slack-user.js";
 import { defaultChannelConfig } from "./types.js";
 
@@ -19,6 +20,7 @@ class FakeApi implements SlackUserApi {
   readonly posts: SlackSend[] = [];
   readonly updates: (SlackSend & { ts: string })[] = [];
   readonly deletes: string[] = [];
+  readonly uploads: { channel: string; threadTs?: string; name: string; bytes: number[]; blocks?: SlackBlock[] }[] = [];
   /** Thrown by the next send, then cleared. */
   failNext?: Error;
   refuseMarkdown = false;
@@ -73,6 +75,21 @@ class FakeApi implements SlackUserApi {
     return { bytes: new Uint8Array([1, 2, 3]), mimeType: "application/pdf" };
   }
 
+  async uploadFile(
+    channel: string,
+    threadTs: string | undefined,
+    file: { name: string; bytes: Uint8Array },
+    comment?: string | SlackBlock[],
+    fallback?: SlackBlock[],
+  ): Promise<{ id: string }> {
+    let blocks = typeof comment === "string" ? undefined : comment;
+    // As SlackApi does: the refused share alone is tried again, on the same upload.
+    if (this.refuseMarkdown && fallback && blocks?.some((b) => b.type === "markdown")) blocks = fallback;
+    this.gate(blocks);
+    this.uploads.push({ channel, ...(threadTs ? { threadTs } : {}), name: file.name, bytes: [...file.bytes], ...(blocks ? { blocks } : {}) });
+    return { id: `F${this.uploads.length}` };
+  }
+
   async userName(user: string): Promise<string> {
     return user === "UALICE" ? "Alice" : user;
   }
@@ -125,7 +142,7 @@ describe("SlackUser", () => {
   it("with no token answers whoami with no owner and refuses everything else", async () => {
     const { ask, api } = setup("");
     expect(await ask({ op: "whoami" })).toEqual({ owner: null, bot: "UBOT" });
-    for (const op of ["call", "post", "edit", "delete", "confirm", "download"]) {
+    for (const op of ["call", "post", "upload", "edit", "delete", "confirm", "download"]) {
       await expect(ask({ op, method: "users.list", channel: "C1", text: "x", id: "d" })).rejects.toThrow(NO_USER_TOKEN);
     }
     expect(api.reads).toEqual([]);
@@ -177,6 +194,77 @@ describe("SlackUser", () => {
     // Known now: the next post goes straight out, footer and all, into a thread too.
     expect(await ask({ op: "post", channel: "C1", thread_ts: "99.1", text: "again" })).toEqual({ channel: "C1", ts: "100.000002" });
     expect(api.posts[1]).toEqual({ channel: "C1", thread_ts: "99.1", text: "again", blocks: [{ type: "markdown", text: "again" }, FOOTER] });
+  });
+
+  it("drafts an upload to a new target, reads the file at confirm, and signs it even without a comment", async () => {
+    const { ask, api, nextTurn } = setup();
+    const path = join(mkdtempSync(join(tmpdir(), "su-")), "report.md");
+    writeFileSync(path, "v1");
+    const draft = (await ask({ op: "upload", channel: "C1", thread_ts: "99.1", path, comment: "**weekly**" })) as { draft: string; to: string };
+    expect(draft.to).toBe("#general (C1), in the thread 99.1 — the file report.md (2 bytes)");
+    expect(api.uploads).toEqual([]);
+    writeFileSync(path, "v2!");
+    nextTurn();
+    expect(await ask({ op: "confirm", id: draft.draft })).toEqual({ channel: "C1", file: "F1", name: "report.md", thread_ts: "99.1" });
+    expect(api.uploads).toEqual([{
+      channel: "C1",
+      threadTs: "99.1",
+      name: "report.md",
+      bytes: [...Buffer.from("v2!")],
+      blocks: [{ type: "markdown", text: "**weekly**" }, FOOTER],
+    }]);
+    // Known now, for a post too; the footer alone is what marks a bare upload as Pier's.
+    expect(await ask({ op: "upload", channel: "C1", path })).toEqual({ channel: "C1", file: "F2", name: "report.md" });
+    expect(api.uploads[1]!.blocks).toEqual([FOOTER]);
+    expect(await ask({ op: "post", channel: "C1", text: "x" })).toEqual({ channel: "C1", ts: "100.000001" });
+    // The file id holds the ledger's place, never a message an edit could name.
+    await expect(ask({ op: "edit", channel: "C1", ts: "F1", text: "x" })).rejects.toThrow("ts: not an id");
+  });
+
+  it("uploads under section blocks when the markdown block is refused, and names a refusal it can be sure of", async () => {
+    const { ask, api, nextTurn } = setup();
+    await known(ask, nextTurn);
+    const path = join(mkdtempSync(join(tmpdir(), "su-")), "a.txt");
+    writeFileSync(path, "a");
+    api.refuseMarkdown = true;
+    await ask({ op: "upload", channel: "C1", path, comment: "**bold**" });
+    expect(api.uploads.at(-1)!.blocks).toEqual([{ type: "section", text: { type: "mrkdwn", text: "*bold*" } }, FOOTER]);
+    api.failNext = new SlackUploadError("any wording", "missing_scope");
+    await expect(ask({ op: "upload", channel: "C1", path })).rejects.toThrow("the user token lacks files:write");
+    api.failNext = new SlackUploadError("slack file upload: 413", "413");
+    await expect(ask({ op: "upload", channel: "C1", path })).rejects.toThrow("slack file upload: 413");
+    api.failNext = Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
+    await expect(ask({ op: "upload", channel: "C1", path })).rejects.toThrow("outcome unknown");
+    expect(api.uploads).toHaveLength(1);
+  });
+
+  it("keeps an upload's draft when its file is gone at confirm", async () => {
+    const { ask, api, nextTurn } = setup();
+    const path = join(mkdtempSync(join(tmpdir(), "su-")), "r.md");
+    writeFileSync(path, "x");
+    const draft = (await ask({ op: "upload", channel: "C1", path })) as { draft: string };
+    rmSync(path);
+    nextTurn();
+    await expect(ask({ op: "confirm", id: draft.draft })).rejects.toThrow("path: ENOENT");
+    writeFileSync(path, "y");
+    expect(await ask({ op: "confirm", id: draft.draft })).toMatchObject({ file: "F1" });
+    expect(api.uploads).toHaveLength(1);
+  });
+
+  it("uploads only an absolute path to a regular file the service may hold", async () => {
+    const { ask, api } = setup();
+    const dir = mkdtempSync(join(tmpdir(), "su-"));
+    mkdirSync(join(dir, "sub"));
+    const big = join(dir, "big.bin");
+    writeFileSync(big, "");
+    truncateSync(big, (200 << 20) + 1);
+    await expect(ask({ op: "upload", channel: "C1", path: "rel.txt" })).rejects.toThrow("path: not absolute");
+    await expect(ask({ op: "upload", channel: "C1", path: join(dir, "none") })).rejects.toThrow("path: ENOENT");
+    await expect(ask({ op: "upload", channel: "C1", path: join(dir, "sub") })).rejects.toThrow("path: not a file");
+    await expect(ask({ op: "upload", channel: "C1", path: big })).rejects.toThrow("is over 200 MiB");
+    await expect(ask({ op: "upload", channel: "UALICE", path: big })).rejects.toThrow("channel: not an id");
+    await expect(ask({ op: "upload", channel: "C1", path: big, comment: " " })).rejects.toThrow("comment: empty");
+    expect(api.uploads).toEqual([]);
   });
 
   it("knows a person by both the id the send named and the DM Slack opened", async () => {

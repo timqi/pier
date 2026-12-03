@@ -42,8 +42,8 @@ const SLACK_MANIFEST = {
         "files:read", // download inbound files
         "files:write", // upload a file the agent produced (channels/attach.ts)
       ],
-      // `pier slack` as the user (the Console's User token): reads and posts
-      // only, no events — inbound stays the bot's.
+      // `pier slack` as the user (the Console's User token): reads, posts and
+      // uploads only, no events — inbound stays the bot's.
       user: [
         "identify", // auth.test, to name whom the token acts as
         "channels:history", // read what the user can read, bot invited or not
@@ -57,6 +57,7 @@ const SLACK_MANIFEST = {
         "users:read", // name the people in what it reads
         "files:read", // download a file the user can see
         "chat:write", // post as the user, signed via @Pier
+        "files:write", // upload as the user, the same footer under the file
       ],
     },
   },
