@@ -6,6 +6,7 @@ import { mkdirSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { transact } from "../db.js";
 import { PIER_WORKSPACE } from "../paths.js";
+import type { Secrets } from "../secrets.js";
 import type { Vault } from "../vault.js";
 import {
   type BindCode,
@@ -41,11 +42,19 @@ const credentials = (platform: ChannelPlatform): [CredentialKey, string][] =>
 
 export class ChannelStore {
   private readonly cache = new Map<ChannelPlatform, ChannelConfig>();
+  /** The row's `userToken` envelope beside the cache's plaintext: an unchanged
+   *  token is written back as it was, not re-sealed on every discovered chat. */
+  private readonly sealed = new Map<ChannelPlatform, string>();
 
-  /** The row never holds a credential: `token`/`appToken` are filled from the
-   *  vault on read and filed there on save. A locked vault throws rather than
+  /** `token`/`appToken` are filled from the vault on read and filed there on
+   *  save. `userToken` is no vault row, so no `/resolve` reaches it: the row
+   *  holds it sealed with the vault's key. A locked key throws rather than
    *  serving a token it cannot read. */
-  constructor(private readonly db: DatabaseSync, private readonly vault: Pick<Vault, "get" | "seal" | "remove">) {}
+  constructor(
+    private readonly db: DatabaseSync,
+    private readonly vault: Pick<Vault, "get" | "seal" | "remove">,
+    private readonly secrets: Pick<Secrets, "encrypt" | "decrypt">,
+  ) {}
 
   /** Private: handed out, a caller could mutate config without saving. */
   private cached(platform: ChannelPlatform): ChannelConfig {
@@ -63,6 +72,8 @@ export class ChannelStore {
     for (const [key, name] of credentials(platform)) {
       config[key] = this.vault.get(name) ?? "";
     }
+    this.sealed.set(platform, config.userToken);
+    config.userToken = config.userToken && this.secrets.decrypt(config.userToken);
     // A chat's gate switches are dropped the same way; one written before chats
     // carried an owner reads "", "never stamped", which is what the Console shows.
     config.chats = config.chats.map(({ requireMention: _m, requireBind: _b, ...chat }: ChatConfig & Partial<Record<LegacyKey, unknown>>) =>
@@ -76,14 +87,18 @@ export class ChannelStore {
   }
 
   save(platform: ChannelPlatform, config: ChannelConfig): void {
-    // The cache holds plaintext; the row holds neither key. Only a changed
-    // credential touches the vault, so its `updated` is the rotation, not the
-    // last chat discovered; an emptied field removes the row.
+    // The cache holds plaintext; the row holds neither vault key, and the user
+    // token only sealed. Only a changed credential touches the vault, so its
+    // `updated` is the rotation, not the last chat discovered; an emptied field
+    // removes the row.
     const before = this.cached(platform);
     for (const [key, name] of credentials(platform)) {
       if (config[key] === before[key]) continue;
       if (config[key]) this.vault.seal(name, config[key]);
       else this.vault.remove(name);
+    }
+    if (config.userToken !== before.userToken) {
+      this.sealed.set(platform, config.userToken && this.secrets.encrypt(config.userToken));
     }
     // Cloned, so the caller's object cannot reach into the cache later.
     this.cache.set(platform, structuredClone(config));
@@ -91,7 +106,7 @@ export class ChannelStore {
     this.db.prepare(`
       INSERT INTO channels(platform, json) VALUES (?, ?)
       ON CONFLICT(platform) DO UPDATE SET json = excluded.json
-    `).run(platform, JSON.stringify(stored));
+    `).run(platform, JSON.stringify({ ...stored, userToken: this.sealed.get(platform) }));
   }
 
   chat(platform: ChannelPlatform, chatId: string): ChatConfig | undefined {

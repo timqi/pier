@@ -1,3 +1,4 @@
+import type { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
 import type { AgentDefaults } from "../agent/types.js";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -8,6 +9,7 @@ import { registerChannelRoutes } from "./routes.js";
 import type { ChannelRuntime } from "./runtime.js";
 import type { ChannelView } from "./types.js";
 
+let db: DatabaseSync;
 let store: ChannelStore;
 let app: Hono;
 let reloads: number;
@@ -16,7 +18,10 @@ let agentDefaults: () => Promise<AgentDefaults>;
 
 beforeEach(() => {
   const vault = new Map<string, string>();
-  store = new ChannelStore(openDb(":memory:"), { get: (n) => vault.get(n), seal: (n, v) => void vault.set(n, v), remove: (n) => vault.delete(n) });
+  db = openDb(":memory:");
+  // Reversible but never the plaintext, so the row can be searched for it.
+  const secrets = { encrypt: (v: string) => `v1:${Buffer.from(v).toString("hex")}`, decrypt: (v: string) => Buffer.from(v.slice(3), "hex").toString() };
+  store = new ChannelStore(db, { get: (n) => vault.get(n), seal: (n, v) => void vault.set(n, v), remove: (n) => vault.delete(n) }, secrets);
   reloads = 0;
   app = new Hono();
   const runtime = {
@@ -80,6 +85,23 @@ describe("channel config routes", () => {
     await put({ ...masked, enabled: false });
     expect(store.get("slack").token).toBe("xoxb-REAL-SECRET");
     expect(reloads).toBe(2);
+  });
+
+  it("masks the user token, keeps it when the mask comes back, and forgets it when emptied", async () => {
+    const row = (): string => (db.prepare("SELECT json FROM channels WHERE platform = 'slack'").get() as { json: string }).json;
+    await put({ ...(await get()), userToken: "xoxp-REAL-USER" });
+    const masked = await get();
+    expect(masked.userToken).toBe("••••••••USER");
+    expect(row()).not.toContain("xoxp-REAL-USER");
+    await put({ ...masked, enabled: true });
+    expect(store.get("slack").userToken).toBe("xoxp-REAL-USER");
+    // A client that sends no field changes nothing; an emptied one is the forget.
+    const { userToken: _omitted, ...without } = masked;
+    await put(without);
+    expect(store.get("slack").userToken).toBe("xoxp-REAL-USER");
+    await put({ ...masked, userToken: "" });
+    expect(store.get("slack").userToken).toBe("");
+    expect((await get()).userToken).toBe("");
   });
 
   it("applies edits without deleting a chat discovered meanwhile", async () => {

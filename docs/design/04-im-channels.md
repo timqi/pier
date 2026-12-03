@@ -344,7 +344,8 @@ The Default row is read-only and states the fixed gate: it shows
 the workspace directory and the Settings default model and reasoning, with a
 link to Settings → Models to change them. The token fields save through `ChannelStore` into the vault under fixed
 names (`CREDENTIAL_NAMES` in `config.ts`, [07-vault.md](07-vault.md)); the
-channel row holds no credential.
+channel row holds only Slack's user token, sealed with the vault's key and no
+vault row.
 
 | Route | Behavior |
 | ----- | -------- |

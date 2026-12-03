@@ -72,6 +72,9 @@ export interface ChannelConfig {
    * everything with App ID + App Secret, and this is the secret.
    */
   appToken: string;
+  /** Slack's user token (`xoxp-`), what `pier slack` acts as the user with;
+   *  "" when unset. Lark has none. */
+  userToken: string;
   users: BoundUser[];
   chats: ChatConfig[];
   bindCode: BindCode | null;
@@ -103,6 +106,7 @@ export const defaultChannelConfig = (): ChannelConfig => ({
   enabled: false,
   token: "",
   appToken: "",
+  userToken: "",
   users: [],
   chats: [],
   bindCode: null,

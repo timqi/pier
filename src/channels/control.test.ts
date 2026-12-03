@@ -73,7 +73,7 @@ function wire(f: ReturnType<typeof fakeFactory>): void {
   const db = openDb(":memory:");
   conversations = new ConversationStore(db);
   const vault = new Map<string, string>();
-  store = new ChannelStore(db, { get: (n) => vault.get(n), seal: (n, v) => void vault.set(n, v), remove: (n) => vault.delete(n) });
+  store = new ChannelStore(db, { get: (n) => vault.get(n), seal: (n, v) => void vault.set(n, v), remove: (n) => vault.delete(n) }, { encrypt: (v) => v, decrypt: (v) => v });
   store.discoverChat("slack", { id: "C100", name: "#ops", kind: "group" });
   stale = [];
   let resolveIm: (key: ConversationKey) => Promise<AgentSession> = () => Promise.reject(new Error("unwired"));

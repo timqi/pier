@@ -187,6 +187,11 @@ export function createChannelsView(root: HTMLElement): ConsoleView {
       lark
         ? field("App Secret", appToken, { hint: "From Credentials & Basic Info, beside the App ID." })
         : field("App-level token", appToken, { hint: "Opens the Socket Mode connection. Needs connections:write." }),
+      ...(lark ? [] : [field(
+        "User token",
+        textInput(cfg.userToken, "xoxp-…", set((v) => (cfg.userToken = v)), true),
+        { hint: "Lets pier slack read and post as you; every post is signed via @Pier. Add the manifest's user scopes → Reinstall to Workspace → OAuth & Permissions → User OAuth Token." },
+      )]),
       // Threads are the whole design on both platforms, so the explanation is a
       // fact on the card, not a setting.
       h(

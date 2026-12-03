@@ -5,7 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 import { openDb } from "../db.js";
 import { PIER_WORKSPACE } from "../paths.js";
-import { Secrets } from "../secrets.js";
+import { isSealed, Secrets } from "../secrets.js";
 import { Vault } from "../vault.js";
 import { ChannelStore, gate } from "./config.js";
 import { type ChatPolicy, defaultChannelConfig } from "./types.js";
@@ -18,7 +18,7 @@ beforeEach(async () => {
   db = openDb(":memory:");
   secrets = new Secrets(join(mkdtempSync(join(tmpdir(), "pier-ch-")), "master.key"));
   await secrets.unlock();
-  store = new ChannelStore(db, new Vault(secrets, db));
+  store = new ChannelStore(db, new Vault(secrets, db), secrets);
 });
 
 describe("credentials in the vault", () => {
@@ -29,17 +29,37 @@ describe("credentials in the vault", () => {
     const config = store.get("slack");
     config.token = "xoxb-bot";
     config.appToken = "xapp-socket";
+    config.userToken = "xoxp-user";
     store.save("slack", config);
     expect(JSON.parse(rowJson("slack"))).not.toHaveProperty("token");
     expect(JSON.parse(rowJson("slack"))).not.toHaveProperty("appToken");
+    // The user token is no vault row, so `/resolve` has nothing to find.
     expect(new Vault(secrets, db).list().map((e) => [e.name, e.level])).toEqual([
       ["SLACK_APP_TOKEN", "auto"],
       ["SLACK_TOKEN", "auto"],
     ]);
     // The same store and a fresh one (cold cache) both serve plaintext.
     expect(store.get("slack").token).toBe("xoxb-bot");
-    const fresh = new ChannelStore(db, new Vault(secrets, db));
+    const fresh = new ChannelStore(db, new Vault(secrets, db), secrets);
     expect(fresh.get("slack")).toMatchObject({ token: "xoxb-bot", appToken: "xapp-socket" });
+  });
+
+  it("seals the user token in the row, keeps its envelope while unchanged, and empties it", () => {
+    const config = store.get("slack");
+    config.userToken = "xoxp-user";
+    store.save("slack", config);
+    const sealed = (JSON.parse(rowJson("slack")) as { userToken: string }).userToken;
+    expect(isSealed(sealed)).toBe(true);
+    expect(rowJson("slack")).not.toContain("xoxp-user");
+    expect(new ChannelStore(db, new Vault(secrets, db), secrets).get("slack").userToken).toBe("xoxp-user");
+    // Discovery saves on the message path: the same token is the same envelope.
+    store.discoverChat("slack", { id: "C1", name: "ops", kind: "group" });
+    expect((JSON.parse(rowJson("slack")) as { userToken: string }).userToken).toBe(sealed);
+    const emptied = store.get("slack");
+    emptied.userToken = "";
+    store.save("slack", emptied);
+    expect((JSON.parse(rowJson("slack")) as { userToken: string }).userToken).toBe("");
+    expect(new ChannelStore(db, new Vault(secrets, db), secrets).get("slack").userToken).toBe("");
   });
 
   it("an emptied field removes the vault row; a removed row empties the field", () => {
@@ -53,9 +73,9 @@ describe("credentials in the vault", () => {
     expect(vault.get("LARK_APP_ID")).toBeUndefined();
     // Filed in the Vault topic, read by the channel; removed there, gone here.
     vault.seal("LARK_APP_ID", "cli_other");
-    expect(new ChannelStore(db, vault).get("lark").token).toBe("cli_other");
+    expect(new ChannelStore(db, vault, secrets).get("lark").token).toBe("cli_other");
     vault.remove("LARK_APP_ID");
-    expect(new ChannelStore(db, vault).get("lark").token).toBe("");
+    expect(new ChannelStore(db, vault, secrets).get("lark").token).toBe("");
   });
 
   it("only a changed credential touches the vault, so its updated_at is the rotation", () => {
@@ -74,8 +94,12 @@ describe("credentials in the vault", () => {
     const config = store.get("slack");
     config.token = "xoxb-bot";
     store.save("slack", config);
-    const locked = new ChannelStore(db, new Vault(new Secrets(join(tmpdir(), "nonexistent", "master.key")), db));
+    const lockedSecrets = new Secrets(join(tmpdir(), "nonexistent", "master.key"));
+    const locked = new ChannelStore(db, new Vault(lockedSecrets, db), lockedSecrets);
     expect(() => locked.get("slack")).toThrow(/secrets locked/);
+    // The user token alone, no vault row beside it, refuses the same way.
+    store.save("slack", { ...store.get("slack"), token: "", userToken: "xoxp-user" });
+    expect(() => new ChannelStore(db, new Vault(lockedSecrets, db), lockedSecrets).get("slack")).toThrow(/secrets locked/);
   });
 });
 
@@ -302,7 +326,7 @@ describe("the home chat", () => {
     store.setHomeChain("design");
     store.setHomeChain("ops");
     expect(store.homeChain()).toBe("ops");
-    expect(new ChannelStore(db, new Vault(secrets, db)).homeChain()).toBe("ops");
+    expect(new ChannelStore(db, new Vault(secrets, db), secrets).homeChain()).toBe("ops");
     store.setHome("slack", "D1");
     expect(store.homeChain()).toBe("ops");
     store.setHome("slack", "D2");

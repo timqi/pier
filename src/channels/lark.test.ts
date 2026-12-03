@@ -293,7 +293,7 @@ function fakeControl() {
 
 beforeEach(async () => {
   const vault = new Map<string, string>();
-  store = new ChannelStore(openDb(":memory:"), { get: (n) => vault.get(n), seal: (n, v) => void vault.set(n, v), remove: (n) => vault.delete(n) });
+  store = new ChannelStore(openDb(":memory:"), { get: (n) => vault.get(n), seal: (n, v) => void vault.set(n, v), remove: (n) => vault.delete(n) }, { encrypt: (v) => v, decrypt: (v) => v });
   client = new FakeClient();
   inbound = [];
   dropped = [];

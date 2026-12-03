@@ -202,7 +202,7 @@ const packages = new PiPackageStore(piConfig, { version: currentVersion(), setti
 // At boot, not lazily: the answer waits for the next Console open (update.ts).
 packages.watchUpdates();
 
-channelStore = new ChannelStore(db, vault);
+channelStore = new ChannelStore(db, vault, secrets);
 const sessionState = new SessionStateStore(db);
 const control = createControl({
   router, factory, conversations, store: channelStore,
