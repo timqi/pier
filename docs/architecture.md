@@ -55,8 +55,10 @@ src/
                chunk, dedup, lines, commands, control, conversations, receipts,
                panel, runtime, routes; per platform: slack / lark
                (+ -api, -render, -panel; slack also -outbound, -directory,
-               -thread, -cli (`pier slack`) and -transcript (the one
-               transcript renderer, for the CLI and the inlined thread); lark
+               -thread, -cli (`pier slack`), -user (the `/slack` route: Slack
+               as the user, its token never leaving the process) and
+               -transcript (the one transcript renderer, for the CLI and the
+               inlined thread); lark
                also -outbound)
   web/         types.ts (wire shapes; the one file the browser may import),
                server.ts (sessions + events), instance.ts, vault.ts (the
@@ -94,7 +96,7 @@ src/
                (channels/config.ts)
   socket.ts    the Unix socket (`$PIER_HOME/pier.sock`, 0600) the `pier` CLI
                reaches the running instance through — `/resolve`, `/task`, `/web`,
-               `/search`, `/chain`, `/login` — every request naming its session;
+               `/search`, `/chain`, `/slack`, `/login` — every request naming its session;
                the bits are the auth
   settings.ts  instance facts a human owns (public URL, model menu, title
                model, the auto-update switch, which of the built-in `pier`
@@ -105,7 +107,8 @@ src/
                `restart_ledger`)
   cli.ts       what `pier` does when typed; service.ts is the unit it writes;
                `pier slack` is dispatched to channels/slack-cli.ts with the
-               token resolved here (env, or the CLI socket), `pier task` to
+               `/slack` socket call and the bot token resolved here (env, or
+               the CLI socket), `pier task` to
                tasks/cli.ts with the socket request, `pier web` to
                websearch/cli.ts; `pier vault run` and `pier login` are its own
   tools.ts     managed CLI binaries via ubix (install, update, PATH); a tool

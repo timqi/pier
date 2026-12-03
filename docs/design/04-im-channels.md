@@ -184,12 +184,34 @@ with the buttons.
 ## Agent access: the platform from a shell
 
 `pier slack <subcommand> …` (`channels/slack-cli.ts`, dispatched from
-`cli.ts`), the token `$SLACK_BOT_TOKEN` or the vault's `SLACK_TOKEN` over the
-CLI socket ([08-cli-socket.md](08-cli-socket.md)). No tool, no Console switch, no
-ownership guard: the vault level of `SLACK_TOKEN` is the operator's switch,
-and Slack refuses `chat.update`/`chat.delete` on anyone else's message. The
-session learns its own channel and thread from the `place` token of the
-speaker header.
+`cli.ts`) acts as one of two identities, asked per invocation. No tool, no
+Console switch. The session learns its own channel and thread from the
+`place` token of the speaker header.
+
+- **As the user**, when the Slack row holds a user token and neither `--bot`
+  nor `$SLACK_BOT_TOKEN` is given: every Slack call is Pier's, over the CLI
+  socket's `/slack` ([08-cli-socket.md](08-cli-socket.md)), made by
+  `channels/slack-user.ts`; the `xoxp-` token never leaves Pier's process.
+  Reads go through an allowlist of read methods; `download` writes the file
+  Pier fetched to the caller's path.
+- **As the bot** otherwise, and always for `react`, `upload` and a message
+  `slack_sends` does not hold: the token `$SLACK_BOT_TOKEN` or the vault's
+  `SLACK_TOKEN`, whose level is the operator's switch; Slack refuses
+  `chat.update`/`chat.delete` on anyone else's message.
+- **A send as the user is signed**: Pier builds the blocks, `[markdown body,
+  context "via <@bot>"]`, `section` chunks plus the same footer when the
+  markdown block is refused; `text` is the body alone. Each send is a
+  `slack_sends(channel, ts, target, at)` row; `edit`/`delete` as the user
+  reach only those rows.
+- **A new target and every delete are drafts**: a post to a conversation no
+  `slack_sends` row names (by `channel` or `target`), and every delete,
+  answers `{draft, to}` and does nothing. The draft lives 24 h in memory, lost
+  on restart; `confirm <id>` runs it only when the caller's current turn
+  started after the draft (`EventHub.turnStartedAt`), i.e. after the user's
+  click came back as a message. A gate against a slip, not a boundary: the
+  hidden token is the boundary.
+- **No retry on an unknown outcome**: a send that got no Slack answer is
+  `outcome unknown — check the channel before sending again`.
 
 - The CLI runs on the adapter's `SlackApi` (public `read`; four rate-limit
   waits where the adapter takes one), `SlackDirectory` for names and
@@ -349,7 +371,7 @@ vault row.
 
 | Route | Behavior |
 | ----- | -------- |
-| `GET /api/channels/:platform` | config with the token **masked**, plus `defaults` — the workspace directory and the Settings default model and reasoning, resolved server-side; `error` when settings.json cannot be read (`ChannelView`) |
+| `GET /api/channels/:platform` | config with the token **masked**, plus `defaults` — the workspace directory and the Settings default model and reasoning, resolved server-side; `error` when settings.json cannot be read; `owner` — who Slack's user token acts as (`auth.test`, cached per token, waited on at most 3 s), `null` with `ownerError` (Slack's code) when it is refused or slow, `null` on Lark (`ChannelView`) |
 | `PUT /api/channels/:platform` | full document; masked token = unchanged token; a `home` DM row clears every other ([11](11-im-conversation.md)) |
 | `POST /api/channels/:platform/bind-code` | issue a single-use code |
 | `DELETE /api/channels/:platform/users/:id` | unbind |
@@ -390,9 +412,13 @@ Answer these first.
   `thread_ts ?? ts`): every top-level message in any other DM opens its own
   session. The Console's Connection card states it beside a help badge. Lark
   follows the same rule.
-- **Two credentials.** `xapp-` (`connections:write`) opens Socket Mode;
-  `xoxb-` signs Web API calls. `ChannelConfig.appToken` under the same
-  "masked means unchanged" rule as `token`.
+- **Three credentials.** `xapp-` (`connections:write`) opens Socket Mode;
+  `xoxb-` signs Web API calls; the optional `xoxp-` (`userToken`, the
+  manifest's user scopes) is `pier slack` as the user. `appToken` and
+  `userToken` follow the same "masked means unchanged" rule as `token`.
+- **The user's sends echo back as the user** in a conversation the bot is in;
+  the adapter drops, before the gate, a message whose last block is a context
+  block reading `via <@itself>`.
 - **Setup is a manifest** (`SLACK_MANIFEST`, one button to
   `api.slack.com/apps?new_app=1&manifest_json=…`); by hand: mint the app-level
   token, invite the bot to a channel. Scopes omitted: `app_mentions:read`

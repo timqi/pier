@@ -132,6 +132,6 @@ Slack 的错误码原样进 `422 {error}`；CLI 打成 `slack: <error>`，退出
 - [x] rebase 到 main（2026-12-03）
 - [x] A：固定 gate，去掉两个开关
 - [x] B1：`userToken` 存储、Console 凭据框与 owner 行、manifest
-- [ ] B2：`slack-user.ts`、`/slack` 路由、CLI 分流与 `confirm`、回环防护
-- [ ] B3：owner 文档、skill、预算行
+- [x] B2：`slack-user.ts`、`/slack` 路由、CLI 分流与 `confirm`、回环防护
+- [x] B3：owner 文档、skill、预算行
 - [ ] 整体 review（goal）

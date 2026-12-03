@@ -589,7 +589,10 @@ Screen. Composed in `main.ts` as a second consumer of the event stream.
 Settings is an overlay route: it opens over its origin, and ✕ or Esc returns to it. It is a full-column view whose header carries its topic tabs, `#version` and `#theme-toggle`; `views.ts` owns the route, and the open tab, the route's topic, is `aria-current="page"`. Files is a modal `<dialog>`, not a route: it stacks over the chat or Settings, and ✕ or Esc leaves what is under it as it was.
 
 - **Settings**: cards or panels on the canvas. Channels: segmented platform
-  switch, sticky in the topic's scroller; the chats card names the current bot
+  switch, sticky in the topic's scroller; under Slack's User token field, a
+  saved token's owner line from the load's `owner` — `Acting as <name>` grey,
+  or amber `User token not verified — <code>` — gone once the field is edited,
+  wrapping like the hint on a phone; the chats card names the current bot
   and lists one row per chat under a first row for the platform default. A row
   folds to one line — chevron, name, kind badge, `<cwd> · <model> <thinking>`
   resolved (a value followed from the default grey, one set on the row ink),

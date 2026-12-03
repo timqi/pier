@@ -133,9 +133,11 @@ pier vault run SLACK_BOT_TOKEN=SLACK_TOKEN -- ./fetch_weekly.py --out raw/weekly
 ```
 
 `pier slack` (`skills/pier-slack/SKILL.md`, [04-im-channels.md](04-im-channels.md))
-resolves `SLACK_TOKEN` through the same socket client as `vault run` and, for
-an `approve` record, re-runs itself under `vt inject` with `SLACK_BOT_TOKEN`
-set — the agent types the same line either way.
+on the bot path resolves `SLACK_TOKEN` through the same socket client as
+`vault run` and, for an `approve` record, re-runs itself under `vt inject`
+with `SLACK_BOT_TOKEN` set — the agent types the same line either way. Slack's
+user token is no vault row: it is sealed in the Slack channel row, which
+`/resolve` cannot reach, and only Pier's `/slack` route uses it.
 
 ## Not in scope
 
