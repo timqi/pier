@@ -193,7 +193,9 @@ Console switch. The session learns its own channel and thread from the
   socket's `/slack` ([08-cli-socket.md](08-cli-socket.md)), made by
   `channels/slack-user.ts`; the `xoxp-` token never leaves Pier's process.
   Reads go through an allowlist of read methods; `download` writes the file
-  Pier fetched to the caller's path.
+  Pier fetched to the caller's path. A file download carries a token only to
+  an `https` `slack.com` host, as either identity: a remote file's URL is
+  its uploader's, and is refused.
 - **As the bot** otherwise, and always for `react`, `upload` and a message
   `slack_sends` does not hold: the token `$SLACK_BOT_TOKEN` or the vault's
   `SLACK_TOKEN`, whose level is the operator's switch; Slack refuses

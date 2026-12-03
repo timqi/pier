@@ -470,11 +470,16 @@ export class SlackApi implements SlackClient {
     return body.file;
   }
 
-  /** File URLs need the bot token as a bearer header, and answer HTML (a login
-   *  page) rather than an error without it. */
+  /** File URLs need the token as a bearer header, and answer HTML (a login
+   *  page) rather than an error without it. A remote file's URL is whatever
+   *  its uploader registered, so the token goes to Slack's own hosts only. */
   async downloadFile(file: SlackFile, maxBytes: number): Promise<{ bytes: Uint8Array; mimeType: string }> {
     const url = file.url_private_download ?? file.url_private;
     if (!url) throw new Error("slack file has no private url");
+    const at = URL.parse(url);
+    if (at?.protocol !== "https:" || !/(^|\.)slack\.com$/.test(at.hostname)) {
+      throw new Error(`slack file download: not hosted by Slack (${at?.hostname ?? url}) — open it at its own link`);
+    }
     const res = await fetch(url, {
       headers: { authorization: `Bearer ${this.token}` },
       signal: AbortSignal.timeout(60_000),

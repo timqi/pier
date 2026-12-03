@@ -214,6 +214,29 @@ describe("web api", () => {
     await expect(build().postMessage({ channel: "C1", text: "x" }))
       .rejects.toThrow(/missing_scope/);
   });
+
+  it("sends the token with a file download to Slack's own hosts only", async () => {
+    const asked: { url: string; auth: string | null }[] = [];
+    vi.stubGlobal("fetch", (url: string, init: { headers: Record<string, string> }) => {
+      asked.push({ url, auth: new Headers(init.headers).get("authorization") });
+      return Promise.resolve(new Response(new Uint8Array([1, 2]), { headers: { "content-type": "image/png" } }));
+    });
+    const api = build();
+    expect(await api.downloadFile({ id: "F1", url_private: "https://files.slack.com/files-pri/T1-F1/a.png" }, 10))
+      .toEqual({ bytes: new Uint8Array([1, 2]), mimeType: "image/png" });
+    expect(asked).toEqual([{ url: "https://files.slack.com/files-pri/T1-F1/a.png", auth: "Bearer xoxb-test" }]);
+    // A remote file (`files.remote.add`, a Drive share) carries its uploader's URL as `url_private`.
+    for (const url of [
+      "https://docs.example.com/d/1",
+      "https://files.slack.com.example.com/a.png",
+      "https://notslack.com/a.png",
+      "http://files.slack.com/a.png",
+      "not a url",
+    ]) {
+      await expect(api.downloadFile({ id: "F2", url_private: url }, 10)).rejects.toThrow("slack file download: not hosted by Slack");
+    }
+    expect(asked).toHaveLength(1);
+  });
 });
 
 describe("reconnect backoff", () => {

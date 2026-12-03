@@ -161,7 +161,7 @@ export class SlackUser {
         const file = id(p.file, "file", /^F[A-Z0-9]+$/);
         const path = str(p.path, "path");
         if (!isAbsolute(path)) fail(`path: not absolute: ${path}`);
-        // The URL is Slack's answer, never the caller's: the token goes nowhere else.
+        // The URL is Slack's answer, never the caller's, and `downloadFile` sends the token to Slack's hosts only.
         const { bytes } = await api.downloadFile(await api.filesInfo(file), DOWNLOAD_MAX);
         mkdirSync(dirname(path), { recursive: true });
         writeFileSync(path, bytes);
