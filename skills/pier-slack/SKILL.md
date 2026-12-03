@@ -40,7 +40,9 @@ skill's). `react` and `upload` are always the bot.
   message). Only when `发送` comes back as their next message:
   `pier slack confirm <id>`. `取消` or anything else drops it; never resend
   with `--bot` instead. `confirm in the turn after the user's click` means
-  you confirmed in the turn that made the draft.
+  you confirmed in the turn that made the draft. A draft is confirmed by the
+  session that made it, never a worker or another chat: there it is `unknown
+  or expired`.
 - Edit and delete only what Pier sent; a message the user wrote by hand is
   theirs to change. `react`/`upload` are the bot: `not_in_channel` where the
   bot is not.

@@ -208,9 +208,10 @@ Console switch. The session learns its own channel and thread from the
 - **A new target and every delete are drafts**: a post to a conversation no
   `slack_sends` row names (by `channel` or `target`), and every delete,
   answers `{draft, to}` and does nothing. The draft lives 24 h in memory, lost
-  on restart; `confirm <id>` runs it only when the caller's current turn
-  started after the draft (`EventHub.turnStartedAt`), i.e. after the user's
-  click came back as a message. A gate against a slip, not a boundary: the
+  on restart; `confirm <id>` runs it only for the session that made it, when
+  that session's current turn started after the draft
+  (`EventHub.turnStartedAt`), i.e. after the user's click came back as a
+  message. A gate against a slip, not a boundary: the
   hidden token is the boundary.
 - **No retry on an unknown outcome**: a send that got no Slack answer is
   `outcome unknown — check the channel before sending again`.

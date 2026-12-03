@@ -45,7 +45,7 @@ export const NOT_SENT_AS_USER = "not sent by Pier as the user";
 
 export type SlackUserApi = Pick<SlackApi, "read" | "postMessage" | "updateMessage" | "deleteMessage" | "filesInfo" | "downloadFile" | "userName">;
 
-type Draft = { at: number; to: string } & (
+type Draft = { at: number; to: string; session: string } & (
   | { kind: "post"; channel: string; thread_ts?: string; text: string }
   | { kind: "delete"; channel: string; ts: string }
 );
@@ -173,7 +173,7 @@ export class SlackUser {
         const text = body(p.text);
         if (!this.known(channel)) {
           const to = `${await this.describe(api, channel)}${thread ? `, in the thread ${thread}` : ""}`;
-          return this.draft({ kind: "post", channel, ...(thread ? { thread_ts: thread } : {}), text, at: this.now(), to });
+          return this.draft({ kind: "post", channel, ...(thread ? { thread_ts: thread } : {}), text, at: this.now(), to, session: sessionId });
         }
         return this.post(api, bot, sessionId, channel, thread, text);
       }
@@ -188,13 +188,14 @@ export class SlackUser {
         const { channel, ts } = this.sent(p);
         const link = await api.read<SlackResponse & { permalink?: string }>("chat.getPermalink", { channel, message_ts: ts });
         const to = `the message ${link.permalink ?? ts} in ${await this.describe(api, channel)}`;
-        return this.draft({ kind: "delete", channel, ts, at: this.now(), to });
+        return this.draft({ kind: "delete", channel, ts, at: this.now(), to, session: sessionId });
       }
       default: {
         // "confirm": `handle` admitted no other op.
         const key = str(p.id, "id");
         const draft = this.drafts.get(key);
-        if (!draft || this.now() - draft.at > DRAFT_MS) fail(`draft ${key}: unknown or expired — post again`);
+        // Its own session's later turn: any other session's turn says nothing of this user's click.
+        if (!draft || draft.session !== sessionId || this.now() - draft.at > DRAFT_MS) fail(`draft ${key}: unknown or expired — post again`);
         if (!(this.deps.turnStartedAt(sessionId) > draft.at)) fail(`draft ${key}: confirm in the turn after the user's click`);
         this.drafts.delete(key);
         if (draft.kind === "post") return this.post(api, bot, sessionId, draft.channel, draft.thread_ts, draft.text);

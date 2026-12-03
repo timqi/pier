@@ -200,6 +200,22 @@ describe("SlackUser", () => {
     await expect(ask({ op: "confirm", id: draft.draft })).rejects.toThrow("unknown or expired");
   });
 
+  it("confirms a draft only in the session that made it, and never in one with no turn", async () => {
+    const { ask, api, nextTurn, user } = setup();
+    const draft = (await ask({ op: "post", channel: "C1", text: "x" })) as { draft: string };
+    // A worker launched by the drafting turn: its turn began after the draft, with no click in between.
+    nextTurn();
+    await expect(user.handle({ op: "confirm", id: draft.draft }, "worker")).rejects.toThrow(`draft ${draft.draft}: unknown or expired — post again`);
+    expect(api.posts).toEqual([]);
+    expect(await ask({ op: "confirm", id: draft.draft })).toMatchObject({ channel: "C1" });
+
+    const idle = setup();
+    const held = (await idle.ask({ op: "post", channel: "C1", text: "x" })) as { draft: string };
+    idle.clock.now += 60_000;
+    await expect(idle.ask({ op: "confirm", id: held.draft })).rejects.toThrow("confirm in the turn after the user's click");
+    expect(idle.api.posts).toEqual([]);
+  });
+
   it("falls back to mrkdwn sections under the same footer when the markdown block is refused", async () => {
     const { ask, api, nextTurn } = setup();
     api.refuseMarkdown = true;
