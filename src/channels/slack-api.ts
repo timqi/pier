@@ -7,6 +7,8 @@
 import { readCapped } from "../core/inbox.js";
 
 const BASE = "https://slack.com/api";
+/** The bytes' own wait; with the two API calls around it, under `pier slack`'s 300 s. */
+const UPLOAD_MS = 120_000;
 /** 429s one call of `pier slack` sits through before giving up: a batch process can wait. */
 export const BATCH_RETRIES = 4;
 /** `pier slack file` is not the inbox: a cap only against a runaway response. */
@@ -200,7 +202,8 @@ export interface SlackClient {
 }
 
 /** An upload stopped before Slack shared it, by `code`: `missing_scope` (no
- *  `files:write`), `no_upload_url`, or the upload host's HTTP status. */
+ *  `files:write`), `no_upload_url`, `unsent` (the bytes did not reach the
+ *  upload host: a timeout or a dropped connection), or that host's HTTP status. */
 export class SlackUploadError extends Error {
   constructor(message: string, readonly code: string) {
     super(message);
@@ -541,7 +544,12 @@ export class SlackApi implements SlackClient {
       headers: { "content-type": "application/octet-stream" },
       // A request body must be backed by an ArrayBuffer, not a Buffer's ArrayBufferLike.
       body: new Uint8Array(file.bytes),
-      signal: AbortSignal.timeout(120_000),
+      signal: AbortSignal.timeout(UPLOAD_MS),
+    }).catch((err: unknown) => {
+      // The share call never went out, so nothing is shared: a definite stop, not an unknown outcome.
+      const mb = (file.bytes.length / 2 ** 20).toFixed(1);
+      const late = err instanceof Error && err.name === "TimeoutError" ? ` within ${UPLOAD_MS / 1000} s` : "";
+      throw new SlackUploadError(`slack file upload: ${mb} MiB not sent${late}, nothing shared (${String(err)})`, "unsent");
     });
     if (!put.ok) throw new SlackUploadError(`slack file upload: ${put.status}`, String(put.status));
     const share = (shared: string | SlackBlock[] | undefined) =>

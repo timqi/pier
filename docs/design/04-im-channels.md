@@ -218,9 +218,9 @@ Console switch. The session learns its own channel and thread from the
   i.e. after the user's click came back as a message. A gate against a slip,
   not a boundary: the hidden token is the boundary.
 - **No retry on an unknown outcome**: a send that got no Slack answer is
-  `outcome unknown — check the channel before sending again`; an upload the
-  upload host refused, or one the token lacks `files:write` for, was never
-  shared and says so.
+  `outcome unknown — check the channel before sending again`; an upload whose
+  bytes the upload host refused or never received (120 s), or one the token
+  lacks `files:write` for, was never shared and says so.
 
 - The CLI runs on the adapter's `SlackApi` (public `read`; four rate-limit
   waits where the adapter takes one), `SlackDirectory` for names and

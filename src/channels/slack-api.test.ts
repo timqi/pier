@@ -226,6 +226,27 @@ describe("web api", () => {
     expect((err as SlackUploadError).code).toBe("missing_scope");
   });
 
+  it("types bytes that never reached the upload host as a stop before sharing, and never calls the share", async () => {
+    const urls: string[] = [];
+    let failure: Error = new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    vi.stubGlobal("fetch", (url: string) => {
+      urls.push(String(url));
+      if (String(url) === "https://files.slack.com/up") return Promise.reject(failure);
+      const body = { ok: true, upload_url: "https://files.slack.com/up", file_id: "F1" };
+      return Promise.resolve(new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } }));
+    });
+    const err = await build().uploadFile("C1", undefined, { name: "a.mp4", bytes: new Uint8Array(3 << 20) }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SlackUploadError);
+    expect((err as SlackUploadError).code).toBe("unsent");
+    expect(String(err)).toContain("3.0 MiB not sent within 120 s, nothing shared (TimeoutError");
+    // Only a timeout names the wait; a dropped connection did not wait it out.
+    failure = new TypeError("fetch failed");
+    const dropped = await build().uploadFile("C1", undefined, { name: "a.mp4", bytes: new Uint8Array(3 << 20) }).catch((e: unknown) => e);
+    expect((dropped as SlackUploadError).code).toBe("unsent");
+    expect(String(dropped)).toContain("3.0 MiB not sent, nothing shared (TypeError: fetch failed)");
+    expect(urls.some((u) => u.endsWith("files.completeUploadExternal"))).toBe(false);
+  });
+
   it("drops thread_ts from an update, which chat.update rejects", async () => {
     bodies.length = 0;
     stubCalls();

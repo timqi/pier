@@ -278,7 +278,7 @@ export class SlackUser {
     const [blocks, fallback] = this.signature(bot, u.comment ?? "");
     let id: string;
     try {
-      ({ id } = await this.once("files.completeUploadExternal", () => api.uploadFile(u.channel, u.thread_ts, file, blocks, fallback), uploadAnswered));
+      ({ id } = await this.once("file upload", () => api.uploadFile(u.channel, u.thread_ts, file, blocks, fallback), uploadAnswered));
     } catch (err) {
       if (err instanceof SlackUploadError && err.code === "missing_scope") {
         fail("the user token lacks files:write — add it to the app's User Token Scopes, reinstall, and paste the new user token (Console → Channels → Slack)");
