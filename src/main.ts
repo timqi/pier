@@ -204,7 +204,7 @@ const packages = new PiPackageStore(piConfig, { version: currentVersion(), setti
 packages.watchUpdates();
 
 channelStore = new ChannelStore(db, vault, secrets);
-const slackUser = new SlackUser({ store: channelStore, db, turnStartedAt: (id) => hub.turnStartedAt(id) });
+const slackUser = new SlackUser({ store: channelStore });
 const sessionState = new SessionStateStore(db);
 const control = createControl({
   router, factory, conversations, store: channelStore,

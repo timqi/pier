@@ -197,26 +197,20 @@ Console switch. The session learns its own channel and thread from the
   absolute path, read by Pier (200 MiB at most, both ways). A file download
   carries a token only to an `https` `slack.com` host, as either identity: a
   remote file's URL is its uploader's, and is refused.
-- **As the bot** otherwise, and always for `react` and a message
-  `slack_sends` does not hold: the token `$SLACK_BOT_TOKEN` or the vault's
-  `SLACK_TOKEN`, whose level is the operator's switch; Slack refuses
-  `chat.update`/`chat.delete` on anyone else's message.
+- **As the bot** otherwise, and always for `react`: the token
+  `$SLACK_BOT_TOKEN` or the vault's `SLACK_TOKEN`, whose level is the
+  operator's switch; Slack refuses `chat.update`/`chat.delete` on anyone
+  else's message.
 - **A send as the user is signed**: Pier builds the blocks, `[markdown body,
   context "via <@bot>"]`, `section` chunks plus the same footer when the
   markdown block is refused; `text` is the body alone. An upload's share
   message carries the same blocks in `files.completeUploadExternal`'s `blocks`
   (never `initial_comment`, which voids them), the footer alone with no
-  comment. Each send is a `slack_sends(channel, ts, target, at)` row, an
-  upload's with its file id as `ts` (Slack answers no message ts);
-  `edit`/`delete` as the user reach only rows with a message ts.
-- **A new target and every delete are drafts**: a post or upload to a
-  conversation no `slack_sends` row names (by `channel` or `target`), and
-  every delete, answers `{draft, to}` and does nothing; an upload's file is
-  read at confirm. The draft lives 24 h in memory, lost on restart;
-  `confirm <id>` runs it only for the session that made it, when that
-  session's current turn started after the draft (`EventHub.turnStartedAt`),
-  i.e. after the user's click came back as a message. A gate against a slip,
-  not a boundary: the hidden token is the boundary.
+  comment.
+- **Every send goes out at once**: post, upload, edit and delete as the user
+  reach any message or conversation the user's token can; Pier keeps no
+  record of them and asks no one first. Whether to check with the user is the
+  conversation's, not the program's; the hidden token is the boundary.
 - **No retry on an unknown outcome**: a send that got no Slack answer is
   `outcome unknown — check the channel before sending again`; an upload whose
   bytes the upload host refused or never received (120 s), or one the token

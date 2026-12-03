@@ -1,8 +1,7 @@
 // `pier slack <subcommand> …`: Slack from a shell for an agent session. As the
 // user when the running Pier holds a user token: reads and sends are asked of
 // Pier over the CLI socket (`/slack`), so this process never holds that token.
-// Otherwise, and for `--bot`, `react` and the bot's own messages, as
-// the bot, with its token handed in by cli.ts (env or vault) and never printed.
+// Otherwise, and for `--bot` and `react`, as the bot, with its token handed in by cli.ts (env or vault) and never printed.
 // Reads paginate fully and can land on disk (`--out`); every failure is one
 // line on stderr: `slack: <method>: <code>` with Slack's own code verbatim, or
 // `slack: <check>: <why>` for what is refused before Slack answers.
@@ -21,7 +20,6 @@ import {
 } from "./slack-api.js";
 import { SlackDirectory } from "./slack-directory.js";
 import { markdown, MARKDOWN_MAX } from "./slack-render.js";
-import { NOT_SENT_AS_USER } from "./slack-user.js";
 import {
   header,
   localStamp,
@@ -61,7 +59,6 @@ interface AsUser {
   bot: string;
 }
 
-type Draft = { draft: string; to: string };
 type Uploaded = { channel: string; file: string; name: string; thread_ts?: string };
 
 class SlackCliError extends Error {
@@ -337,25 +334,6 @@ function warnInertMention(io: SlackCliIo, text: string): void {
   io.stderr(`slack: note: ${word} is plain text and notified nobody — Slack needs ${needs}; edit this ts if it was meant to reach someone`);
 }
 
-/** Pier's answer, or undefined for a message Pier did not send as the user: that one is the bot's. */
-async function asUser<T>(asked: Promise<unknown>): Promise<T | undefined> {
-  try {
-    return (await asked) as T;
-  } catch (err) {
-    if (err instanceof Error && err.message.endsWith(NOT_SENT_AS_USER)) return undefined;
-    throw err;
-  }
-}
-
-/** Nothing went out: the agent's card is the user's one chance to see it (skills/pier-slack). */
-function printDraft(io: SlackCliIo, { draft, to }: Draft, kind: "post" | "upload" | "delete" = "post"): void {
-  const shown = kind === "upload" ? "who it goes to, the file and the full comment" : "who it goes to and the full text";
-  io.stdout(kind === "delete"
-    ? `draft ${draft} — not deleted. Show the user which message goes, with buttons [删除] | [取消]; when 删除 comes back: pier slack confirm ${draft}`
-    : `draft ${draft} — not sent. Show the user ${shown}, with buttons [发送] | [取消]; when 发送 comes back: pier slack confirm ${draft}`);
-  io.stdout(kind === "delete" ? to : `to ${to}`);
-}
-
 const printUploaded = (io: SlackCliIo, u: Uploaded): void =>
   io.stdout(`${u.file} ${u.name} → ${u.channel}${u.thread_ts ? ` thread ${u.thread_ts}` : ""}`);
 
@@ -371,7 +349,7 @@ const COMMANDS: Record<string, Command> = {
           ? (await client.api.read<SlackResponse & { user?: { team_id?: string; profile?: { bot_id?: string } } }>("users.info", { user: bot })).user
           : undefined;
         client.io.stdout(`bot ${bot || "(not connected yet)"} ${b?.profile?.bot_id ?? ""} team ${b?.team_id ?? ""}`);
-        client.io.stdout(`user ${owner.id} (${owner.name}) — reads and posts; new targets and deletes confirm`);
+        client.io.stdout(`user ${owner.id} (${owner.name}) — reads, posts, edits and deletes`);
         return;
       }
       const a = await client.api.read<SlackResponse & { user_id?: string; bot_id?: string; team_id?: string; user?: string; team?: string }>("auth.test", {});
@@ -527,15 +505,14 @@ const COMMANDS: Record<string, Command> = {
   post: {
     args: ["channel", "text"],
     flags: ["thread"],
-    help: "post markdown (`-` = stdin) to a channel or a person (U… or @name), prints the ts; as you, a new target drafts",
+    help: "post markdown (`-` = stdin) to a channel or a person (U… or @name), prints the ts",
     async run(client, a) {
       if (a.channel.startsWith("@")) a.channel = (await client.person(a.channel)).id;
       else if (!/^[UW][A-Z0-9]+$/.test(a.channel)) await target(client, this, a, "reply");
       const text = readText(client.io, a.text);
       if (client.user) {
-        const sent = (await client.pier({ op: "post", channel: a.channel, thread_ts: a.thread, text })) as { ts: string } | Draft;
-        if ("draft" in sent) printDraft(client.io, sent);
-        else client.io.stdout(sent.ts);
+        const sent = (await client.pier({ op: "post", channel: a.channel, thread_ts: a.thread, text })) as { ts: string };
+        client.io.stdout(sent.ts);
       } else {
         const base = { channel: a.channel, thread_ts: a.thread, text };
         // A workspace that predates the block gets plain text.
@@ -556,7 +533,9 @@ const COMMANDS: Record<string, Command> = {
       await target(client, this, a);
       const text = readText(client.io, a.text);
       const base = { channel: a.channel, ts: a.ts!, text };
-      if (!client.user || !(await asUser(client.pier({ op: "edit", ...base })))) {
+      if (client.user) {
+        await client.pier({ op: "edit", ...base });
+      } else {
         const api = await client.bot();
         await markdownOr(
           () => api.updateMessage({ ...base, blocks: [markdown(text)] }),
@@ -570,12 +549,11 @@ const COMMANDS: Record<string, Command> = {
   delete: {
     args: ["channel", "ts?"],
     flags: [],
-    help: "delete a message — no undo; one sent as you drafts",
+    help: "delete a message — no undo",
     async run(client, a) {
       await target(client, this, a);
-      const draft = client.user && await asUser<Draft>(client.pier({ op: "delete", channel: a.channel, ts: a.ts }));
-      if (draft) return printDraft(client.io, draft, "delete");
-      await (await client.bot()).deleteMessage(a.channel, a.ts!);
+      if (client.user) await client.pier({ op: "delete", channel: a.channel, ts: a.ts });
+      else await (await client.bot()).deleteMessage(a.channel, a.ts!);
       client.io.stdout(`deleted ${a.ts!}`);
     },
   },
@@ -593,29 +571,18 @@ const COMMANDS: Record<string, Command> = {
   upload: {
     args: ["channel", "path"],
     flags: ["thread", "comment"],
-    help: "share a file from disk (comment in markdown), prints its F… id; as you, a new target drafts",
+    help: "share a file from disk (comment in markdown), prints its F… id",
     async run(client, a) {
       await target(client, this, a, "reply");
       if (client.user) {
         // Pier reads the file: the path must hold in its process too.
-        const sent = (await client.pier({ op: "upload", channel: a.channel, thread_ts: a.thread, path: resolve(a.path), comment: a.comment })) as Uploaded | Draft;
-        if ("draft" in sent) printDraft(client.io, sent, "upload");
-        else printUploaded(client.io, sent);
+        const sent = (await client.pier({ op: "upload", channel: a.channel, thread_ts: a.thread, path: resolve(a.path), comment: a.comment })) as Uploaded;
+        printUploaded(client.io, sent);
         return;
       }
       const name = basename(a.path);
       const { id } = await (await client.bot()).uploadFile(a.channel, a.thread, { name, bytes: readFileSync(a.path) }, a.comment);
       printUploaded(client.io, { channel: a.channel, file: id, name, ...(a.thread ? { thread_ts: a.thread } : {}) });
-    },
-  },
-  confirm: {
-    args: ["id"],
-    flags: [],
-    help: "send or delete a draft, once the user's 发送 came back as a new message",
-    async run(client, a) {
-      const done = (await client.pier({ op: "confirm", id: a.id })) as { ts: string; deleted?: true } | Uploaded;
-      if ("file" in done) printUploaded(client.io, done);
-      else client.io.stdout(done.deleted ? `deleted ${done.ts}` : done.ts);
     },
   },
 };

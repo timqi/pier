@@ -737,7 +737,7 @@ describe("as the user", () => {
     const { pier } = asUser({ "users.info": { ok: true, user: { id: "UBOT", team_id: "T1", profile: { bot_id: "B1" } } } });
     const { code, out } = await run(["whoami"], {}, "xoxb-test", pier);
     expect(code).toBe(0);
-    expect(out).toBe("bot UBOT B1 team T1\nuser UOWNER (qiqi) — reads and posts; new targets and deletes confirm\n");
+    expect(out).toBe("bot UBOT B1 team T1\nuser UOWNER (qiqi) — reads, posts, edits and deletes\n");
   });
 
   it("falls back to the bot when Pier holds no user token", async () => {
@@ -748,7 +748,7 @@ describe("as the user", () => {
     expect(tokenAsked).toBe(1);
   });
 
-  it("posts through Pier, to a person by @name, and prints a draft for a new target", async () => {
+  it("posts through Pier, to a person by @name and into a thread", async () => {
     const { pier, asked } = asUser({
       "users.list": { ok: true, members: [{ id: "UALICE", name: "alice", real_name: "Alice" }] },
       post: { channel: "DALICE", ts: "1700.000200" },
@@ -758,41 +758,29 @@ describe("as the user", () => {
     expect(sent.out).toBe("1700.000200\n");
     expect(asked.at(-1)).toEqual({ op: "post", channel: "UALICE", text: "hello" });
 
-    const drafting = asUser({ post: { draft: "ab12cd34", to: "#general (C1)" } });
-    const draft = await run(["post", "C1", "hello", "--thread", "1700.000100"], {}, "xoxb-test", drafting.pier);
-    expect(draft.code).toBe(0);
-    expect(draft.out).toBe(
-      "draft ab12cd34 — not sent. Show the user who it goes to and the full text, with buttons [发送] | [取消]; when 发送 comes back: pier slack confirm ab12cd34\n" +
-      "to #general (C1)\n",
-    );
-    expect(drafting.asked.at(-1)).toEqual({ op: "post", channel: "C1", thread_ts: "1700.000100", text: "hello" });
+    const threaded = await run(["post", "C1", "hello", "--thread", "1700.000100"], {}, "xoxb-test", pier);
+    expect(threaded.out).toBe("1700.000200\n");
+    expect(asked.at(-1)).toEqual({ op: "post", channel: "C1", thread_ts: "1700.000100", text: "hello" });
     expect(fake.calls).toEqual([]);
     expect(tokenAsked).toBe(0);
   });
 
-  it("edits and deletes through Pier what it sent as the user, and as the bot what it did not", async () => {
-    const mine = asUser({ edit: { channel: "C1", ts: "1700.000200" }, delete: { draft: "ef56", to: "the message https://x/p1 in #general (C1)" } });
-    const edited = await run(["edit", "C1", "1700.000200", "fixed"], {}, "xoxb-test", mine.pier);
+  it("edits and deletes through Pier, never through the bot", async () => {
+    const { pier, asked } = asUser({ edit: { channel: "C1", ts: "1700.000200" }, delete: { channel: "C1", ts: "1700.000200" } });
+    const edited = await run(["edit", "C1", "1700.000200", "fixed"], {}, "xoxb-test", pier);
     expect(edited.out).toBe("1700.000200\n");
-    const deleting = await run(["delete", "C1", "1700.000200"], {}, "xoxb-test", mine.pier);
-    expect(deleting.code).toBe(0);
-    expect(deleting.out).toBe(
-      "draft ef56 — not deleted. Show the user which message goes, with buttons [删除] | [取消]; when 删除 comes back: pier slack confirm ef56\n" +
-      "the message https://x/p1 in #general (C1)\n",
-    );
+    const deleted = await run(["delete", "C1", "1700.000200"], {}, "xoxb-test", pier);
+    expect(deleted.code).toBe(0);
+    expect(deleted.out).toBe("deleted 1700.000200\n");
+    expect(asked.filter((p) => p.op !== "whoami")).toEqual([
+      { op: "edit", channel: "C1", ts: "1700.000200", text: "fixed" },
+      { op: "delete", channel: "C1", ts: "1700.000200" },
+    ]);
+    expect(fake.calls).toEqual([]);
     expect(tokenAsked).toBe(0);
-
-    const refusal = new Error("C1 1700.000300: not sent by Pier as the user");
-    const theirs = asUser({ edit: refusal, delete: refusal });
-    const botEdit = await run(["edit", "C1", "1700.000300", "fixed"], { "chat.update": { ok: true } }, "xoxb-test", theirs.pier);
-    expect(botEdit.err).toBe("");
-    expect(fake.calls).toEqual([{ method: "chat.update", form: { channel: "C1", ts: "1700.000300", text: "fixed", blocks: [{ type: "markdown", text: "fixed" }] }, auth: "Bearer xoxb-test" }]);
-    const botDelete = await run(["delete", "C1", "1700.000300"], { "chat.delete": { ok: true } }, "xoxb-test", theirs.pier);
-    expect(botDelete.out).toBe("deleted 1700.000300\n");
-    expect(fake.forms("chat.delete")).toEqual([{ channel: "C1", ts: "1700.000300" }]);
   });
 
-  it("never becomes the bot on any other refusal: a token Slack rejects, or an edit or delete Slack refuses", async () => {
+  it("never becomes the bot on a refusal: a token Slack rejects, or an edit or delete Slack refuses", async () => {
     const revoked: PierSlack = async () => {
       throw new Error("slack auth.test: token_revoked");
     };
@@ -801,44 +789,31 @@ describe("as the user", () => {
       expect(code).toBe(1);
       expect(err).toBe("slack: auth.test: token_revoked\n");
     }
-    const refused = asUser({ edit: new Error("slack chat.update: cant_update_message"), delete: new Error("slack chat.getPermalink: message_not_found") });
+    const refused = asUser({ edit: new Error("slack chat.update: cant_update_message"), delete: new Error("slack chat.delete: message_not_found") });
     const edit = await run(["edit", "C1", "1700.000200", "fixed"], { "chat.update": { ok: true } }, "xoxb-test", refused.pier);
     expect(edit.err).toBe("slack: chat.update: cant_update_message\n");
     const gone = await run(["delete", "C1", "1700.000200"], { "chat.delete": { ok: true } }, "xoxb-test", refused.pier);
-    expect(gone.err).toBe("slack: chat.getPermalink: message_not_found\n");
+    expect(gone.err).toBe("slack: chat.delete: message_not_found\n");
     expect(fake.calls).toEqual([]);
     expect(tokenAsked).toBe(0);
   });
 
-  it("reacts as the bot, confirms through Pier, and prints Pier's refusal as one line", async () => {
-    const { pier } = asUser({ confirm: { channel: "C1", ts: "1700.000200" } });
+  it("reacts as the bot, and prints Pier's refusal as one line", async () => {
+    const { pier } = asUser({ post: new Error("outcome unknown — check the channel before sending again") });
     const reacted = await run(["react", "C1", "1700.000200", "eyes"], { "reactions.add": { ok: true } }, "xoxb-test", pier);
     expect(reacted.out).toBe(":eyes: on 1700.000200\n");
     expect(fake.calls[0]?.auth).toBe("Bearer xoxb-test");
-    expect((await run(["confirm", "ab12"], {}, "xoxb-test", pier)).out).toBe("1700.000200\n");
-    const deleted = asUser({ confirm: { channel: "C1", ts: "1700.000200", deleted: true } });
-    expect((await run(["confirm", "ab12"], {}, "xoxb-test", deleted.pier)).out).toBe("deleted 1700.000200\n");
-    const refused = asUser({ confirm: new Error("draft ab12: confirm in the turn after the user's click") });
-    const late = await run(["confirm", "ab12"], {}, "xoxb-test", refused.pier);
-    expect(late.code).toBe(1);
-    expect(late.err).toBe("slack: draft ab12: confirm in the turn after the user's click\n");
+    const unknown = await run(["post", "C1", "hi"], {}, "xoxb-test", pier);
+    expect(unknown.code).toBe(1);
+    expect(unknown.err).toBe("slack: outcome unknown — check the channel before sending again\n");
   });
 
-  it("has Pier upload the file by its absolute path, drafting for a new target, and prints the confirmed upload", async () => {
+  it("has Pier upload the file by its absolute path", async () => {
     const { pier, asked } = asUser({ upload: { channel: "C1", file: "F9", name: "r.md", thread_ts: "1700.000100" } });
     const sent = await run(["upload", "C1", "r.md", "--thread", "1700.000100", "--comment", "this week"], {}, "xoxb-test", pier);
     expect(sent.err).toBe("");
     expect(sent.out).toBe("F9 r.md → C1 thread 1700.000100\n");
     expect(asked.at(-1)).toEqual({ op: "upload", channel: "C1", thread_ts: "1700.000100", path: resolve("r.md"), comment: "this week" });
-
-    const drafting = asUser({ upload: { draft: "ab12", to: "#general (C1) — the file r.md (9 bytes)" } });
-    const draft = await run(["upload", "C1", "/tmp/r.md"], {}, "xoxb-test", drafting.pier);
-    expect(draft.out).toBe(
-      "draft ab12 — not sent. Show the user who it goes to, the file and the full comment, with buttons [发送] | [取消]; when 发送 comes back: pier slack confirm ab12\n" +
-      "to #general (C1) — the file r.md (9 bytes)\n",
-    );
-    const confirmed = asUser({ confirm: { channel: "C1", file: "F9", name: "r.md" } });
-    expect((await run(["confirm", "ab12"], {}, "xoxb-test", confirmed.pier)).out).toBe("F9 r.md → C1\n");
     expect(fake.calls).toEqual([]);
     expect(tokenAsked).toBe(0);
   });

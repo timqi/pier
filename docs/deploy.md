@@ -231,9 +231,10 @@ pier vault run SLACK_BOT_TOKEN=SLACK_TOKEN -- ./script.py
   `LARK_APP_ID`, `LARK_APP_SECRET`): removing one there empties that channel's credential.
 - Slack's optional user token (Console › Channels › Slack › User token, the
   manifest's user scopes, then Reinstall to Workspace) makes `pier slack` read,
-  post and upload as you. An app created before `files:write` was a user
-  scope refuses uploads as you: add it under OAuth & Permissions › User Token
-  Scopes, reinstall, paste the new token. It is sealed in the channel row, not
+  post, upload, edit and delete as you, with no confirmation step. An app
+  created before `files:write` was a user scope refuses uploads as you: add it
+  under OAuth & Permissions › User Token Scopes, reinstall, paste the new
+  token. It is sealed in the channel row, not
   the vault. The line under the field says `Acting as <name>`. Emptying the
   field makes Pier forget it; the token stays valid until revoked at Slack
   (the app's `OAuth & Permissions` › Revoke Tokens, or your own Apps › Pier ›

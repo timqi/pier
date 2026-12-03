@@ -509,6 +509,10 @@ const MIGRATIONS: readonly string[] = [
   );
   CREATE INDEX slack_sends_target ON slack_sends(target);
   `,
+  // 47 — Pier keeps no record of what it sent as the Slack user.
+  `
+  DROP TABLE slack_sends;
+  `,
 ];
 
 /** `BEGIN IMMEDIATE`: taking the write lock up front turns a race with another

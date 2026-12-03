@@ -215,7 +215,7 @@ export function createChannelsView(root: HTMLElement): ConsoleView {
         cfg.userToken = v;
         line?.remove();
       }), true),
-      { hint: "Lets pier slack read, post and upload as you; every send is signed via @Pier. Add the manifest's user scopes (uploads need files:write) → Reinstall to Workspace → OAuth & Permissions → User OAuth Token." },
+      { hint: "Lets pier slack read, post, upload, edit and delete as you, with no confirmation step; every send is signed via @Pier. Add the manifest's user scopes (uploads need files:write) → Reinstall to Workspace → OAuth & Permissions → User OAuth Token." },
     );
     if (line) box.append(line);
     return box;

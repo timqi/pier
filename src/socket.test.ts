@@ -182,7 +182,7 @@ describe("cli socket", () => {
 
   it("acts as the Slack user through the host, a refusal in its own words as 422", async () => {
     const config = { ...defaultChannelConfig(), botId: "UBOT" };
-    const user = new SlackUser({ store: { get: () => config }, db: openDb(":memory:"), turnStartedAt: () => 0 });
+    const user = new SlackUser({ store: { get: () => config } });
     const { path, calls } = start(sockPath(), {
       slack: async (params, caller) => {
         calls.push(`slack by ${caller}`);
