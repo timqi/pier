@@ -68,9 +68,11 @@ const EMOJI = /\p{Extended_Pictographic}/u;
  *  600 in white, an emoji on the ramp's 100. The size is the place's (style.css). */
 export function botFace(c: Pick<ChainInfo, "name" | "glyph"> & { accent?: string | undefined }): HTMLElement {
   const glyph = c.glyph ?? initial(c.name);
-  const face = h("span", "bot-face", glyph);
+  const emoji = EMOJI.test(glyph);
+  // A lone code point such as ⚓ may draw from a text font, monochrome; VS16 asks for its emoji form.
+  const face = h("span", "bot-face", emoji && [...glyph].length === 1 ? `${glyph}\uFE0F` : glyph);
   if (c.accent) face.dataset.accent = c.accent;
-  face.toggleAttribute("data-emoji", EMOJI.test(glyph));
+  face.toggleAttribute("data-emoji", emoji);
   face.setAttribute("aria-hidden", "true");
   return face;
 }

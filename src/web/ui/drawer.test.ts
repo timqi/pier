@@ -345,7 +345,7 @@ it("tags other chains' rows, orders this chain's before them, and reopens an arc
   // Another bot's row wears that bot's chip: its face and name, in its own ramp.
   const chip = (key: string) => [tag(key).getAttribute("data-accent"), tag(key).querySelector(".bot-face")!.textContent,
     tag(key).querySelector(".open-item-chain-name")!.textContent];
-  expect([chip("item:b/asks"), chip("item:z/old")]).toEqual([["violet", "🛠", "Ops"], ["amber", "P", "Past · archived"]]);
+  expect([chip("item:b/asks"), chip("item:z/old")]).toEqual([["violet", "🛠\uFE0F", "Ops"], ["amber", "P", "Past · archived"]]);
   item("item:b/other").querySelector(".session-open")!.onclick?.();
   expect(openItem).toHaveBeenLastCalledWith(expect.objectContaining({ problem: "other" }), "b");
   drawer.openDrawer();

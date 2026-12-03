@@ -113,6 +113,8 @@ it("lays the active bots out in the server's order with their faces, the rail on
   const face = (id: string) => slot(id).querySelector(".bot-face")!;
   expect([face("main").textContent, face("main").hasAttribute("data-emoji"), face("main").getAttribute("aria-hidden")]).toEqual(["M", false, "true"]);
   expect([face("ops").textContent, face("ops").hasAttribute("data-emoji"), face("ops").dataset.accent]).toEqual(["🛠️", true, "amber"]);
+  // A lone code point is asked for its emoji form; a sequence is left as written.
+  expect(["⚓", "🌉", "🧑‍💻"].map((glyph) => chains.botFace({ name: "x", glyph }).textContent)).toEqual(["⚓\uFE0F", "🌉\uFE0F", "🧑‍💻"]);
   expect(slot("ops").dataset.accent).toBe("amber");
   expect(button(floated(), "Archived · 1").getAttribute("aria-expanded")).toBe("false");
   slot("ops").onclick?.();
@@ -336,7 +338,7 @@ it("writes a face's letter or emoji and colour at once, the preview following th
   list = { ...list!, chains: list!.chains.map((c) => (c.id === "main" ? { ...c, glyph: "🦊", accent: "rose" } : c)) };
   chains.renderChains();
   const face = panel.querySelector(".bot-face")!;
-  expect([face.textContent, face.dataset.accent, face.hasAttribute("data-emoji")]).toEqual(["🦊", "rose", true]);
+  expect([face.textContent, face.dataset.accent, face.hasAttribute("data-emoji")]).toEqual(["🦊\uFE0F", "rose", true]);
   // Cleared: back to the name's letter.
   api.sendJson.mockResolvedValueOnce(Response.json(chain("main")));
   glyph.value = "";

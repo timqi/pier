@@ -482,7 +482,12 @@ main:has(#queue-panel:not(.hidden)) #fabs { margin-bottom: 10px; }
 }
 /* A dark ramp's 600 is light, so its letter is dark, as on a primary button. */
 html[data-theme="dark"] :is(.bot-face, .bot-count) { color: var(--color-neutral-50); }
-.bot-face[data-emoji] { background: var(--color-indigo-100); font-size: calc(var(--face) * 0.62); font-weight: 400; }
+/* The emoji fonts first, so no text font's glyph wins; .bot-face's half-face size keeps a
+   square one (🌉) inside the circle as a slim one (🛡️) is. */
+.bot-face[data-emoji] {
+  background: var(--color-indigo-100); font-weight: 400;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", var(--font-sans); font-variant-emoji: emoji;
+}
 #chat-title .bot-face { --face: 1.25rem; margin-right: 0.5rem; vertical-align: middle; }
 /* Another bot's item row (open-items.ts): its face and name in its ramp. */
 .open-item-chain { align-items: center; gap: 0.1875rem; background: var(--color-indigo-50); color: var(--color-indigo-700); }
