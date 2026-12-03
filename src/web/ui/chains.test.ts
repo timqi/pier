@@ -101,7 +101,7 @@ it("lays the active bots out in the server's order with their faces, the rail on
   chains.renderChains();
   const rail = fake(document.querySelector("#chain-rail"));
   expect(rail.hasAttribute("data-on")).toBe(true);
-  expect(rail.querySelector(".rail-head")!.textContent).toBe("Bots");
+  expect(fake(document.querySelector("#rail-chains")).querySelector(".rail-head")).toBeNull();
   chains.openChains();
   // Titled, so a phone's sheet is named and closable as the menus' are (menu.ts).
   expect(menu.openPanel).toHaveBeenLastCalledWith(document.querySelector("#chat-title"), expect.anything(), "Bots");

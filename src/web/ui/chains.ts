@@ -232,13 +232,7 @@ function fill(root: HTMLElement): void {
     // The rail's Items section opens on a line of its own, so the fold is the list's plain tail there.
     parts.push(...(root === rail ? [] : [h("hr", "my-1 border-neutral-200")]), fold, ...(archivedOpen ? [h("ul", "", ...old.map(archivedRow))] : []));
   }
-  // The rail names its sections; the floated list is the bots alone.
-  if (root === rail) {
-    const label = h("span", "", "Bots");
-    label.id = "rail-chains-head"; // the section's `aria-labelledby`
-    railChains.replaceChildren(h("div", "rail-head", label), ...parts);
-  }
-  else root.replaceChildren(...parts);
+  (root === rail ? railChains : root).replaceChildren(...parts);
 }
 
 /** Laid out and not fading: the rail is display:none below 64rem and off before the list is read. */
