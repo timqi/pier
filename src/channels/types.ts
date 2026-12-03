@@ -1,8 +1,7 @@
 // IM channel configuration types — the wire contract shared by the store, the
 // adapters and the Console view (type-only, so no node builtins here). Defaults
-// are least-privilege. The platform's gates are seeds copied into a chat on
-// discovery, so a switch means what it says; a chat's empty launch value
-// follows the instance default (the workspace, Settings' model) at every launch.
+// are least-privilege; a chat's empty launch value follows the instance default
+// (the workspace, Settings' model) at every launch.
 
 import type { ModelRef, ThinkingLevel } from "../core/types.js";
 
@@ -27,8 +26,6 @@ export interface ChatConfig {
   name: string;
   kind: ChatKind;
   enabled: boolean;
-  requireMention: boolean;
-  requireBind: boolean;
   /** Where this chat's sessions start; "" → `$PIER_HOME/workspace`, read at launch. */
   cwd: string;
   /** null → the Settings default, read at launch. */
@@ -63,8 +60,7 @@ export interface BindCode {
  *  wrong try that voided the code — which the sender is told. */
 export type BindOutcome = "bound" | "invalid" | "voided";
 
-/** Platform-level gates seed newly discovered chats; launch values are the
- *  chats' own. */
+/** One platform's document; launch values are the chats' own. */
 export interface ChannelConfig {
   enabled: boolean;
   /** The platform's primary credential: Slack's bot token (`xoxb-`), Lark's
@@ -76,8 +72,6 @@ export interface ChannelConfig {
    * everything with App ID + App Secret, and this is the secret.
    */
   appToken: string;
-  requireMention: boolean;
-  requireBind: boolean;
   users: BoundUser[];
   chats: ChatConfig[];
   bindCode: BindCode | null;
@@ -109,8 +103,6 @@ export const defaultChannelConfig = (): ChannelConfig => ({
   enabled: false,
   token: "",
   appToken: "",
-  requireMention: true,
-  requireBind: true,
   users: [],
   chats: [],
   bindCode: null,

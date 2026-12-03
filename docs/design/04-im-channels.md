@@ -22,7 +22,7 @@ Platform adapters in front of Pi sessions: Slack and Lark (Feishu).
 | Deliberate silence | `<silent>` sends no reply, so a group thread is bearable | shared (`splitReply`) | ✅ | ✅ |
 | Stop | Abort the conversation's running turn | shared (`ChannelControl.abort` → `abortConversation`) | ✅ | ✅ |
 | Bind | Redeem a Console-issued single-use code in a DM | shared | ✅ | ✅ |
-| Permissions | Chat enable · require mention (groups) · bind (always in DMs) | shared (`gate()`) | ✅ | ✅ |
+| Permissions | Chat enable · bound senders only · addressed in groups | shared (`gate()`) | ✅ | ✅ |
 | Per-chat launch config | cwd, model, reasoning level for the sessions a chat opens | shared (`launchFor`) | ✅ | ✅ |
 | Console tab | One page per platform: token, defaults, bound users, discovered chats; autosaved, token masked | shared (`routes.ts`, `web/ui/channels.ts`) | ✅ | ✅ |
 | Setup walkthrough | Hover help for getting a token and enabling threads | adapter copy, shared badge | ✅ | ✅ |
@@ -250,9 +250,9 @@ conversation id is the adapter's business.
 `gate()` in `config.ts` is the whole inbound decision. Four verdicts:
 `allow | chat-disabled | not-addressed | not-bound`.
 
-- **Gates are seeds, launch values follow.** Platform-level `requireMention` /
-  `requireBind` are copied into a chat the first time the bot sees it and never
-  touch an existing one. The platform has no launch values: a chat's `cwd` /
+- **The gate is fixed**: a disabled chat is refused; a DM takes a bound sender
+  (or a `/bind`); a group takes a bound sender (or a `/bind`) who addresses Pier.
+- **Launch values follow.** The platform has no launch values: a chat's `cwd` /
   `model` / `thinking` left empty (`""` / `null`) follows the instance default,
   resolved at every session launch (`ChannelStore.launch`) — the directory is
   `$PIER_HOME/workspace`, created at launch (never the process cwd, never
@@ -260,9 +260,8 @@ conversation id is the adapter's business.
   reasoning are the Settings default (Pi's, applied when Pier passes none).
   The Console shows such a field as `Default (<resolved value>)`, and clearing
   it is the reset. A stored row's platform-level `cwd` / `model` / `thinking`
-  is ignored on read and dropped by the next save — no migration.
-- **DMs are bind-only**: `if (isDm) return bound || bindRequest`. The two flags
-  are group settings.
+  is ignored on read and dropped by the next save — no migration; so are a
+  stored row's `requireMention` / `requireBind`, platform-level and per chat.
 - Group denials are silent; DM denials say how to bind, throttled per sender.
 - Chats are discovered from inbound traffic and arrive enabled behind the
   gates — groups always, a DM only from a bound sender (`gate.mayDiscover()`),
@@ -340,8 +339,8 @@ and `sweep`:
 
 ## Console surface
 
-One tab and one document per platform: token, gate seeds, bound users,
-discovered chats. The Default row is read-only but for the two seeds: it shows
+One tab and one document per platform: token, bound users, discovered chats.
+The Default row is read-only and states the fixed gate: it shows
 the workspace directory and the Settings default model and reasoning, with a
 link to Settings → Models to change them. The token fields save through `ChannelStore` into the vault under fixed
 names (`CREDENTIAL_NAMES` in `config.ts`, [07-vault.md](07-vault.md)); the

@@ -26,6 +26,8 @@ const BIND_CODE_TRIES = 5;
 const BIND_CODE_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 type CredentialKey = "token" | "appToken";
+/** The gate's switches, gone; a stored row may still carry them. */
+type LegacyKey = "requireMention" | "requireBind";
 
 /** Where each platform's credentials live in the vault — fixed names, so a
  *  skill and the Console agree without a setting. Migration 24 spells the same
@@ -52,18 +54,19 @@ export class ChannelStore {
     const row = this.db.prepare("SELECT json FROM channels WHERE platform = ?").get(platform) as
       | { json: string }
       | undefined;
-    // A row from when the platform had its own launch values: those are ignored,
-    // chats follow the instance default, and the next save drops them.
-    const { cwd: _cwd, model: _model, thinking: _thinking, ...stored } = row
-      ? (JSON.parse(row.json) as Partial<ChannelConfig> & Record<"cwd" | "model" | "thinking", unknown>)
+    // A row from when the platform had its own launch values or the gate had
+    // switches: those are ignored, and the next save drops them.
+    const { cwd: _cwd, model: _model, thinking: _thinking, requireMention: _rm, requireBind: _rb, ...stored } = row
+      ? (JSON.parse(row.json) as Partial<ChannelConfig> & Record<LegacyKey | "cwd" | "model" | "thinking", unknown>)
       : {};
     const config: ChannelConfig = { ...defaultChannelConfig(), ...stored };
     for (const [key, name] of credentials(platform)) {
       config[key] = this.vault.get(name) ?? "";
     }
-    // A row written before chats carried an owner: "" is "never stamped", which
-    // is what the Console shows.
-    for (const chat of config.chats) chat.botId ??= "";
+    // A chat's gate switches are dropped the same way; one written before chats
+    // carried an owner reads "", "never stamped", which is what the Console shows.
+    config.chats = config.chats.map(({ requireMention: _m, requireBind: _b, ...chat }: ChatConfig & Partial<Record<LegacyKey, unknown>>) =>
+      ({ ...chat, botId: chat.botId ?? "" }));
     this.cache.set(platform, config);
     return config;
   }
@@ -142,7 +145,7 @@ export class ChannelStore {
 
   /** No platform reliably lists every chat a bot is in, so discovery is passive
    *  and happens on every message: the unchanged case must cost no clone. A new
-   *  chat copies the platform's gates and follows its launch defaults. */
+   *  chat arrives enabled and follows the launch defaults. */
   discoverChat(platform: ChannelPlatform, chat: { id: string; name: string; kind: ChatKind }): void {
     // Traffic is the proof of ownership: a message in this chat reached the bot
     // running now, so the row is stamped with it and a row no message renews
@@ -213,17 +216,8 @@ export class ChannelStore {
 
   // On the per-message path: no clone, nothing here escapes.
   policy(platform: ChannelPlatform, chatId: string): ChatPolicy {
-    const config = this.cached(platform);
-    const chat = config.chats.find((c) => c.id === chatId);
-    if (chat) return chat;
-    return {
-      enabled: true,
-      requireMention: config.requireMention,
-      requireBind: config.requireBind,
-      cwd: "",
-      model: null,
-      thinking: null,
-    };
+    const chat = this.cached(platform).chats.find((c) => c.id === chatId);
+    return chat ?? { enabled: true, cwd: "", model: null, thinking: null };
   }
 
   /** What a session launched in this chat starts with: the chat's own value,
@@ -296,14 +290,12 @@ interface GateInput {
 
 type GateVerdict = "allow" | "chat-disabled" | "not-addressed" | "not-bound";
 
-/** The whole inbound permission policy. A group denial is silent by contract;
+/** The whole inbound permission policy, fixed: a group must address Pier, and
+ *  everywhere the sender must be bound. A group denial is silent by contract;
  *  a DM is the exception, and the adapter answers `not-bound` there. */
 export function gate({ policy, isDm, addressed, bound, bindRequest }: GateInput): GateVerdict {
   if (!policy.enabled) return "chat-disabled";
-  // In a DM bind is not optional: it is the only thing between a stranger and
-  // an agent with a shell. `requireMention`/`requireBind` are group settings.
-  if (isDm) return bound || bindRequest ? "allow" : "not-bound";
-  if (policy.requireMention && !addressed) return "not-addressed";
-  if (policy.requireBind && !bound && !bindRequest) return "not-bound";
-  return "allow";
+  if (!isDm && !addressed) return "not-addressed";
+  // Bind is the only thing between a stranger and an agent with a shell.
+  return bound || bindRequest ? "allow" : "not-bound";
 }

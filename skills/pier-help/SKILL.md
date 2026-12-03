@@ -175,9 +175,9 @@ truth.
 
 ## Who may talk (groups and binding)
 
-- Group messages pass a per-chat gate the operator sets: it can require a
-  mention, require the sender to be bound, or both. Dropped messages are
-  logged, never answered.
+- Pier answers bound users only; in a group, only when mentioned, replied to
+  or in a thread it is already in. Dropped group messages are logged, never
+  answered.
 - Binding: the operator issues a code in the Console; the user DMs the bot
   `/bind <code>` (or `%bind <code>`). Codes expire after ~10 minutes.
 - An unbound DM sender is told how to bind at most once per 10 minutes;
@@ -211,7 +211,7 @@ truth.
 
 ## Only the Console can change
 
-Channel tokens and connections, per-chat gate policies, bind codes, provider
+Channel tokens and connections, which chats are enabled, bind codes, provider
 logins and credentials, vault secrets (Settings → Vault files a name; you only
 ever use one through `pier vault run`), the public address, security unlock.
 You have no tool for any of these: point the user at the Console instead of

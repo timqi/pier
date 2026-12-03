@@ -168,6 +168,8 @@ let control: ChannelControl & {
 };
 
 let eventSeq = 0;
+/** Set by `openGates`: `message` mentions the bot unless the test names mentions. */
+let mentionAll = false;
 
 /** One `im.message.receive_v1` event, text unless overridden. */
 function message(over: {
@@ -199,7 +201,8 @@ function message(over: {
       chatType: over.chatType ?? "group",
       messageType: over.messageType ?? "text",
       content: over.content ?? JSON.stringify({ text: over.text ?? "" }),
-      mentions: over.mentions,
+      // The key is not in the text, so nothing in it is replaced.
+      mentions: over.mentions ?? (mentionAll ? [{ key: "@_pier", id: { open_id: ME }, name: "Pier" }] : undefined),
     },
   };
 }
@@ -223,13 +226,11 @@ async function act(action: LarkCardAction): Promise<void> {
   await settled();
 }
 
-/** Open the chat gates and bind the test sender (a DM is bind-only). */
+/** Bind the test sender and address the bot in every later message that names
+ *  no mentions, so a group message passes the fixed gate. */
 function openGates(): void {
-  const config = store.get("lark");
-  config.requireMention = false;
-  config.requireBind = false;
-  store.save("lark", config);
   bind();
+  mentionAll = true;
 }
 
 function bind(): void {
@@ -299,6 +300,7 @@ beforeEach(async () => {
   receipts = new ReceiptLedger("lark", openDb(":memory:"));
   aborted = [];
   known = new Set();
+  mentionAll = false;
   homeChat = undefined;
   speaker = undefined;
   tapped = [];

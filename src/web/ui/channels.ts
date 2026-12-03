@@ -309,9 +309,9 @@ export function createChannelsView(root: HTMLElement): ConsoleView {
     return bar;
   }
 
-  /** Read-only but for the two seeds: the directory is the workspace, the
-   *  model and reasoning are Settings', changed there. */
-  function platformRow(cfg: ChannelConfig, parent: LaunchDefaults): HTMLElement {
+  /** Read-only: the directory is the workspace, the model and reasoning are
+   *  Settings', changed there. */
+  function platformRow(parent: LaunchDefaults): HTMLElement {
     const value = (text: string): HTMLElement => h("span", "min-w-0 truncate text-[13px] text-neutral-700", text);
     const settings = h("a", "flex-none text-[12px] text-indigo-600 hover:underline", "Change in Settings") as HTMLAnchorElement;
     settings.href = "#/settings/models";
@@ -327,13 +327,7 @@ export function createChannelsView(root: HTMLElement): ConsoleView {
       badges: [badge("every chat", "bg-indigo-50 text-indigo-700 ring-indigo-200")],
       summary: () => launchSummary(NOTHING_SET, parent),
     }, () => [
-      h("p", "text-[12px] leading-normal text-neutral-500", "The two switches are copied into a group the first time the bot sees it and never touch one that exists. A chat left on Default launches in the workspace directory with the Settings default model and reasoning, read at every launch. The home chat's main conversation keeps the previous head's choice when it starts a new head; the Settings default is only its first head's. DMs are always bound-users-only."),
-      h(
-        "div",
-        "reach-row flex flex-wrap items-center gap-x-6 gap-y-2",
-        toggle("Require mention in groups", "", cfg.requireMention, set((v) => (cfg.requireMention = v))),
-        toggle("Require bound user", "", cfg.requireBind, set((v) => (cfg.requireBind = v))),
-      ),
+      h("p", "text-[12px] leading-normal text-neutral-500", "Pier answers bound users only, in a group only when mentioned, replied to or in a thread it is already in. A chat left on Default launches in the workspace directory with the Settings default model and reasoning, read at every launch. The home chat's main conversation keeps the previous head's choice when it starts a new head; the Settings default is only its first head's."),
       h(
         "div",
         "grid grid-cols-1 gap-3 sm:grid-cols-2",
@@ -379,26 +373,14 @@ export function createChannelsView(root: HTMLElement): ConsoleView {
       await load();
     };
     const out: HTMLElement[] = [];
-    const switches = h("div", "reach-row flex flex-wrap items-center gap-x-6 gap-y-2");
     if (chat.kind === "dm") {
-      // A DM has two parties: mention is meaningless and bind is not optional.
-      // Two switches that cannot move are worse than a sentence saying so.
-      switches.append(
-        h("span", "text-[13px] text-neutral-400", "Direct message · bound users only, mention not applicable"),
-        // One home instance-wide: the server clears the other platform's row.
-        toggle("This DM is the conversation", "", chat.home === true, set((v) => {
-          for (const c of cfg.chats) delete c.home;
-          if (v) chat.home = true;
-          render();
-        })),
-      );
-    } else {
-      switches.append(
-        toggle("Require mention", "", chat.requireMention, set((v) => (chat.requireMention = v))),
-        toggle("Require bind", "", chat.requireBind, set((v) => (chat.requireBind = v))),
-      );
+      // One home instance-wide: the server clears the other platform's row.
+      out.push(toggle("This DM is the conversation", "", chat.home === true, set((v) => {
+        for (const c of cfg.chats) delete c.home;
+        if (v) chat.home = true;
+        render();
+      })));
     }
-    out.push(switches);
     if (stale) {
       out.push(h(
         "span",
@@ -440,7 +422,7 @@ export function createChannelsView(root: HTMLElement): ConsoleView {
   }
 
   function chats(cfg: ChannelConfig): HTMLElement {
-    const list = h("div", "flex flex-col gap-2", platformRow(cfg, defaults));
+    const list = h("div", "flex flex-col gap-2", platformRow(defaults));
     if (cfg.chats.length) list.append(...cfg.chats.map((chat) => chatRow(cfg, chat, defaults)));
     else list.append(empty("None yet. Chats appear here after the bot sees a message in them."));
     const stale = cfg.chats.filter((chat) => isStale(cfg, chat) && !chat.home).length;

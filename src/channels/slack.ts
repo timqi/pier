@@ -161,7 +161,7 @@ export class SlackChannel implements Channel {
         any: new RegExp(`<@${this.me}>`, "g"),
       };
     } else {
-      // Every channel with require-mention on goes silent; loud, not a debug line.
+      // Nothing can mention Pier in a channel now; loud, not a debug line.
       this.log("auth.test returned no user id: mention detection is disabled");
     }
     const dropped = this.deps.control?.claimBot("slack", this.me) ?? [];

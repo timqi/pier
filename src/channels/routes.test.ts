@@ -72,7 +72,7 @@ describe("channel config routes", () => {
   });
 
   it("never returns the token, and keeps it when the mask comes back", async () => {
-    await put({ enabled: true, token: "xoxb-REAL-SECRET", requireMention: true, requireBind: true });
+    await put({ enabled: true, token: "xoxb-REAL-SECRET" });
     const masked = await get();
     expect(masked.token).toBe("••••••••CRET");
     expect(masked.token).not.toContain("REAL");
@@ -87,12 +87,12 @@ describe("channel config routes", () => {
     const stale = await get();
     // The operator's page is now stale: a second chat shows up before they save.
     store.discoverChat("slack", { id: "C200", name: "Later", kind: "group" });
-    stale.chats[0]!.requireMention = false;
+    stale.chats[0]!.enabled = false;
     stale.chats[0]!.cwd = "/srv/ops";
     await put(stale);
     const chats = store.get("slack").chats;
     expect(chats.map((c) => c.id)).toEqual(["C100", "C200"]);
-    expect(chats[0]).toMatchObject({ requireMention: false, cwd: "/srv/ops" });
+    expect(chats[0]).toMatchObject({ enabled: false, cwd: "/srv/ops" });
   });
 
   it("round-trips a model, and treats a half-filled one as none", async () => {
@@ -100,12 +100,11 @@ describe("channel config routes", () => {
     const cfg = await get();
     cfg.chats[0]!.model = { provider: "openai", id: "" } as never;
     cfg.chats[0]!.thinking = "nonsense" as never;
-    cfg.chats[0]!.requireMention = false;
     cfg.chats[0]!.cwd = "/srv/ops";
     await put(cfg);
     const saved = store.get("slack");
     // A half-filled model and an unknown reasoning level both read as "none".
-    expect(saved.chats[0]).toMatchObject({ model: null, thinking: null, requireMention: false, cwd: "/srv/ops" });
+    expect(saved.chats[0]).toMatchObject({ model: null, thinking: null, cwd: "/srv/ops" });
   });
 
   it("keeps the claimed bot identity, which the page never edits", async () => {

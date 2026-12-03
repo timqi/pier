@@ -179,6 +179,8 @@ let control: ChannelControl & {
 };
 
 let eventSeq = 0;
+/** Set by `openGates`: `message` appends the bot's mention to a text. */
+let mentionAll = false;
 
 /** One `message` event, wrapped as the envelope the transport hands over. */
 const message = (over: Partial<SlackMessageEvent>): SlackEnvelope => ({
@@ -186,7 +188,10 @@ const message = (over: Partial<SlackMessageEvent>): SlackEnvelope => ({
   envelope_id: `env-${++eventSeq}`,
   payload: {
     event_id: `Ev${eventSeq}`,
-    event: { type: "message", user: "U42", ts: "1700.000100", channel: CHANNEL, ...over },
+    event: {
+      type: "message", user: "U42", ts: "1700.000100", channel: CHANNEL, ...over,
+      ...(mentionAll && over.text !== undefined ? { text: `${over.text} <@${ME}>` } : {}),
+    },
   },
 });
 
@@ -210,13 +215,11 @@ async function feed(...envelopes: SlackEnvelope[]): Promise<void> {
   await settled();
 }
 
-/** Open the channel gates and bind the test sender (a DM is bind-only). */
+/** Bind the test sender and address the bot in every later message's text,
+ *  so a channel message passes the fixed gate; the mention is stripped on read. */
 function openGates(): void {
-  const config = store.get("slack");
-  config.requireMention = false;
-  config.requireBind = false;
-  store.save("slack", config);
   bind();
+  mentionAll = true;
 }
 
 function bind(): void {
@@ -291,6 +294,7 @@ beforeEach(async () => {
   claimed = [];
   known = new Set();
   working = new Set();
+  mentionAll = false;
   homeChannel = undefined;
   speaker = undefined;
   tapped = [];
@@ -575,7 +579,8 @@ describe("shared messages", () => {
   });
 
   it("logs a share it could not read instead of dropping it silently", async () => {
-    openGates();
+    // Bound but not mentioning: a mention would be something readable.
+    bind();
     // A `message_share` whose only attachment is ruled out as an unfurl, and no
     // comment of its own: nothing reaches the agent, so the drop log is the
     // only place it can be seen at all (5b).

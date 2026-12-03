@@ -594,8 +594,7 @@ Settings is an overlay route: it opens over its origin, and ✕ or Esc returns t
   folds to one line — chevron, name, kind badge, `<cwd> · <model> <thinking>`
   resolved (a value followed from the default grey, one set on the row ink),
   and a chat's enable switch; on a phone the summary takes a second line. The
-  chevron opens it in place to its switches (the default's are the seeds),
-  directory, model & reasoning, `Reset to default` while anything is set, and a
+  chevron opens it in place to its directory, model & reasoning, `Reset to default` while anything is set, and a
   chat's id and Remove (confirms); folding it shows the result. The default's
   directory and model are read-only — the GET's `defaults`, resolved
   server-side on every load — with "Change in Settings" to

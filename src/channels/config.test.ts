@@ -85,17 +85,12 @@ describe("channel config store", () => {
     expect(config).toMatchObject({
       enabled: false,
       token: "",
-      requireMention: true,
-      requireBind: true,
       users: [],
       chats: [],
     });
   });
 
-  it("discovers a chat once, seeding its gates and following the launch defaults", () => {
-    const seeded = store.get("slack");
-    seeded.requireMention = false;
-    store.save("slack", seeded);
+  it("discovers a chat once, enabled and following the launch defaults", () => {
     store.discoverChat("slack", { id: "C100", name: "Ops", kind: "group" });
     store.discoverChat("slack", { id: "C100", name: "Ops", kind: "group" });
     expect(store.get("slack").chats).toEqual([{
@@ -103,23 +98,16 @@ describe("channel config store", () => {
       name: "Ops",
       kind: "group",
       enabled: true,
-      requireMention: false,
-      requireBind: true,
       cwd: "",
       model: null,
       thinking: null,
       botId: "",
     }]);
-    // Gates are seeds: moving the platform's leaves an existing chat alone.
-    const moved = store.get("slack");
-    moved.requireMention = true;
-    store.save("slack", moved);
-    expect(store.policy("slack", "C100")).toMatchObject({ requireMention: false });
   });
 
   it("launches on the chat's own value, else the workspace and Settings", () => {
     const config = store.get("slack");
-    const seed = { enabled: true, requireMention: true, requireBind: true, botId: "" };
+    const seed = { enabled: true, botId: "" };
     config.chats = [
       { id: "own", name: "own", kind: "group", ...seed, cwd: "/srv/own", model: { provider: "a", id: "m" }, thinking: "high" },
       { id: "follow", name: "follow", kind: "group", ...seed, cwd: "", model: null, thinking: null },
@@ -132,19 +120,25 @@ describe("channel config store", () => {
     expect(store.launch("slack", "unknown")).toEqual({ cwd: PIER_WORKSPACE, model: null, thinking: null });
   });
 
-  it("ignores the launch values a row stored at platform level, and drops them on save", () => {
+  it("ignores the launch values and gate switches a row stored, and drops them on save", () => {
     db.prepare("INSERT INTO channels(platform, json) VALUES ('slack', ?)").run(JSON.stringify({
       ...defaultChannelConfig(),
       cwd: "/srv/old",
       model: { provider: "anthropic", id: "claude-opus-4-5" },
       thinking: "high",
-      chats: [{ id: "C1", name: "c", kind: "group", enabled: true, requireMention: true, requireBind: true, cwd: "", model: null, thinking: null, botId: "" }],
+      requireMention: false,
+      requireBind: false,
+      chats: [{ id: "C1", name: "c", kind: "group", enabled: true, requireMention: false, requireBind: false, cwd: "", model: null, thinking: null }],
     }));
-    expect(store.get("slack")).not.toHaveProperty("cwd");
+    const read = store.get("slack");
+    expect(read).not.toHaveProperty("cwd");
+    expect(read).not.toHaveProperty("requireMention");
+    expect(read.chats).toEqual([{ id: "C1", name: "c", kind: "group", enabled: true, cwd: "", model: null, thinking: null, botId: "" }]);
     expect(store.launch("slack", "C1")).toEqual({ cwd: PIER_WORKSPACE, model: null, thinking: null });
-    store.save("slack", store.get("slack"));
+    store.save("slack", read);
     const row = db.prepare("SELECT json FROM channels WHERE platform = 'slack'").get() as { json: string };
     expect(JSON.parse(row.json)).not.toHaveProperty("model");
+    expect(row.json).not.toMatch(/requireMention|requireBind/);
   });
 
   it("clears the rows no message restamped under the current bot, the home DM aside", () => {
@@ -194,30 +188,29 @@ describe("channel config store", () => {
   it("renames a known chat without losing its overrides", () => {
     store.discoverChat("slack", { id: "C100", name: "Ops", kind: "group" });
     const config = store.get("slack");
-    config.chats[0]!.requireMention = false;
+    config.chats[0]!.cwd = "/srv/ops";
     store.save("slack", config);
     store.discoverChat("slack", { id: "C100", name: "Ops v2", kind: "dm" });
     expect(store.chat("slack", "C100")).toMatchObject({
       name: "Ops v2",
       kind: "dm",
-      requireMention: false,
+      cwd: "/srv/ops",
     });
   });
 
-  it("a chat answers with its own values, an unknown one with the seed", () => {
+  it("a chat answers with its own values, an unknown one with the defaults", () => {
     const config = store.get("slack");
-    config.requireMention = true;
-    const seed = { requireMention: true, requireBind: true, cwd: "/srv/work", model: null, thinking: null, botId: "" };
+    const seed = { cwd: "/srv/work", model: null, thinking: null, botId: "" };
     config.chats = [
-      { id: "a", name: "a", kind: "group", enabled: true, ...seed, requireMention: false },
+      { id: "a", name: "a", kind: "group", enabled: true, ...seed },
       { id: "b", name: "b", kind: "group", enabled: false, ...seed, cwd: "/srv/b" },
     ];
     store.save("slack", config);
-    expect(store.policy("slack", "a")).toMatchObject({ requireMention: false, cwd: "/srv/work" });
-    expect(store.policy("slack", "b")).toMatchObject({ requireMention: true, enabled: false, cwd: "/srv/b" });
-    // Unknown chats fall back to the globals rather than being denied outright;
-    // discovery runs first, and the bind gate is what keeps them harmless.
-    expect(store.policy("slack", "zzz")).toMatchObject({ enabled: true, requireMention: true, cwd: "" });
+    expect(store.policy("slack", "a")).toMatchObject({ enabled: true, cwd: "/srv/work" });
+    expect(store.policy("slack", "b")).toMatchObject({ enabled: false, cwd: "/srv/b" });
+    // Unknown chats are enabled rather than denied outright; discovery runs
+    // first, and the bind gate is what keeps them harmless.
+    expect(store.policy("slack", "zzz")).toEqual({ enabled: true, cwd: "", model: null, thinking: null });
   });
 
   it("redeems a bind code exactly once", () => {
@@ -258,15 +251,14 @@ describe("channel config store", () => {
   it("hands out a copy, so an unsaved edit cannot reach the store", () => {
     store.discoverChat("slack", { id: "C100", name: "Ops", kind: "group" });
     const escaped = store.get("slack");
-    escaped.requireBind = false;
     escaped.chats[0]!.enabled = false;
     escaped.users.push({ id: "9", name: "nope", boundAt: 0 });
-    expect(store.policy("slack", "C100")).toMatchObject({ requireBind: true, enabled: true });
+    expect(store.policy("slack", "C100")).toMatchObject({ enabled: true });
     expect(store.isBound("slack", "9")).toBe(false);
     // And a saved object stays detached afterwards.
     store.save("slack", escaped);
-    escaped.requireMention = false;
-    expect(store.policy("slack", "C100").requireMention).toBe(true);
+    escaped.chats[0]!.enabled = true;
+    expect(store.policy("slack", "C100").enabled).toBe(false);
   });
 
   it("keeps platforms independent", () => {
@@ -338,8 +330,6 @@ describe("the home chat", () => {
 
 const policy = (over: Partial<ChatPolicy> = {}): ChatPolicy => ({
   enabled: true,
-  requireMention: true,
-  requireBind: true,
   cwd: "",
   model: null,
   thinking: null,
@@ -357,25 +347,18 @@ describe("inbound gate", () => {
     expect(gate({ policy: policy({ enabled: false }), ...base })).toBe("chat-disabled");
   });
 
-  it("mention gates groups only", () => {
+  it("a group needs both: addressed first, then bound", () => {
     expect(gate({ policy: policy(), ...base, addressed: false })).toBe("not-addressed");
-    expect(gate({ policy: policy(), ...base, addressed: false, isDm: true })).toBe("allow");
-    expect(gate({ policy: policy({ requireMention: false }), ...base, addressed: false })).toBe("allow");
-  });
-
-  it("bind gates a group as configured, and bind requests survive it", () => {
     expect(gate({ policy: policy(), ...base, bound: false })).toBe("not-bound");
     expect(gate({ policy: policy(), ...base, bound: false, bindRequest: true })).toBe("allow");
-    expect(gate({ policy: policy({ requireBind: false }), ...base, bound: false })).toBe("allow");
+    expect(gate({ policy: policy(), ...base, addressed: false, bound: false })).toBe("not-addressed");
   });
 
-  it("a DM is bind-only whatever the config says", () => {
+  it("a DM is bind-only and needs no mention", () => {
     const dm = { ...base, isDm: true, addressed: false };
-    // Both group knobs are off, and it still takes a bound sender.
-    const open = policy({ requireMention: false, requireBind: false });
-    expect(gate({ policy: open, ...dm, bound: false })).toBe("not-bound");
-    expect(gate({ policy: open, ...dm, bound: false, bindRequest: true })).toBe("allow");
-    expect(gate({ policy: open, ...dm, bound: true })).toBe("allow");
+    expect(gate({ policy: policy(), ...dm, bound: true })).toBe("allow");
+    expect(gate({ policy: policy(), ...dm, bound: false })).toBe("not-bound");
+    expect(gate({ policy: policy(), ...dm, bound: false, bindRequest: true })).toBe("allow");
     // Disabling the chat still wins: it is the outermost gate.
     expect(gate({ policy: policy({ enabled: false }), ...dm, bound: true })).toBe("chat-disabled");
   });

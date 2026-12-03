@@ -255,11 +255,10 @@ mirror them. The seams:
   (`channels/receipts.ts`), cleared at startup and swept past 10 minutes
   unless the conversation is still working.
 - **IM permission policy** (`channels/config.ts`): one persisted JSON document
-  per platform: token, platform-level defaults, bound users, discovered
-  chats. `requireMention` and `requireBind` default to true; a new chat
-  *copies* the platform gates once, and its empty launch values follow the
-  platform's, then Settings', at every launch. `gate()` is the
-  whole inbound decision; denials are silent.
+  per platform: token, bound users, discovered chats. A chat's empty launch
+  values follow Settings' at every launch. `gate()` is the whole inbound
+  decision, fixed: bound senders only, and in a group only when addressed;
+  denials are silent.
 - **IM inbound is `mode: "steer"`.**
 - **Errors**: a malformed inbound message is logged and dropped at the seam.
   Agent errors surface as `error` events, never as thrown exceptions across

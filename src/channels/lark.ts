@@ -145,7 +145,7 @@ export class LarkChannel implements Channel {
   async start(onMessage: (msg: InboundMessage) => void): Promise<void> {
     this.me = await this.api.botOpenId();
     if (!this.me) {
-      // Every chat with require-mention on goes silent; loud, not a debug line.
+      // Nothing can mention Pier in a group now; loud, not a debug line.
       this.log("bot info returned no open_id: mention detection is disabled");
     }
     const dropped = this.deps.control?.claimBot("lark", this.me) ?? [];
