@@ -1,13 +1,17 @@
-// `pier slack <subcommand> …`: Slack from a shell for an agent session, with
-// the bot token handed in by cli.ts (env or vault) and never printed. Reads
-// paginate fully and can land on disk (`--out`); every failure is one line on
-// stderr: `slack: <method>: <code>` with Slack's own code verbatim, or
-// `slack: <check>: <why>` for what this file refuses before asking Slack.
+// `pier slack <subcommand> …`: Slack from a shell for an agent session. As the
+// user when the running Pier holds a user token: reads and sends are asked of
+// Pier over the CLI socket (`/slack`), so this process never holds that token.
+// Otherwise, and for `--bot`, `react`, `upload` and the bot's own messages, as
+// the bot, with its token handed in by cli.ts (env or vault) and never printed.
+// Reads paginate fully and can land on disk (`--out`); every failure is one
+// line on stderr: `slack: <method>: <code>` with Slack's own code verbatim, or
+// `slack: <check>: <why>` for what is refused before Slack answers.
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
+  BATCH_RETRIES,
   isBlockRejection,
   SlackApi,
   type SlackHistoryPage,
@@ -16,6 +20,7 @@ import {
 } from "./slack-api.js";
 import { SlackDirectory } from "./slack-directory.js";
 import { markdown, MARKDOWN_MAX } from "./slack-render.js";
+import { NOT_SENT_AS_USER } from "./slack-user.js";
 import {
   header,
   localStamp,
@@ -25,6 +30,7 @@ import {
   transcript,
   type TranscriptOptions,
 } from "./slack-transcript.js";
+import type { SlackOwner } from "./types.js";
 
 interface SlackCliIo {
   stdout(line: string): void;
@@ -32,14 +38,31 @@ interface SlackCliIo {
   stdin(): string;
 }
 
-/** 429s one call sits through before giving up: a batch process can wait. */
-const RETRIES = 4;
 const PAGE = 200;
 /** Epoch seconds at the year 2100: past this, the caller meant milliseconds,
  *  and Slack would answer an empty read indistinguishable from a quiet channel. */
 const MAX_SECONDS = 4_102_444_800;
 /** Downloads are not the inbox: a cap only against a runaway response. */
 const DOWNLOAD_MAX = 1 << 30;
+
+/** One `/slack` operation on the running Pier: its result, or its refusal thrown as one line. */
+export type PierSlack = (params: Record<string, unknown>) => Promise<unknown>;
+
+export interface SlackCliDeps {
+  /** The bot token, asked for only when a command runs as the bot. */
+  token: () => Promise<string>;
+  /** `$SLACK_BOT_TOKEN` was given: the bot, without asking Pier who. */
+  botGiven: boolean;
+  pier: PierSlack;
+}
+
+/** Who Pier acts as on Slack, from `/slack whoami`; `bot` is the bot user's id. */
+interface AsUser {
+  owner: SlackOwner;
+  bot: string;
+}
+
+type Draft = { draft: string; to: string };
 
 class SlackCliError extends Error {
   constructor(where: string, code: string) {
@@ -115,13 +138,31 @@ export function toTs(value: string | undefined): string | undefined {
 
 // --- the client --------------------------------------------------------------
 
+/** The user's reads, made by Pier with the user token; the read commands'
+ *  code is the bot's, only the wire differs. */
+class AskPier extends SlackApi {
+  constructor(private readonly pier: PierSlack) {
+    super("", "");
+  }
+
+  override read<T extends SlackResponse>(method: string, params: Record<string, string | number | boolean | undefined>): Promise<T> {
+    return this.pier({ op: "call", method, params }) as Promise<T>;
+  }
+}
+
 class Client {
-  readonly api: SlackApi;
   readonly directory: SlackDirectory;
   private users?: SlackUser[];
 
-  constructor(token: string, readonly io: SlackCliIo) {
-    this.api = new SlackApi(token, "", (m) => io.stderr(`slack: ${m}`), undefined, RETRIES);
+  constructor(
+    /** Reads: the user's through Pier, or the bot's. */
+    readonly api: SlackApi,
+    /** The bot's own client, its token resolved on first use. */
+    readonly bot: () => Promise<SlackApi>,
+    readonly io: SlackCliIo,
+    readonly pier: PierSlack,
+    readonly user?: AsUser,
+  ) {
     this.directory = new SlackDirectory((m) => io.stderr(`slack: ${m}`));
   }
 
@@ -158,6 +199,18 @@ class Client {
   async members(): Promise<SlackUser[]> {
     this.users ??= await this.listPages<SlackUser>("users.list", "members", {});
     return this.users;
+  }
+
+  /** One person by display, real or user name, `@` optional. */
+  async person(who: string): Promise<SlackUser> {
+    const wanted = who.replace(/^@/, "").toLowerCase();
+    const hits = (await this.members()).filter((m) =>
+      [m.profile?.display_name, m.real_name, m.name].some((n) => (n ?? "").toLowerCase() === wanted));
+    if (hits.length !== 1) {
+      const list = hits.map((h) => `${h.id} ${displayName(h)}`).join(", ");
+      throw new SlackCliError("user", `${hits.length} users named ${who}${list ? `: ${list}` : ""}`);
+    }
+    return hits[0]!;
   }
 
   /** An id as is; `#name` or `name` looked up, since people say channels by name. */
@@ -208,6 +261,8 @@ const OPTIONS = {
   ts: { type: "boolean" },
   ids: { type: "boolean" },
   json: { type: "boolean" },
+  /** Any subcommand: as the bot, even when Pier holds a user token. */
+  bot: { type: "boolean" },
 } as const;
 type Flag = keyof typeof OPTIONS;
 
@@ -292,12 +347,39 @@ async function send<T>(withBlocks: () => Promise<T>, plain: () => Promise<T>): P
   }
 }
 
+/** Pier's answer, or undefined for a message Pier did not send as the user: that one is the bot's. */
+async function asUser<T>(asked: Promise<unknown>): Promise<T | undefined> {
+  try {
+    return (await asked) as T;
+  } catch (err) {
+    if (err instanceof Error && err.message.endsWith(NOT_SENT_AS_USER)) return undefined;
+    throw err;
+  }
+}
+
+/** Nothing went out: the agent's card is the user's one chance to see it (skills/pier-slack). */
+function printDraft(io: SlackCliIo, { draft, to }: Draft, deleting = false): void {
+  io.stdout(deleting
+    ? `draft ${draft} — not deleted. Show the user which message goes, with buttons [删除] | [取消]; when 删除 comes back: pier slack confirm ${draft}`
+    : `draft ${draft} — not sent. Show the user who it goes to and the full text, with buttons [发送] | [取消]; when 发送 comes back: pier slack confirm ${draft}`);
+  io.stdout(deleting ? to : `to ${to}`);
+}
+
 const COMMANDS: Record<string, Command> = {
   whoami: {
     args: [],
     flags: [],
-    help: "your bot's user id and team — the id your own messages carry",
+    help: "who pier slack acts as: the bot (the id its messages carry), and you when Pier holds your user token",
     async run(client) {
+      if (client.user) {
+        const { owner, bot } = client.user;
+        const b = bot
+          ? (await client.api.read<SlackResponse & { user?: { team_id?: string; profile?: { bot_id?: string } } }>("users.info", { user: bot })).user
+          : undefined;
+        client.io.stdout(`bot ${bot || "(not connected yet)"} ${b?.profile?.bot_id ?? ""} team ${b?.team_id ?? ""}`);
+        client.io.stdout(`user ${owner.id} (${owner.name}) — reads and posts; new targets and deletes confirm`);
+        return;
+      }
       const a = await client.api.read<SlackResponse & { user_id?: string; bot_id?: string; team_id?: string; user?: string; team?: string }>("auth.test", {});
       client.io.stdout(`user ${a.user_id ?? ""} bot ${a.bot_id ?? ""} team ${a.team_id ?? ""} (${a.user ?? ""} @ ${a.team ?? ""})`);
     },
@@ -305,13 +387,13 @@ const COMMANDS: Record<string, Command> = {
   channels: {
     args: [],
     flags: ["json", "out"],
-    help: "every conversation the bot can reach",
+    help: "every conversation you can reach (the bot's with --bot)",
     async run(client, a) {
       const convs = await client.listPages<Conversation>("conversations.list", "channels", {
         exclude_archived: true,
         types: "public_channel,private_channel,mpim,im",
       });
-      // Channels the bot is in first, DMs last, names alphabetical.
+      // Channels joined first, DMs last, names alphabetical.
       const rank = (c: Conversation): string =>
         `${c.is_member === false ? 1 : 0}${c.is_im || c.is_mpim ? 1 : 0}${c.name ?? ""}`;
       convs.sort((x, y) => rank(x).localeCompare(rank(y)));
@@ -338,14 +420,7 @@ const COMMANDS: Record<string, Command> = {
         const body = await client.api.read<SlackResponse & { user?: SlackUser }>("users.info", { user: a.who });
         u = body.user ?? { id: a.who };
       } else {
-        const wanted = a.who.replace(/^@/, "").toLowerCase();
-        const hits = (await client.members()).filter((m) =>
-          [m.profile?.display_name, m.real_name, m.name].some((n) => (n ?? "").toLowerCase() === wanted));
-        if (hits.length !== 1) {
-          const list = hits.map((h) => `${h.id} ${displayName(h)}`).join(", ");
-          throw new SlackCliError("user", `${hits.length} users named ${a.who}${list ? `: ${list}` : ""}`);
-        }
-        u = hits[0]!;
+        u = await client.person(a.who);
       }
       if (a.json) return client.emitJson(u, undefined, "");
       const name = displayName(u);
@@ -446,24 +521,35 @@ const COMMANDS: Record<string, Command> = {
       const dir = a.dir ?? ".";
       mkdirSync(dir, { recursive: true });
       const path = resolve(dir, `${a.id}-${name}`);
-      const { bytes } = await client.api.downloadFile(file, DOWNLOAD_MAX);
-      writeFileSync(path, bytes);
+      if (client.user) {
+        await client.pier({ op: "download", file: a.id, path });
+      } else {
+        const { bytes } = await client.api.downloadFile(file, DOWNLOAD_MAX);
+        writeFileSync(path, bytes);
+      }
       client.io.stdout(path);
     },
   },
   post: {
     args: ["channel", "text"],
     flags: ["thread"],
-    help: "post markdown (`-` = stdin), prints the ts",
+    help: "post markdown (`-` = stdin) to a channel or a person (U… or @name), prints the ts; as you, a new target drafts",
     async run(client, a) {
-      await target(client, this, a, "reply");
+      if (a.channel.startsWith("@")) a.channel = (await client.person(a.channel)).id;
+      else if (!/^[UW][A-Z0-9]+$/.test(a.channel)) await target(client, this, a, "reply");
       const text = readText(client.io, a.text);
-      const base = { channel: a.channel, thread_ts: a.thread, text };
-      const sent = await send(
-        () => client.api.postMessage({ ...base, blocks: [markdown(text)] }),
-        () => client.api.postMessage(base),
-      );
-      client.io.stdout(sent.ts);
+      if (client.user) {
+        const sent = (await client.pier({ op: "post", channel: a.channel, thread_ts: a.thread, text })) as { ts: string } | Draft;
+        if ("draft" in sent) printDraft(client.io, sent);
+        else client.io.stdout(sent.ts);
+      } else {
+        const base = { channel: a.channel, thread_ts: a.thread, text };
+        const sent = await send(
+          () => client.api.postMessage({ ...base, blocks: [markdown(text)] }),
+          () => client.api.postMessage(base),
+        );
+        client.io.stdout(sent.ts);
+      }
       warnInertMention(client.io, text);
     },
   },
@@ -475,10 +561,13 @@ const COMMANDS: Record<string, Command> = {
       await target(client, this, a);
       const text = readText(client.io, a.text);
       const base = { channel: a.channel, ts: a.ts!, text };
-      await send(
-        () => client.api.updateMessage({ ...base, blocks: [markdown(text)] }),
-        () => client.api.updateMessage(base),
-      );
+      if (!client.user || !(await asUser(client.pier({ op: "edit", ...base })))) {
+        const api = await client.bot();
+        await send(
+          () => api.updateMessage({ ...base, blocks: [markdown(text)] }),
+          () => api.updateMessage(base),
+        );
+      }
       client.io.stdout(a.ts!);
       warnInertMention(client.io, text);
     },
@@ -486,33 +575,44 @@ const COMMANDS: Record<string, Command> = {
   delete: {
     args: ["channel", "ts?"],
     flags: [],
-    help: "delete a message — no undo",
+    help: "delete a message — no undo; one sent as you drafts",
     async run(client, a) {
       await target(client, this, a);
-      await client.api.deleteMessage(a.channel, a.ts!);
+      const draft = client.user && await asUser<Draft>(client.pier({ op: "delete", channel: a.channel, ts: a.ts }));
+      if (draft) return printDraft(client.io, draft, true);
+      await (await client.bot()).deleteMessage(a.channel, a.ts!);
       client.io.stdout(`deleted ${a.ts!}`);
     },
   },
   react: {
     args: ["channel", "ts?", "emoji"],
     flags: [],
-    help: "add a reaction (`+1` or `:+1:`)",
+    help: "add a reaction (`+1` or `:+1:`), always as the bot",
     async run(client, a) {
       await target(client, this, a);
       const name = a.emoji.replace(/^:|:$/g, "");
-      await client.api.addReaction(a.channel, a.ts!, name);
+      await (await client.bot()).addReaction(a.channel, a.ts!, name);
       client.io.stdout(`:${name}: on ${a.ts!}`);
     },
   },
   upload: {
     args: ["channel", "path"],
     flags: ["thread", "comment"],
-    help: "share a file from disk, prints its F… id",
+    help: "share a file from disk, prints its F… id; always as the bot",
     async run(client, a) {
       await target(client, this, a, "reply");
       const name = basename(a.path);
-      const { id } = await client.api.uploadFile(a.channel, a.thread, { name, bytes: readFileSync(a.path) }, a.comment);
+      const { id } = await (await client.bot()).uploadFile(a.channel, a.thread, { name, bytes: readFileSync(a.path) }, a.comment);
       client.io.stdout(`${id} ${name} → ${a.channel}${a.thread ? ` thread ${a.thread}` : ""}`);
+    },
+  },
+  confirm: {
+    args: ["id"],
+    flags: [],
+    help: "send or delete a draft, once the user's 发送 came back as a new message",
+    async run(client, a) {
+      const done = (await client.pier({ op: "confirm", id: a.id })) as { ts: string; deleted?: true };
+      client.io.stdout(done.deleted ? `deleted ${done.ts}` : done.ts);
     },
   },
 };
@@ -523,7 +623,7 @@ const usageOf = (name: string, cmd: Command): string => {
 };
 
 const USAGE = [
-  "usage: pier slack <subcommand> … — Slack from a shell (skills/pier-slack)",
+  "usage: pier slack <subcommand> … [--bot] — Slack from a shell, as you when Pier holds your user token (skills/pier-slack)",
   ...Object.entries(COMMANDS).map(([name, cmd]) => `  ${usageOf(name, cmd).slice("pier slack ".length)}\n      ${cmd.help}`),
 ].join("\n");
 
@@ -534,9 +634,9 @@ const processIo: SlackCliIo = {
 };
 
 /** The exit code: 0, 1 for a Slack or local failure, 2 for a malformed command
- *  line. `token` is asked for only once the command line parses: `--help`
- *  and a usage error must not touch the vault. */
-export async function runSlackCli(argv: string[], token: () => Promise<string>, io: SlackCliIo = processIo): Promise<number> {
+ *  line. Pier and the bot token are asked only once the command line parses:
+ *  `--help` and a usage error must touch neither the socket nor the vault. */
+export async function runSlackCli(argv: string[], deps: SlackCliDeps, io: SlackCliIo = processIo): Promise<number> {
   const usage = (message: string): number => {
     io.stderr(`slack: ${message}`);
     return 2;
@@ -555,7 +655,7 @@ export async function runSlackCli(argv: string[], token: () => Promise<string>, 
     return usage(`${err instanceof Error ? err.message : String(err)}\n${usageOf(name, cmd)}`);
   }
   const { values, positionals } = parsed;
-  const stray = (Object.keys(values) as Flag[]).find((flag) => !cmd.flags.includes(flag));
+  const stray = (Object.keys(values) as Flag[]).find((flag) => flag !== "bot" && !cmd.flags.includes(flag));
   if (stray) return usage(`--${stray} is not an option of ${name}\n${usageOf(name, cmd)}`);
   const required = cmd.args.filter((p) => !p.endsWith("?")).length;
   if (positionals.length < required || positionals.length > cmd.args.length) return usage(usageOf(name, cmd));
@@ -580,7 +680,13 @@ export async function runSlackCli(argv: string[], token: () => Promise<string>, 
     render: { ts: values.ts === true, ids: values.ids === true },
   });
   try {
-    await cmd.run(new Client(await token(), io), a);
+    let botApi: Promise<SlackApi> | undefined;
+    const bot = (): Promise<SlackApi> => (botApi ??= deps.token().then((token) =>
+      new SlackApi(token, "", (m) => io.stderr(`slack: ${m}`), undefined, BATCH_RETRIES)));
+    // Asked per invocation: a token pasted or emptied in the Console applies to the next command.
+    const who = values.bot || deps.botGiven ? undefined : (await deps.pier({ op: "whoami" })) as { owner: SlackOwner | null; bot: string };
+    const user = who?.owner ? { owner: who.owner, bot: who.bot } : undefined;
+    await cmd.run(new Client(user ? new AskPier(deps.pier) : await bot(), bot, io, deps.pier, user), a);
     return 0;
   } catch (err) {
     // SlackApi says `slack <method>: <code>`; the line here starts `slack: `.

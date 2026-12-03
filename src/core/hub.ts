@@ -23,6 +23,7 @@ interface SessionBus {
   replayFloor: number; // highest replayable seq discarded, not a live-only delta
   buffer: SessionEvent[]; // ring of replayable events, oldest first; emptied once nobody watches
   subscribers: Set<(e: SessionEvent) => void>;
+  turnAt: number; // the last `turn-start`'s ts, 0 before any
 }
 
 export class EventHub {
@@ -33,7 +34,7 @@ export class EventHub {
   private bus(sessionId: string): SessionBus {
     let b = this.buses.get(sessionId);
     if (!b) {
-      b = { seq: 0, replayFloor: 0, buffer: [], subscribers: new Set() };
+      b = { seq: 0, replayFloor: 0, buffer: [], subscribers: new Set(), turnAt: 0 };
       this.buses.set(sessionId, b);
     }
     return b;
@@ -47,6 +48,7 @@ export class EventHub {
       sessionId,
       ...payload,
     };
+    if (payload.type === "turn-start") b.turnAt = event.ts;
     // One long reply emits thousands of text deltas; a ring holding them would
     // hold only them. `turn-end` carries the full text. Thinking stays
     // replayable: an EventSource reconnect does not reload the transcript.
@@ -82,6 +84,12 @@ export class EventHub {
   subscribeWorkspace(fn: (e: WorkspaceEvent) => void): () => void {
     this.workspace.add(fn);
     return () => this.workspace.delete(fn);
+  }
+
+  /** When the session's current turn began, a drained follow-up or steer
+   *  opening its own; 0 before any. */
+  turnStartedAt(sessionId: string): number {
+    return this.buses.get(sessionId)?.turnAt ?? 0;
   }
 
   /** Highest seq stamped so far (0 if none). */

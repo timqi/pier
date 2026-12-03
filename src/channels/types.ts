@@ -93,10 +93,20 @@ export interface LaunchDefaults {
   error?: string;
 }
 
+/** The Slack user a user token acts as, from its `auth.test`. */
+export interface SlackOwner {
+  id: string;
+  name: string;
+}
+
 /** `GET /api/channels/:platform`: the config, tokens masked, plus the
  *  defaults an empty chat value resolves to, so the Console names them. */
 export interface ChannelView extends ChannelConfig {
   defaults: LaunchDefaults;
+  /** Who the user token acts as; null with no token, or when it is not verified. */
+  owner: SlackOwner | null;
+  /** Why a set user token is not verified: Slack's code, or no answer in time. */
+  ownerError?: string;
 }
 
 /** What the runtime asks about one chat. */

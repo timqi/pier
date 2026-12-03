@@ -64,6 +64,8 @@ export function registerChannelRoutes(
   conversations: Pick<ConversationStore, "forgetChat">,
   /** Settings' default model and reasoning, what a chat's empty values launch with. */
   agentDefaults: () => Promise<AgentDefaults>,
+  /** Who Slack's user token acts as (`SlackUser.view`), bounded so the page never waits on Slack. */
+  slackOwner: () => Promise<Pick<ChannelView, "owner" | "ownerError">> = async () => ({ owner: null }),
 ): void {
   /** Resolved here so the Console names the model a launch gets, not "Pi default". */
   async function launchDefaults(): Promise<LaunchDefaults> {
@@ -86,6 +88,7 @@ export function registerChannelRoutes(
       appToken: maskToken(config.appToken),
       userToken: maskToken(config.userToken),
       defaults: await launchDefaults(),
+      ...(platform === "slack" ? await slackOwner() : { owner: null }),
     };
     return c.json(view);
   });

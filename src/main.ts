@@ -17,6 +17,7 @@ import { ChannelStore } from "./channels/config.js";
 import { createControl } from "./channels/control.js";
 import { ConversationStore, resolveConversation } from "./channels/conversations.js";
 import { registerChannelRoutes } from "./channels/routes.js";
+import { SlackUser } from "./channels/slack-user.js";
 import { ChannelRuntime } from "./channels/runtime.js";
 import { MainChain } from "./core/chain.js";
 import { Chains } from "./core/chains.js";
@@ -203,6 +204,7 @@ const packages = new PiPackageStore(piConfig, { version: currentVersion(), setti
 packages.watchUpdates();
 
 channelStore = new ChannelStore(db, vault, secrets);
+const slackUser = new SlackUser({ store: channelStore, db, turnStartedAt: (id) => hub.turnStartedAt(id) });
 const sessionState = new SessionStateStore(db);
 const control = createControl({
   router, factory, conversations, store: channelStore,
@@ -372,7 +374,7 @@ registerConfigSyncRoutes(app, {
   run: configurationSync.run,
 });
 registerTaskRoutes(app, tasks);
-registerChannelRoutes(app, channelStore, { reload: startChannels }, conversations, () => piConfig.readDefaults());
+registerChannelRoutes(app, channelStore, { reload: startChannels }, conversations, () => piConfig.readDefaults(), () => slackUser.view());
 registerVaultRoutes(app, { vault, doctor: () => secrets.doctor() });
 const machine = machineName().split(".")[0] ?? "";
 registerPushRoutes(app, {
@@ -473,6 +475,7 @@ servePier({
     hub.emitWorkspace({ type: "chains-changed" });
     return { id, name };
   },
+  slack: (params, callerSessionId) => slackUser.handle(params, callerSessionId),
   // Live in the router, or on disk: the same two places a callback target is looked for.
   knows: async (id) => router.stateOf(id) !== undefined || (await factory.find(id)) !== undefined,
   login: () => `${settings.get().publicUrl || `http://127.0.0.1:${String(port)}`}/login/${auth.mintLink()}`,

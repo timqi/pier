@@ -15,6 +15,7 @@ let app: Hono;
 let reloads: number;
 let forgotten: string[];
 let agentDefaults: () => Promise<AgentDefaults>;
+let ownerAsked: number;
 
 beforeEach(() => {
   const vault = new Map<string, string>();
@@ -23,6 +24,7 @@ beforeEach(() => {
   const secrets = { encrypt: (v: string) => `v1:${Buffer.from(v).toString("hex")}`, decrypt: (v: string) => Buffer.from(v.slice(3), "hex").toString() };
   store = new ChannelStore(db, { get: (n) => vault.get(n), seal: (n, v) => void vault.set(n, v), remove: (n) => vault.delete(n) }, secrets);
   reloads = 0;
+  ownerAsked = 0;
   app = new Hono();
   const runtime = {
     reload: () => {
@@ -38,6 +40,10 @@ beforeEach(() => {
     runtime,
     { forgetChat: (channelId, chatId) => void forgotten.push(`${channelId}:${chatId}`) },
     () => agentDefaults(),
+    () => {
+      ownerAsked++;
+      return Promise.resolve({ owner: null, ownerError: "invalid_auth" });
+    },
   );
 });
 
@@ -102,6 +108,12 @@ describe("channel config routes", () => {
     await put({ ...masked, userToken: "" });
     expect(store.get("slack").userToken).toBe("");
     expect((await get()).userToken).toBe("");
+  });
+
+  it("names who the user token acts as on Slack's page, and asks nothing for Lark's", async () => {
+    expect(await get()).toMatchObject({ owner: null, ownerError: "invalid_auth" });
+    expect((await get("/api/channels/lark")).owner).toBeNull();
+    expect(ownerAsked).toBe(1);
   });
 
   it("applies edits without deleting a chat discovered meanwhile", async () => {

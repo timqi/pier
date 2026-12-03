@@ -118,7 +118,7 @@ the area is.
 | Area | Ceiling | What the size is |
 | --- | --- | --- |
 | `core/` | 2.4k | platform- and Pi-blind routing, presentation vocabulary and the continuous conversation's chains with their chat commands and faces |
-| `channels/` | 5k | two adapters in one shape plus the shared layer that would otherwise be copied between them |
+| `channels/` | 5.3k | two adapters in one shape plus the shared layer that would otherwise be copied between them, and Slack as the user behind the CLI socket |
 | `web/` | 15.7k | the only implementation of every browser surface: password boundary, chat, Console, Files, Web Push, palette, voice input with its hold-to-talk mode, the composer's voice panel and ASR relay to two recognizers |
 | `agent/` | 3.2k | the Pi side of the seam: sessions, event translation, transcripts, the package registry and the role contracts |
 | `tasks/` | 4.35k | one delivery engine, the scheduler, the owner seam, the goal loop run as code with the review brief that carries delivered steering, the `--worktree` seam, and an item's run tree across a lead's workers and handoffs, stopped whole |

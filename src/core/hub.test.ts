@@ -14,6 +14,20 @@ describe("EventHub", () => {
     expect(hub.replay("s2", 0).map((x) => x.seq)).toEqual([1]);
   });
 
+  it("remembers when each session's current turn started, after the replay ring is dropped too", () => {
+    vi.useFakeTimers({ now: 1000 });
+    const hub = new EventHub();
+    expect(hub.turnStartedAt("s1")).toBe(0);
+    hub.emit("s1", { type: "turn-start" });
+    vi.setSystemTime(2000);
+    hub.emit("s1", { type: "user-message", text: "hi" });
+    hub.emit("s2", { type: "turn-start" });
+    hub.dropReplay("s1");
+    expect(hub.turnStartedAt("s1")).toBe(1000);
+    expect(hub.turnStartedAt("s2")).toBe(2000);
+    vi.useRealTimers();
+  });
+
   it("a throwing subscriber does not stop later subscribers or unwind emit", () => {
     // emit() runs on the emitter's stack — Pi's dispatch path for session
     // events — so a bad consumer must cost only itself.

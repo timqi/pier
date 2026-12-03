@@ -32,7 +32,7 @@ Usage
   pier login                  print a one-time sign-in link for the workbench (2 minutes)
   pier vault run [ENV=NAME | NAME]... -- <command> [args...]
                               run a command with named secrets in its env
-  pier slack <subcommand> ... Slack from a shell, token from the vault (pier slack --help)
+  pier slack <subcommand> ... Slack from a shell, as you through Pier or as the bot (pier slack --help)
   pier task <command> ...     subagents and scheduled tasks from a shell (pier task --help)
   pier web search|fetch ...   the public web through the provider's hosted tools (pier web --help)
   pier search <q...> ...      earlier messages by what was said, your chain's first (skills/pier-search)
@@ -57,6 +57,8 @@ const SOCKET_TIMEOUT_MS = 30_000;
 /** `/web` is the one route that waits on a provider: its own 90 s ceiling
  *  (`websearch/run.ts`) answers first, so this only catches a stuck Pier. */
 const WEB_TIMEOUT_MS = 120_000;
+/** `/slack` sits through Slack's rate limits as the user: four waits of up to a minute. */
+const SLACK_TIMEOUT_MS = 300_000;
 
 const CHAIN_USAGE = `usage: pier chain new <name> [--glyph <g>] [--accent <preset>]
        pier chain set <name|id> [--name <new>] [--glyph <g> | --no-glyph] [--accent <preset> | --no-accent]
@@ -380,10 +382,12 @@ async function chain(args: string[]): Promise<number> {
   return 0;
 }
 
-/** `$SLACK_BOT_TOKEN` when set (the re-exec below, or a test); otherwise the
+/** As the user through Pier's `/slack` when it holds a user token; else the
+ *  bot, with `$SLACK_BOT_TOKEN` when set (the re-exec below, or a test) or the
  *  vault's `SLACK_TOKEN`. An `approve` record is only readable inside `vt
- *  inject`, so the command re-runs itself under it — the agent never sees
- *  the vault. Lazy: `--help` and usage errors never touch the socket. */
+ *  inject`, so the command re-runs itself under it, the variable set, which
+ *  lands on the bot path — the agent never sees the vault. Lazy: `--help` and
+ *  usage errors never touch the socket. */
 async function slack(args: string[]): Promise<void> {
   const token = async (): Promise<string> => {
     const given = process.env.SLACK_BOT_TOKEN;
@@ -394,8 +398,13 @@ async function slack(args: string[]): Promise<void> {
     // argv[1], not `pier` on PATH: the same build that is running answers.
     return inject([["SLACK_BOT_TOKEN", "SLACK_TOKEN"]], values, [process.execPath, ...process.execArgv, process.argv[1]!, "slack", ...args]);
   };
+  const pier = async (params: Record<string, unknown>): Promise<unknown> => {
+    const { status, body } = await askPier<{ result?: unknown; error?: string }>("/slack", { params }, SLACK_TIMEOUT_MS);
+    if (status !== 200) throw new Error(body.error ?? `socket answered ${String(status)}`);
+    return body.result;
+  };
   const { runSlackCli } = await import("./channels/slack-cli.js");
-  process.exitCode = await runSlackCli(args, token);
+  process.exitCode = await runSlackCli(args, { token, botGiven: !!process.env.SLACK_BOT_TOKEN, pier });
 }
 
 /** Resolved through every PATH entry: version managers put several prefixes on it. */

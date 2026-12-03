@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { permalink, runSlackCli, toTs } from "./slack-cli.js";
+import { type PierSlack, permalink, runSlackCli, toTs } from "./slack-cli.js";
 import { localDate, localStamp, localTime, tzLabel } from "./slack-transcript.js";
 
 const API = "https://slack.com/api/";
@@ -76,7 +76,8 @@ let fake: FakeSlack;
 let stdin = "";
 let tokenAsked = 0;
 
-async function run(argv: string[], answers: Record<string, Answer | Answer[]>, token = "xoxb-test"): Promise<Result> {
+/** `pier`, when given, is the running Pier with a user token; without it the command is the bot's. */
+async function run(argv: string[], answers: Record<string, Answer | Answer[]>, token = "xoxb-test", pier?: PierSlack): Promise<Result> {
   fake = new FakeSlack(answers);
   // users.info is asked per id; a user-keyed table answers whichever id was asked.
   const info = answers["users.info"];
@@ -98,9 +99,15 @@ async function run(argv: string[], answers: Record<string, Answer | Answer[]>, t
   vi.stubGlobal("fetch", fake.fetch);
   let out = "";
   let err = "";
-  const done = runSlackCli(argv, async () => {
-    tokenAsked += 1;
-    return token;
+  const done = runSlackCli(argv, {
+    token: async () => {
+      tokenAsked += 1;
+      return token;
+    },
+    botGiven: !pier,
+    pier: pier ?? (async () => {
+      throw new Error("Pier asked on the bot path");
+    }),
   }, {
     stdout: (line) => (out += `${line}\n`),
     stderr: (line) => (err += `${line}\n`),
@@ -692,5 +699,139 @@ describe("files", () => {
     });
     expect(top.out).toBe("F9 report.md → C1\n");
     expect(fake.forms("files.completeUploadExternal")[0]).not.toHaveProperty("thread_ts");
+  });
+});
+
+/** A running Pier holding a user token: `whoami` names the owner, `call`
+ *  answers by method, every other op by its name (an Error is a refusal). */
+function asUser(answers: Record<string, unknown>, owner: { id: string; name: string } | null = { id: "UOWNER", name: "qiqi" }) {
+  const asked: Record<string, unknown>[] = [];
+  const pier: PierSlack = async (params) => {
+    asked.push(params);
+    const answer = params.op === "whoami"
+      ? { owner, bot: "UBOT" }
+      : answers[params.op === "call" ? String(params.method) : String(params.op)];
+    if (answer instanceof Error) throw answer;
+    if (answer === undefined) throw new Error(`slack ${String(params.method ?? params.op)}: unexpected`);
+    return answer;
+  };
+  return { pier, asked };
+}
+
+describe("as the user", () => {
+  it("reads through Pier, never resolving the bot token or calling Slack itself", async () => {
+    const { pier, asked } = asUser({
+      "conversations.history": { ok: true, messages: [{ type: "message", user: "U1", text: "hi", ts: "1700000000.000100" }] },
+      "users.info": { ok: true, user: { id: "U1", real_name: "Ann" } },
+    });
+    const { code, out, err } = await run(["history", "C1"], {}, "xoxb-test", pier);
+    expect(err).toBe("");
+    expect(code).toBe(0);
+    expect(out).toContain("Ann: hi");
+    expect(asked.map((p) => p.op === "call" ? p.method : p.op)).toEqual(["whoami", "conversations.history", "users.info"]);
+    expect(fake.calls).toEqual([]);
+    expect(tokenAsked).toBe(0);
+  });
+
+  it("says who it is: the bot's ids and the user's", async () => {
+    const { pier } = asUser({ "users.info": { ok: true, user: { id: "UBOT", team_id: "T1", profile: { bot_id: "B1" } } } });
+    const { code, out } = await run(["whoami"], {}, "xoxb-test", pier);
+    expect(code).toBe(0);
+    expect(out).toBe("bot UBOT B1 team T1\nuser UOWNER (qiqi) — reads and posts; new targets and deletes confirm\n");
+  });
+
+  it("falls back to the bot when Pier holds no user token", async () => {
+    const { pier } = asUser({}, null);
+    const { code, out } = await run(["whoami"], { "auth.test": { ok: true, user_id: "UB", bot_id: "B1", team_id: "T1", user: "pier", team: "acme" } }, "xoxb-test", pier);
+    expect(code).toBe(0);
+    expect(out).toBe("user UB bot B1 team T1 (pier @ acme)\n");
+    expect(tokenAsked).toBe(1);
+  });
+
+  it("posts through Pier, to a person by @name, and prints a draft for a new target", async () => {
+    const { pier, asked } = asUser({
+      "users.list": { ok: true, members: [{ id: "UALICE", name: "alice", real_name: "Alice" }] },
+      post: { channel: "DALICE", ts: "1700.000200" },
+    });
+    const sent = await run(["post", "@alice", "hello"], {}, "xoxb-test", pier);
+    expect(sent.err).toBe("");
+    expect(sent.out).toBe("1700.000200\n");
+    expect(asked.at(-1)).toEqual({ op: "post", channel: "UALICE", text: "hello" });
+
+    const drafting = asUser({ post: { draft: "ab12cd34", to: "#general (C1)" } });
+    const draft = await run(["post", "C1", "hello", "--thread", "1700.000100"], {}, "xoxb-test", drafting.pier);
+    expect(draft.code).toBe(0);
+    expect(draft.out).toBe(
+      "draft ab12cd34 — not sent. Show the user who it goes to and the full text, with buttons [发送] | [取消]; when 发送 comes back: pier slack confirm ab12cd34\n" +
+      "to #general (C1)\n",
+    );
+    expect(drafting.asked.at(-1)).toEqual({ op: "post", channel: "C1", thread_ts: "1700.000100", text: "hello" });
+    expect(fake.calls).toEqual([]);
+    expect(tokenAsked).toBe(0);
+  });
+
+  it("edits and deletes through Pier what it sent as the user, and as the bot what it did not", async () => {
+    const mine = asUser({ edit: { channel: "C1", ts: "1700.000200" }, delete: { draft: "ef56", to: "the message https://x/p1 in #general (C1)" } });
+    const edited = await run(["edit", "C1", "1700.000200", "fixed"], {}, "xoxb-test", mine.pier);
+    expect(edited.out).toBe("1700.000200\n");
+    const deleting = await run(["delete", "C1", "1700.000200"], {}, "xoxb-test", mine.pier);
+    expect(deleting.code).toBe(0);
+    expect(deleting.out).toBe(
+      "draft ef56 — not deleted. Show the user which message goes, with buttons [删除] | [取消]; when 删除 comes back: pier slack confirm ef56\n" +
+      "the message https://x/p1 in #general (C1)\n",
+    );
+    expect(tokenAsked).toBe(0);
+
+    const refusal = new Error("C1 1700.000300: not sent by Pier as the user");
+    const theirs = asUser({ edit: refusal, delete: refusal });
+    const botEdit = await run(["edit", "C1", "1700.000300", "fixed"], { "chat.update": { ok: true } }, "xoxb-test", theirs.pier);
+    expect(botEdit.err).toBe("");
+    expect(fake.calls).toEqual([{ method: "chat.update", form: { channel: "C1", ts: "1700.000300", text: "fixed", blocks: [{ type: "markdown", text: "fixed" }] }, auth: "Bearer xoxb-test" }]);
+    const botDelete = await run(["delete", "C1", "1700.000300"], { "chat.delete": { ok: true } }, "xoxb-test", theirs.pier);
+    expect(botDelete.out).toBe("deleted 1700.000300\n");
+    expect(fake.forms("chat.delete")).toEqual([{ channel: "C1", ts: "1700.000300" }]);
+  });
+
+  it("reacts as the bot, confirms through Pier, and prints Pier's refusal as one line", async () => {
+    const { pier } = asUser({ confirm: { channel: "C1", ts: "1700.000200" } });
+    const reacted = await run(["react", "C1", "1700.000200", "eyes"], { "reactions.add": { ok: true } }, "xoxb-test", pier);
+    expect(reacted.out).toBe(":eyes: on 1700.000200\n");
+    expect(fake.calls[0]?.auth).toBe("Bearer xoxb-test");
+    expect((await run(["confirm", "ab12"], {}, "xoxb-test", pier)).out).toBe("1700.000200\n");
+    const deleted = asUser({ confirm: { channel: "C1", ts: "1700.000200", deleted: true } });
+    expect((await run(["confirm", "ab12"], {}, "xoxb-test", deleted.pier)).out).toBe("deleted 1700.000200\n");
+    const refused = asUser({ confirm: new Error("draft ab12: confirm in the turn after the user's click") });
+    const late = await run(["confirm", "ab12"], {}, "xoxb-test", refused.pier);
+    expect(late.code).toBe(1);
+    expect(late.err).toBe("slack: draft ab12: confirm in the turn after the user's click\n");
+  });
+
+  it("has Pier download a file to the path it would have written", async () => {
+    const dir = scratch();
+    const { pier, asked } = asUser({ "files.info": { ok: true, file: { id: "F1", name: "a b.pdf" } }, download: { path: "x", bytes: 3 } });
+    const { code, out } = await run(["file", "F1", "--dir", dir], {}, "xoxb-test", pier);
+    expect(code).toBe(0);
+    expect(out).toBe(`${join(dir, "F1-a_b.pdf")}\n`);
+    expect(asked.at(-1)).toEqual({ op: "download", file: "F1", path: join(dir, "F1-a_b.pdf") });
+    expect(fake.other).toEqual([]);
+  });
+
+  it("takes a person as the target on the bot path too", async () => {
+    const answers = {
+      "users.list": { ok: true, members: [{ id: "UALICE", name: "alice", profile: { display_name: "Al" } }] },
+      "chat.postMessage": { ok: true, ts: "1700.000200", channel: "DALICE" },
+    };
+    expect((await run(["post", "@Al", "hi"], answers)).out).toBe("1700.000200\n");
+    expect(fake.forms("chat.postMessage")[0]).toMatchObject({ channel: "UALICE" });
+    await run(["post", "UALICE", "hi"], answers);
+    expect(fake.calls.map((c) => c.method)).toEqual(["chat.postMessage"]);
+  });
+
+  it("is the bot with --bot, without asking Pier", async () => {
+    const { pier, asked } = asUser({});
+    const { code } = await run(["whoami", "--bot"], { "auth.test": { ok: true, user_id: "UB" } }, "xoxb-test", pier);
+    expect(code).toBe(0);
+    expect(asked).toEqual([]);
+    expect(tokenAsked).toBe(1);
   });
 });

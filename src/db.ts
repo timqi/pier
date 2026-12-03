@@ -497,6 +497,18 @@ const MIGRATIONS: readonly string[] = [
   ALTER TABLE chains ADD COLUMN accent TEXT;
   ALTER TABLE chains ADD COLUMN glyph TEXT;
   `,
+  // 46 — what Pier sent as the Slack user (channels/slack-user.ts): the conversation Slack
+  // answered, and the id the send was addressed to (a `U…` opens a DM under a `D…`).
+  `
+  CREATE TABLE slack_sends (
+    channel TEXT NOT NULL,
+    ts TEXT NOT NULL,
+    target TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (channel, ts)
+  );
+  CREATE INDEX slack_sends_target ON slack_sends(target);
+  `,
 ];
 
 /** `BEGIN IMMEDIATE`: taking the write lock up front turns a race with another

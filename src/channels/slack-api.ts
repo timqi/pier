@@ -7,6 +7,8 @@
 import { readCapped } from "../core/inbox.js";
 
 const BASE = "https://slack.com/api";
+/** 429s one call of `pier slack` sits through before giving up: a batch process can wait. */
+export const BATCH_RETRIES = 4;
 
 export interface SlackFile {
   id: string;
@@ -363,13 +365,14 @@ export class SlackApi implements SlackClient {
 
   // --- messages --------------------------------------------------------------
 
-  async postMessage(payload: SlackSend): Promise<{ ts: string }> {
-    const body = await this.call<SlackResponse & { ts?: string }>("chat.postMessage", {
+  /** `channel` is the conversation Slack answered: a `D…` for a send to a `U…`. */
+  async postMessage(payload: SlackSend): Promise<{ ts: string; channel: string }> {
+    const body = await this.call<SlackResponse & { ts?: string; channel?: string }>("chat.postMessage", {
       unfurl_links: false,
       unfurl_media: false,
       ...payload,
     });
-    return { ts: body.ts ?? "" };
+    return { ts: body.ts ?? "", channel: body.channel ?? payload.channel };
   }
 
   async updateMessage(payload: SlackSend & { ts: string }): Promise<void> {

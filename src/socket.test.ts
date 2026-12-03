@@ -9,6 +9,8 @@ import { Chains } from "./core/chains.js";
 import { openDb } from "./db.js";
 import type { SearchScope } from "./core/types.js";
 import { servePier, type SocketHosts } from "./socket.js";
+import { NO_USER_TOKEN, SlackUser } from "./channels/slack-user.js";
+import { defaultChannelConfig } from "./channels/types.js";
 
 const servers: Server[] = [];
 afterEach(async () => {
@@ -65,6 +67,10 @@ function start(path = sockPath(), over: Partial<SocketHosts> & { locked?: boolea
       calls.push(`chain by ${caller}`);
       return params;
     },
+    slack: async (params, caller) => {
+      calls.push(`slack by ${caller}`);
+      return params;
+    },
     knows: async (id) => KNOWN.includes(id),
     login: () => {
       calls.push("login");
@@ -95,7 +101,7 @@ describe("cli socket", () => {
   it("requires the caller's session on every route, and knows it or refuses", async () => {
     const { path, calls } = start();
     await listening(servers[0]!);
-    for (const url of ["/resolve", "/task", "/web", "/search", "/chain"]) {
+    for (const url of ["/resolve", "/task", "/web", "/search", "/chain", "/slack"]) {
       expect(await call(path, JSON.stringify({ names: ["A"], params: {} }), "POST", url))
         .toEqual({ status: 400, body: { error: "PIER_SESSION_ID is required" } });
       expect(await call(path, JSON.stringify({ sessionId: "", names: ["A"] }), "POST", url))
@@ -172,6 +178,22 @@ describe("cli socket", () => {
     expect(await ask({ op: "new", name: "audit" })).toEqual({ status: 422, body: { error: 'chain: "audit" exists' } });
     expect(await ask({ op: "set", query: "nope", glyph: "x" })).toEqual({ status: 422, body: { error: 'chain: no chain "nope"' } });
     expect(calls).toEqual(["chain by s1", "chain by s1", "chain by s1", "chain by s1"]);
+  });
+
+  it("acts as the Slack user through the host, a refusal in its own words as 422", async () => {
+    const config = { ...defaultChannelConfig(), botId: "UBOT" };
+    const user = new SlackUser({ store: { get: () => config }, db: openDb(":memory:"), turnStartedAt: () => 0 });
+    const { path, calls } = start(sockPath(), {
+      slack: async (params, caller) => {
+        calls.push(`slack by ${caller}`);
+        return user.handle(params, caller);
+      },
+    });
+    await listening(servers[0]!);
+    const ask = (params: unknown) => call(path, JSON.stringify({ sessionId: "s1", params }), "POST", "/slack");
+    expect(await ask({ op: "whoami" })).toEqual({ status: 200, body: { result: { owner: null, bot: "UBOT" } } });
+    expect(await ask({ op: "post", channel: "C1", text: "hi" })).toEqual({ status: 422, body: { error: NO_USER_TOKEN } });
+    expect(calls).toEqual(["slack by s1", "slack by s1"]);
   });
 
   it("answers 422 with the tool's own words when it refuses", async () => {

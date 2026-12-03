@@ -212,11 +212,19 @@ export class SlackChannel implements Channel {
     this.log(`ignored envelope type ${env.type}`);
   }
 
+  /** `pier slack` sent it as the user (channels/slack-user.ts): the footer is
+   *  this bot's, and the echo is not the user speaking. */
+  private signedByMe(event: SlackMessageEvent): boolean {
+    const last = event.blocks?.at(-1) as { type?: string; elements?: { text?: string }[] } | undefined;
+    return last?.type === "context" && last.elements?.length === 1 && last.elements[0]?.text === `via <@${this.me}>`;
+  }
+
   private async onMessage(
     event: SlackMessageEvent,
     onMessage: (msg: InboundMessage) => void,
   ): Promise<void> {
     if (event.bot_id || !event.user || event.user === this.me) return;
+    if (this.signedByMe(event)) return this.log(`message sent as the user through this bot, dropped`);
     if (event.subtype && !READABLE_SUBTYPES.has(event.subtype)) {
       this.log(`ignored message subtype ${event.subtype}`);
       return;

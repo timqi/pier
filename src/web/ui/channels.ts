@@ -45,6 +45,8 @@ export function createChannelsView(root: HTMLElement): ConsoleView {
   let config: ChannelConfig | null = null;
   /** What a chat's empty launch value resolves to, as the server resolved it. */
   let defaults: LaunchDefaults = { cwd: "", model: null, thinking: null };
+  /** Who the saved user token acts as, from the last load. */
+  let owner: Pick<ChannelView, "owner" | "ownerError"> = { owner: null };
   /** Rows open for editing, "" the platform default's; kept across re-renders. */
   const expanded = new Set<string>();
   let models: ModelRef[] = [];
@@ -156,8 +158,9 @@ export function createChannelsView(root: HTMLElement): ConsoleView {
       pane.replaceChildren(empty(got.error));
       return;
     }
-    const { defaults: resolved, ...rest } = got.value;
+    const { defaults: resolved, owner: who, ownerError, ...rest } = got.value;
     defaults = resolved;
+    owner = { owner: who, ...(ownerError ? { ownerError } : {}) };
     config = rest;
     render();
   }
@@ -187,11 +190,7 @@ export function createChannelsView(root: HTMLElement): ConsoleView {
       lark
         ? field("App Secret", appToken, { hint: "From Credentials & Basic Info, beside the App ID." })
         : field("App-level token", appToken, { hint: "Opens the Socket Mode connection. Needs connections:write." }),
-      ...(lark ? [] : [field(
-        "User token",
-        textInput(cfg.userToken, "xoxp-…", set((v) => (cfg.userToken = v)), true),
-        { hint: "Lets pier slack read and post as you; every post is signed via @Pier. Add the manifest's user scopes → Reinstall to Workspace → OAuth & Permissions → User OAuth Token." },
-      )]),
+      ...(lark ? [] : [userToken(cfg)]),
       // Threads are the whole design on both platforms, so the explanation is a
       // fact on the card, not a setting.
       h(
@@ -201,6 +200,25 @@ export function createChannelsView(root: HTMLElement): ConsoleView {
         lark ? larkThreadHelp() : slackThreadHelp(),
       ),
     );
+  }
+
+  /** The owner line speaks for the saved token, so an edit takes it away until the next load. */
+  function userToken(cfg: ChannelConfig): HTMLElement {
+    const line = cfg.userToken && owner.owner
+      ? h("span", "text-[13px] text-neutral-600", `Acting as ${owner.owner.name}`)
+      : cfg.userToken && owner.ownerError
+      ? h("span", "text-[13px] text-amber-700", `User token not verified — ${owner.ownerError}`)
+      : null;
+    const box = field(
+      "User token",
+      textInput(cfg.userToken, "xoxp-…", set((v) => {
+        cfg.userToken = v;
+        line?.remove();
+      }), true),
+      { hint: "Lets pier slack read and post as you; every post is signed via @Pier. Add the manifest's user scopes → Reinstall to Workspace → OAuth & Permissions → User OAuth Token." },
+    );
+    if (line) box.append(line);
+    return box;
   }
 
   function users(cfg: ChannelConfig): HTMLElement {

@@ -118,7 +118,12 @@ describe("pier vault run", () => {
   const SESSION = { PIER_SESSION_ID: "sess-1" };
 
   /** A cli socket answering one scripted response; records what it was asked. */
-  async function fakePier(status: number, body: unknown): Promise<{ home: string; asked: unknown[] }> {
+  /** `route`, when given, answers 200 for the requests it returns a body for. */
+  async function fakePier(
+    status: number,
+    body: unknown,
+    route?: (url: string, request: { params?: { op?: string } }) => unknown,
+  ): Promise<{ home: string; asked: unknown[] }> {
     // Short: a Unix socket path is capped near 108 bytes.
     const home = mkdtempSync(join(tmpdir(), "pv-"));
     const asked: unknown[] = [];
@@ -126,9 +131,11 @@ describe("pier vault run", () => {
       let raw = "";
       req.on("data", (chunk: Buffer) => (raw += chunk.toString()));
       req.on("end", () => {
-        asked.push({ method: req.method, url: req.url, body: JSON.parse(raw) });
-        res.writeHead(status, { "content-type": "application/json" });
-        res.end(JSON.stringify(body));
+        const request = JSON.parse(raw) as { params?: { op?: string } };
+        asked.push({ method: req.method, url: req.url, body: request });
+        const routed = route?.(req.url ?? "", request);
+        res.writeHead(routed === undefined ? status : 200, { "content-type": "application/json" });
+        res.end(JSON.stringify(routed ?? body));
       });
     });
     servers.push(server);
@@ -269,7 +276,9 @@ describe("pier vault run", () => {
   });
 
   it("resolves the token for `pier slack` the same way, re-running itself under vt inject for an approve record", async () => {
-    const record = await fakePier(200, { values: { SLACK_TOKEN: { kind: "record", value: "vt://rec" } } });
+    // No user token: Pier answers no owner, and the command is the bot's.
+    const noOwner = (url: string): unknown => (url === "/slack" ? { result: { owner: null, bot: "UBOT" } } : undefined);
+    const record = await fakePier(200, { values: { SLACK_TOKEN: { kind: "record", value: "vt://rec" } } }, noOwner);
     const bin = fakeVt(record.home, "SLACK_BOT_TOKEN");
     const env: NodeJS.ProcessEnv = { ...process.env, ...SESSION, PIER_HOME: record.home, SLACK_BOT_TOKEN: undefined, PATH: `${bin}:${process.env.PATH ?? ""}` };
     const wrapped = await run(["slack", "post", "C1", "hello world", "--thread", "1700.1"], { env });
@@ -279,9 +288,12 @@ describe("pier vault run", () => {
     expect(wrapped.stdout).toBe(
       `vt inject --only-env SLACK_BOT_TOKEN -- ${process.execPath} --import ${tsx} ${cli} slack post C1 hello world --thread 1700.1\nenv vt://rec\n`,
     );
-    expect(record.asked).toEqual([{ method: "POST", url: "/resolve", body: { names: ["SLACK_TOKEN"], sessionId: "sess-1" } }]);
+    expect(record.asked).toEqual([
+      { method: "POST", url: "/slack", body: { params: { op: "whoami" }, sessionId: "sess-1" } },
+      { method: "POST", url: "/resolve", body: { names: ["SLACK_TOKEN"], sessionId: "sess-1" } },
+    ]);
 
-    const missing = await fakePier(404, { error: "no secret named SLACK_TOKEN", file: "https://pier.example/#/settings/vault?name=SLACK_TOKEN" });
+    const missing = await fakePier(404, { error: "no secret named SLACK_TOKEN", file: "https://pier.example/#/settings/vault?name=SLACK_TOKEN" }, noOwner);
     const unfiled = await run(["slack", "whoami"], { env: { ...env, PIER_HOME: missing.home } });
     expect(unfiled.code).toBe(2);
     expect(unfiled.stderr).toBe("vault: no secret named SLACK_TOKEN — file it at https://pier.example/#/settings/vault?name=SLACK_TOKEN\n");
@@ -289,6 +301,28 @@ describe("pier vault run", () => {
     const down = await run(["slack", "whoami"], { env: { ...env, PIER_HOME: join(record.home, "none") } });
     expect(down.code).toBe(2);
     expect(down.stderr).toBe(`pier: Pier is not running (no ${join(record.home, "none", "pier.sock")})\n`);
+  });
+
+  it("asks Pier to act as the user when it holds a user token, the vault never asked", async () => {
+    const asUser = (url: string, request: { params?: { op?: string } }): unknown =>
+      url !== "/slack" ? undefined
+      : request.params?.op === "whoami" ? { result: { owner: { id: "UOWNER", name: "qiqi" }, bot: "UBOT" } }
+      : { result: { channel: "C1", ts: "1700.000200" } };
+    const { home, asked } = await fakePier(500, { error: "not this route" }, asUser);
+    const env: NodeJS.ProcessEnv = { ...process.env, ...SESSION, PIER_HOME: home, SLACK_BOT_TOKEN: undefined };
+    const sent = await run(["slack", "post", "C1", "hello"], { env });
+    expect(sent.stderr).toBe("");
+    expect(sent.stdout).toBe("1700.000200\n");
+    expect(asked.map((a) => (a as { url: string }).url)).toEqual(["/slack", "/slack"]);
+    expect((asked[1] as { body: unknown }).body).toEqual({ params: { op: "post", channel: "C1", text: "hello" }, sessionId: "sess-1" });
+
+    // --bot and a given bot token skip the question: the vault, or nothing, is asked instead.
+    const late = ["slack", "history", "C1", "--since", "nonsense"];
+    const forced = await run([...late, "--bot"], { env });
+    expect(forced.stderr).toBe("vault: not this route\n");
+    const given = await run(late, { env: { ...env, SLACK_BOT_TOKEN: "xoxb-given" } });
+    expect(given.stderr).toBe("slack: time: not a time: nonsense\n");
+    expect(asked.map((a) => (a as { url: string }).url)).toEqual(["/slack", "/slack", "/resolve"]);
   });
 
   it("drives `pier task` over the same socket: the params object under the session, the result as one JSON line", async () => {
