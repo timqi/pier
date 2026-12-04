@@ -7,9 +7,8 @@ import { Marked, marked, Renderer } from "marked";
 import { agoLabel as agoAt, relTime as ageAt } from "../../core/reply.js";
 import { cjkStrong, textTokens } from "../plain-text.js";
 
-/** Repaint budget for anything painted from a stream — the reply text
- *  (ui/chat.ts) and the thinking row (ui/turn-activity.ts). Text arrives far
- *  faster than it can be read, so both coalesce onto this one cadence. */
+/** Repaint budget for the thinking row (ui/turn-activity.ts), painted from a
+ *  stream: text arrives far faster than it can be read. */
 export const STREAM_PAINT_MS = 80;
 
 export const $ = <T extends HTMLElement>(sel: string): T => {

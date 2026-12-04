@@ -168,9 +168,6 @@ const ZW = String.raw`[\u200B-\u200D\u2060\uFEFF]*`;
 const tag = (literal: string): string => literal.split("").join(ZW);
 const SILENT_OPENER = tag("<silent>");
 const SILENT = new RegExp(`${SILENT_OPENER}([\\s\\S]*?)${tag("</silent>")}`, "gi");
-/** A tag that hides what it wraps: a streaming renderer never cuts inside one. */
-const HIDDEN_TAG = new RegExp(`<(\\/?)(${["silent", "open", "done", "note", "topic"].map(tag).join("|")})(?: global)?${ZW}>`, "gi");
-const ZW_CHARS = new RegExp(ZW.slice(0, -1), "g");
 
 /** Main's markers (docs/design/10-continuous-session.md): stripped like
  *  `<silent>`, and read back on the head's turn end. Code is content, so a
@@ -332,7 +329,7 @@ export function silentReason(markdown: string): string | undefined {
 
 /** Split an assistant turn's markdown into renderable text + next-step labels. */
 export function splitReply(rawMarkdown: string, meta?: TurnMeta): AgentReply {
-  const markdown = streamBody(rawMarkdown);
+  const markdown = cjkFriendly(unmarked(rawMarkdown));
   const silence = silentReason(rawMarkdown);
   const tags = { meta, silence };
   const m = BLOCK.exec(markdown);
@@ -343,26 +340,6 @@ export function splitReply(rawMarkdown: string, meta?: TurnMeta): AgentReply {
     .slice(0, MAX_SUGGESTIONS);
   if (!suggestions.length) return { text: markdown, suggestions: [], ...tags };
   return { text: markdown.slice(0, m.index).trimEnd(), suggestions, ...tags };
-}
-
-/** For rendering mid-turn: everything `splitReply` repairs, minus the
- *  next-step block, which is only one at the very end of a turn. */
-export const streamBody = (markdown: string): string => cjkFriendly(unmarked(markdown));
-
-/** The streaming tail cut before a hiding tag still open: the marker's body
- *  would flash as prose until its closer arrives. Code is content here as in
- *  `openItemMarkers`; a tag in a span still growing hides for a paint and
- *  comes back with its closing backtick. */
-export function streamTail(markdown: string): string {
-  let openAt = -1;
-  let hidden = "";
-  replaceOutsideCode(markdown, HIDDEN_TAG, (t) => {
-    const name = t[2]!.replace(ZW_CHARS, "").toLowerCase();
-    if (!t[1] && !hidden) { hidden = name; openAt = t.index!; }
-    else if (t[1] && name === hidden) hidden = "";
-    return t[0];
-  });
-  return hidden ? markdown.slice(0, openAt) : markdown;
 }
 
 // Markers first, on the text `openItemMarkers` reads: a `<silent>` taken out before may not turn the line after it into a marker's.
@@ -378,48 +355,3 @@ export function saidText(markdown: string): string {
   return m?.[1] ? body.slice(0, m.index).trimEnd() : body;
 }
 
-/** Lines a blank line does not necessarily separate (a loose list is still one
- *  list). Over-matching is fine: one boundary too few costs only a repaint. */
-const CONTINUES = /^(?:\s|[-*+>]|\d+[.)])/;
-
-/** Offset past the last blank line after `from` that closes a block, so a
- *  streaming renderer can parse each closed prefix once (whole-reply reparse is
- *  O(N²) over a turn). A boundary is claimed only where the two sides render the
- *  same apart as together: never inside a fence, a `<silent>`/`<open>`/`<done>` block, or a loose
- *  list/quote. A ```` fence is not closed by the ``` it quotes. */
-export function stableBlockEnd(markdown: string, from = 0): number {
-  // The last line is still growing, so it decides nothing.
-  const end = markdown.lastIndexOf("\n") + 1;
-  /** Marker run of the fence currently open; empty = closed. */
-  let open = "";
-  /** The hiding tag currently open; empty = none. */
-  let hidden = "";
-  let cut = from;
-  /** Start of the block after a blank line, waiting for its first line. */
-  let pending = -1;
-  let prev = "";
-  for (let at = from; at < end; ) {
-    const nl = markdown.indexOf("\n", at);
-    const line = markdown.slice(at, nl);
-    at = nl + 1;
-    const fence = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
-    if (!open && !hidden && !line.trim()) {
-      if (pending < 0 && prev) pending = at;
-      continue;
-    }
-    if (!open && !hidden && pending >= 0 && !(CONTINUES.test(prev) && CONTINUES.test(line))) cut = pending;
-    const run = fence?.[1] ?? "";
-    if (!open && run && !hidden) open = run;
-    else if (open && run[0] === open[0] && run.length >= open.length && !fence?.[2]?.trim()) open = "";
-    if (!open && (!run || hidden)) {
-      for (const t of line.matchAll(HIDDEN_TAG)) {
-        const name = t[2]!.replace(ZW_CHARS, "").toLowerCase();
-        if (!t[1] && !hidden) hidden = name;
-        else if (t[1] && name === hidden) hidden = "";
-      }
-    }
-    pending = -1;
-    prev = line;
-  }
-  return cut;
-}

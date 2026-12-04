@@ -215,8 +215,10 @@ Screen. Composed in `main.ts` as a second consumer of the event stream.
   is wrapped in `.table-scroll`, a focusable region named `Table`. Links to `file://` paths and to bare absolute
   paths under a filesystem root (`/tmp`, `/home`, …) go through the files
   route; `/app` and other routes stay links.
-  Provisional text paints incrementally in the work log; the final bubble
-  renders markdown, attachments and next-step controls. User/error rows are
+  Text is never painted mid-turn: provisional text joins the work log at its
+  boundary, and the final bubble renders markdown, attachments and next-step
+  controls at once. A note on the conversation (a compaction, a saved charter)
+  is one grey centred line (`appendStatusLine`), not a card. User/error rows are
   plain text.
 - Auto-scroll sticks to the bottom only when already near it; own sends
   force-scroll.

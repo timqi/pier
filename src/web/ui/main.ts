@@ -15,6 +15,7 @@ import {
   appendDelta,
   appendDivider,
   appendPager,
+  appendStatusLine,
   appendSystemInput,
   appendTurn,
   chatLoading,
@@ -27,6 +28,8 @@ import {
   revealTopic,
   resetChat,
   scrollBottom,
+  setReplyFace,
+  startTurn,
   turnsPane,
 } from "./chat.js";
 import {
@@ -562,6 +565,7 @@ function handleEvent(e: SessionEvent): void {
     case "turn-start":
       turnOpen = true;
       optimistic = false;
+      startTurn();
       break;
     case "system-input":
       finalizeStreaming();
@@ -617,8 +621,7 @@ function handleEvent(e: SessionEvent): void {
       // The transcript keeps no trace of a compaction, so this line is the
       // only place the button's effect — or an automatic one — is ever seen.
       finalizeStreaming();
-      appendTurn("system", `Context compacted — ${tokens(e.before)} → ${tokens(e.after)}`, false, e.ts);
-      scrollBottom();
+      appendStatusLine(`Context compacted — ${tokens(e.before)} → ${tokens(e.after)}`, e.ts);
       break;
     case "error":
       appendTurn("error", e.message);
@@ -959,7 +962,7 @@ initChains({
 });
 // A head keeps the charter it opened with: the pane says so where it is on screen.
 onCharterSaved((id, head) => {
-  if (head && id === chainId && continuousOpen()) appendTurn("system", "charter saved · applies from the next session — /new starts one");
+  if (head && id === chainId && continuousOpen()) appendStatusLine("charter saved · applies from the next session — /new starts one");
 });
 initHeader({
   currentId: () => currentId,
@@ -973,7 +976,7 @@ initHeader({
   back: () => void openChain((currentId && launchedFrom.get(currentId)) || chainId),
   chain: () => chainList?.chains.find((c) => c.id === chainId),
   item: () => item,
-  showBot: (bot) => { setBotAccent(bot?.accent); setRecipient(bot?.name); },
+  showBot: (bot) => { setBotAccent(bot?.accent); setRecipient(bot?.name); setReplyFace(bot); },
 });
 initViews({
   cancelNavigation,

@@ -1,17 +1,18 @@
-// The turns pane: chat rows, markdown, streaming text, the reply bubble whose
-// chip row carries the turn's causes, steps and runs, and inline user-message
-// edit. Renders into #turns only.
+// The turns pane: chat rows, markdown, the reply bubble whose chip row carries
+// the turn's causes, steps and runs over a typing mark until its text lands,
+// and inline user-message edit. Renders into #turns only.
 
-import { ArrowUpRight, CornerDownLeft, History, ListX, Pencil, RefreshCcw, Reply, SquareSlash, type IconNode } from "lucide";
+import { ArrowUpRight, Bot, CornerDownLeft, History, ListX, Pencil, RefreshCcw, Reply, SquareSlash, type IconNode } from "lucide";
 import { icon } from "./icons.js";
-import { isSilentReply, originLabel, replyTopic, silentReason, splitReply, stableBlockEnd, streamBody, streamTail } from "../../core/reply.js";
+import { isSilentReply, originLabel, replyTopic, silentReason, splitReply } from "../../core/reply.js";
 import { failure, sendJson } from "./api.js";
 import { imageRow, inboundAttachment, renderAttachments, renderFileRefs, rewriteFileLinks } from "./attachments.js";
 import { splitInboundFiles } from "../../core/inbound-file.js";
 import { splitItem, splitQuote, splitSpeaker, withoutHeaderLanguage, withoutLanguage, type Quote, type Speaker } from "../../core/identity.js";
 import { highlightCode } from "./highlight.js";
 import { plainText } from "../plain-text.js";
-import { $, addCodeCopy, agoLabel, h, holdToCopy, markdownBox, stampTime, STREAM_PAINT_MS } from "./dom.js";
+import { $, addCodeCopy, agoLabel, h, holdToCopy, markdownBox, stampTime } from "./dom.js";
+import { botFace } from "./chains.js";
 import { openItemsCard } from "./open-items.js";
 import { RUNS_IN_NO_ITEM, type OpenItemsSnapshot, type OpenItemTarget } from "../../core/types.js";
 import { button } from "./form.js";
@@ -32,7 +33,9 @@ import {
   runHead,
   sealActivity,
   STATE_STYLE,
+  chipTone,
   stateGlyph,
+  stateWord,
 } from "./turn-activity.js";
 import { dividerLine, foldSeed, foldSilence, unfold } from "./folds.js";
 import { refreshTopicTags, tagReply, tagRow } from "./topics.js";
@@ -95,9 +98,10 @@ export function initChat(d: ChatDeps): void {
 // --- the turn's bubble ---------------------------------------------------------------
 // The reply bubble is the card: a chip row at its top — one chip per cause,
 // steps group and launched run, in arrival order, each its own fold over a
-// detail under the row — then the text. The bubble opens at the tail with its
-// first chip or delta (`data-pending`) and the body fills it when the turn
-// ends; a user bubble in between leaves it a chip-row-only bubble where it was.
+// detail under the row — then the text. The bubble opens at the tail when the
+// turn starts or with its first chip (`data-pending`), a typing mark where the
+// text goes, and the body replaces the mark when the turn ends; a user bubble
+// in between leaves it a chip-row-only bubble where it was.
 
 const isBubble = (el: HTMLElement | null): el is HTMLElement =>
   el?.dataset.kind === "assistant" || el?.dataset.kind === "error";
@@ -112,6 +116,7 @@ function pendingBubble(): HTMLElement | null {
 function openBubble(closed = false): HTMLElement {
   const bubble = h("div", `group relative ${ROW_STYLE.assistant.row}`);
   bubble.dataset.kind = "assistant";
+  bubble.append(replyFace());
   if (!closed) bubble.dataset.pending = "";
   markReadonly(bubble);
   if (!bulk) bubble.dataset.enter = "";
@@ -120,9 +125,41 @@ function openBubble(closed = false): HTMLElement {
   return bubble;
 }
 
+/** Where the text goes while the turn runs: the reply lands whole, never token by token. */
+function typingMark(): HTMLElement {
+  const mark = h("div", "typing", h("span", ""), h("span", ""), h("span", ""));
+  mark.setAttribute("role", "status");
+  mark.setAttribute("aria-label", "Replying");
+  return mark;
+}
+
+/** The bubble's mark gone: its text, or nothing, is what the turn left. */
+function dropTyping(bubble: HTMLElement): void {
+  for (const mark of bubble.querySelectorAll(".typing")) mark.remove();
+}
+
+/** The conversation's bot, worn at the foot of its bubbles; null: a session no bot speaks in. */
+let faceOf: Parameters<typeof botFace>[0] | null = null;
+let faceKey = "";
+
+function replyFace(): HTMLElement {
+  const face = faceOf ? botFace(faceOf) : h("span", "bot-face", icon(Bot, "h-3.5 w-3.5"));
+  face.setAttribute("aria-hidden", "true");
+  return h("span", "reply-face", face);
+}
+
+/** The bot the pane's replies come from; every bubble on screen wears the new face. */
+export function setReplyFace(bot: Parameters<typeof botFace>[0] | undefined): void {
+  const key = bot ? `${bot.name}\0${bot.glyph ?? ""}\0${bot.accent ?? ""}` : "";
+  if (key === faceKey) return;
+  faceKey = key;
+  faceOf = bot ?? null;
+  for (const face of turnsPane.querySelectorAll(".reply-face")) face.replaceWith(replyFace());
+}
+
 /** An error row is the turn's result only once nothing is in flight: one
  *  reported mid-tool or mid-text (a notify failure, a title fetch) is not. */
-const errorSettles = (): boolean => !streamingEl && !activityLive();
+const errorSettles = (): boolean => streamRaw === null && !activityLive();
 
 /** The bubble's chip row and the details under it, made on the first chip. A
  *  topic tag already on the bubble moves in as the row's first chip. */
@@ -156,10 +193,28 @@ function chipInto(el: HTMLElement, detail: HTMLElement | null, place?: "join" | 
   trimRows();
 }
 
-/** A turn that ended without a body leaves its bubble as it stands. */
+/** A turn that ended without a body leaves its bubble as it stands, its chips
+ *  alone; a bubble with nothing in it but the mark was no turn's and goes. */
 function endTurn(): void {
   const bubble = pendingBubble();
-  if (bubble) delete bubble.dataset.pending;
+  if (!bubble) return;
+  delete bubble.dataset.pending;
+  dropTyping(bubble);
+  if (!bubble.querySelector(".chip-row")) bubble.remove();
+}
+
+/** A turn is running: its bubble, typing, holds the tail until the reply fills it. */
+export function startTurn(): void {
+  const bubble = pendingBubble() ?? openBubble();
+  if (!bubble.querySelector(".typing")) bubble.append(typingMark());
+}
+
+/** A row is landing below the turn's bubble: the bubble closes as it stands,
+ *  and the returned call, made once the row is in, types a turn still typing on under it. */
+function landBelow(): () => void {
+  const typing = !!pendingBubble()?.querySelector(".typing");
+  endTurn();
+  return typing ? startTurn : () => {};
 }
 
 // --- scrolling -------------------------------------------------------------------
@@ -383,7 +438,7 @@ export function appendTurn(
   // A reply or a failed turn is a turn's result: it fills the bubble the turn's
   // chips opened. A user bubble or a status line closes that bubble as it stands.
   const pending = kind === "assistant" || (kind === "error" && !mid) ? pendingBubble() : null;
-  if (!pending && !mid) endTurn();
+  const typeOn = pending || mid ? null : landBelow();
   if (!pending) landed(kind === "assistant");
   // Only user messages introduce a clock separator after a conversation gap.
   const stamp = kind === "user" && at !== undefined && stampDue(at) ? at : undefined;
@@ -395,6 +450,10 @@ export function appendTurn(
   row.className = `group relative ${s.row}`;
   row.dataset.kind = kind;
   delete row.dataset.pending;
+  if (pending) dropTyping(row);
+  // A turn's failure is Pier's word, not the bot's: its row wears no face.
+  if (pending && kind !== "assistant") row.querySelector(".reply-face")?.remove();
+  else if (!pending && kind === "assistant") row.append(replyFace());
   markReadonly(row);
   if (grouped) row.dataset.grouped = "";
   if (!bulk && !pending) row.dataset.enter = ""; // History replay must not animate every old message.
@@ -416,6 +475,8 @@ export function appendTurn(
   // them from the bubble must not detach the files, or drop who was speaking.
   if (files?.paths.length || named || item?.item || quoted?.quote || kind === "assistant") node.dataset.raw = text;
   if (markdown) renderMarkdown(node, text);
+  // The text lands whole into the bubble its chips already hold: it rises, they stay.
+  if (pending && !bulk) node.dataset.rise = "";
   if (at !== undefined) setRowTime(row, at);
   if (caption) row.append(speakerLine(caption));
   if (quoted?.quote) {
@@ -443,6 +504,7 @@ export function appendTurn(
   }
   if (mid) mid.before(row);
   else if (!pending) turnsPane.append(row);
+  typeOn?.();
   trimRows();
   if (kind === "user" && !bulk) refreshTopicTags();
   scrollBottom();
@@ -543,6 +605,9 @@ const INPUT_KIND: Record<string, [glyph: IconNode, label: string, cls: string]> 
   restart: [RefreshCcw, "restarted \u00b7 continuing", "text-cyan-700"],
 };
 
+/** A cause chip's word beside its glyph: only where the glyph is not the whole message. */
+const CHIP_WORD: Record<string, string> = { steer: "steer", follow_up: "follow-up", restart: "restarted" };
+
 /** Every task text opens with `Key: value` lines naming the run, which the
  *  head row already says; only a card with no source of its own borrows the
  *  first line as a caption. */
@@ -622,19 +687,24 @@ export function appendSystemInput(text: string, origin: SystemInputOrigin): void
     noteCallbackCwd(origin.cwd);
   }
   card.append(head, content);
-  if (origin.kind === "chat-command" || origin.kind === "open-items") {
-    endTurn();
+  if (origin.kind === "chat-command" || origin.kind === "open-items" || origin.kind === "session-seed") {
     card.dataset.kind = "system";
-    turnsPane.append(card);
-    landed();
-    trimRows();
-  } else if (origin.kind === "session-seed") {
-    endTurn();
-    foldSeed(turnsPane, card, origin.reason);
+    const typeOn = landBelow();
+    if (origin.kind === "session-seed") foldSeed(turnsPane, card, origin.reason);
+    else turnsPane.append(card);
+    typeOn();
     landed();
     trimRows();
   } else {
-    const cause = chip({ glyph: glyphEl(), label: state ? `${label} \u00b7 ${state}` : label, labelCls, ...(name ? { name } : {}) }, card);
+    // The kind is the glyph, in the state's colour; words only for what the glyph cannot say.
+    const word = state ? stateWord(state).label : CHIP_WORD[kindKey];
+    const cause = chip({
+      glyph: icon(glyph, `h-3 w-3 ${labelCls}`),
+      ...(word ? { label: word } : {}),
+      labelCls: state ? chipTone(state) : "text-neutral-500",
+      ...(name ? { name } : {}),
+      title: [label, state, name].filter(Boolean).join(" \u00b7 "),
+    }, card);
     Object.assign(cause.dataset, { kind: "system", cause: "" });
     if (state) cause.dataset.state = state;
     // The reply's topic when it names none (topics.ts `tagReply`).
@@ -883,83 +953,30 @@ function appendAssistant(raw: string, meta?: TurnMeta, offer = false): void {
 
 // --- streaming text ---------------------------------------------------------------
 
-let streamingEl: HTMLElement | null = null;
-let streamTimer: ReturnType<typeof setTimeout> | null = null;
-let streamDirty = false;
-/** Raw chars of the in-flight block already rendered into DOM that is kept,
- *  and how many child nodes that DOM is. */
-let streamStable = 0;
-let streamNodes = 0;
+/** The in-flight text block, held unpainted: the bubble types until the turn
+ *  says whether it was the reply or an update; null when no block is open. */
+let streamRaw: string | null = null;
 
-/** Re-parses only the tail past the last closed block: the whole block every
- *  tick is O(N²) and lags the stream. Highlighting (a 40KB turn: ~2.9s of hljs
- *  vs ~0.2s of parsing), copy buttons and attachment cards wait for the final
- *  paint. The suggestions block is stripped so a half-typed `[label]` row does
- *  not flash as body text. */
-function paintStreamText(node: HTMLElement): void {
-  const raw = node.dataset.raw ?? "";
-  while (node.childNodes.length > streamNodes) node.lastChild!.remove();
-  const cut = stableBlockEnd(raw, streamStable);
-  if (cut > streamStable) {
-    node.append(...mdBox(streamBody(raw.slice(streamStable, cut))).childNodes);
-    streamStable = cut;
-    streamNodes = node.childNodes.length;
-  }
-  node.append(...mdBox(splitReply(streamTail(raw.slice(streamStable))).text).childNodes);
-  node.classList.remove("whitespace-pre-wrap");
-  node.classList.add("md");
-}
-
-/** Leading-edge then coalesced, on the budget above. */
-function paintStreaming(): void {
-  if (streamTimer) {
-    streamDirty = true;
-    return;
-  }
-  streamDirty = false;
-  if (streamingEl) {
-    paintStreamText(streamingEl);
-    scrollBottom();
-  }
-  streamTimer = setTimeout(() => {
-    streamTimer = null;
-    if (streamDirty) paintStreaming();
-  }, STREAM_PAINT_MS);
-}
-
-function stopStreamPaint(): void {
-  if (streamTimer) clearTimeout(streamTimer);
-  streamTimer = null;
-  streamDirty = false;
-}
-
-/** Append a text-delta to the in-flight streamed block: the text of the turn's
- *  bubble, under its chip row, until a boundary says it was an update. */
+/** Append a text-delta to the in-flight block, the turn's bubble typing over it. */
 export function appendDelta(text: string): void {
-  if (!streamingEl) {
-    streamingEl = h("div", `stream break-words ${ROW_STYLE.assistant.body}`);
-    (pendingBubble() ?? openBubble()).append(streamingEl);
-    streamStable = 0;
-    streamNodes = 0;
+  if (streamRaw === null) {
+    streamRaw = "";
+    startTurn();
   }
-  streamingEl.dataset.raw = (streamingEl.dataset.raw ?? "") + text;
-  paintStreaming();
+  streamRaw += text;
 }
 
 /** A tool or input boundary confirms this text was an intermediate update: it
- *  leaves the bubble for the steps log. */
+ *  goes to the steps log. */
 export function finalizeStreaming(): void {
   const raw = takeStreaming();
   if (raw !== undefined) activityProgress(Date.now(), raw);
 }
 
-/** The streamed text out of the bubble once the turn's outcome is known. */
+/** The block's text once the turn's outcome is known. */
 function takeStreaming(): string | undefined {
-  if (!streamingEl) return undefined;
-  const raw = streamingEl.dataset.raw;
-  streamingEl.remove();
-  streamingEl = null;
-  stopStreamPaint();
+  const raw = streamRaw ?? undefined;
+  streamRaw = null;
   return raw;
 }
 
@@ -1000,9 +1017,8 @@ export function resetChat(): void {
   callbackCwds = [];
   trimNotice = null;
   lastStampAt = null;
-  streamingEl = null;
+  streamRaw = null;
   replied = false;
-  stopStreamPaint();
   resetActivity();
   resetSuggestions();
 }
@@ -1029,6 +1045,20 @@ export function appendDivider(reason: ChainReason, at: number): void {
   line.title = stampTime(at);
   turnsPane.append(line);
   lastStampAt = null; // the next session's first message gets its own clock
+}
+
+/** A note on the conversation rather than in it (a compaction, a saved charter):
+ *  one grey line like a divider, the clock in its tooltip. */
+export function appendStatusLine(text: string, at = Date.now()): void {
+  const line = h("div", "my-3 text-center text-[12px] text-neutral-400", text);
+  line.dataset.kind = "status";
+  line.title = stampTime(at);
+  const typeOn = landBelow();
+  turnsPane.append(line);
+  typeOn();
+  landed();
+  trimRows();
+  scrollBottom();
 }
 
 /** Pages one earlier session in above the rest; also what scrolling to the top presses. */
@@ -1150,6 +1180,9 @@ export function renderSnapshot(
     // Whatever is left never appeared in the transcript at all — the bottom is
     // the only honest place for it.
     for (const run of unplacedRuns.values()) renderBackgroundRun(run);
+    // A running turn types from its start, before it has a chip or a word to show.
+    if (state === "streaming" && !readonly) startTurn();
+    else endTurn();
   } finally {
     bulk = false; // a row that threw must not leave the pane unable to scroll
     readonlyRows = false;

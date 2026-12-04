@@ -269,7 +269,7 @@ other thread it is prose. `chatCommand` returns `{ command, args }`.
 - A reply about an item names it: `<open>`/`<done>` does, any other reply ends
   with `<topic>problem</topic>`, the same key — one written like an `<open>`
   line still keys on the problem, its stage and run tokens dropped; stripped like
-  the rest, never painted mid-stream (`streamTail`), read by `replyTopic` (`core/reply.ts`) — the tag the web chat labels rows with
+  the rest, read by `replyTopic` (`core/reply.ts`) — the tag the web chat labels rows with
   ([03 §Chat pane](03-web-workbench.md#chat-pane-chatts-composerts)); IM shows
   nothing of it.
 - The head's `turn-end` writes them (`TaskService`'s `Router.onTurnEnd`

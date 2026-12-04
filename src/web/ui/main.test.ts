@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   itemMissing: vi.fn(),
   renderSnapshot: vi.fn(),
   appendTurn: vi.fn(),
+  startTurn: vi.fn(),
   streamDied: vi.fn(),
   matchVersion: vi.fn(async () => {}),
   setSkills: vi.fn(),
@@ -38,6 +39,7 @@ vi.mock("./chat.js", () => ({
   appendDivider: h.appendDivider, appendPager: h.appendPager,
   turnsPane: Object.assign(h.pane, { addEventListener: h.paneListen }), keepScroll: h.keepScroll,
   appendDelta: vi.fn(), appendSystemInput: vi.fn(), appendTurn: h.appendTurn,
+  appendStatusLine: (text: string) => { h.content.push(text); }, setReplyFace: vi.fn(), startTurn: h.startTurn,
   chatLoading: vi.fn(), completeTurn: vi.fn(), finalizeStreaming: vi.fn(),
   initChat: vi.fn(), interruptTurn: vi.fn(), renderSnapshot: h.renderSnapshot, revealTopic: h.revealTopic,
   resetChat: () => { h.content = []; h.resetChat(); }, scrollBottom: vi.fn(),
@@ -492,6 +494,16 @@ describe("session loads", () => {
     event(5, { type: "turn-end", text: "done" });
     event(6, { type: "error", message: "session title: no auth" });
     expect(h.composer.sessionState()).toBe("streaming");
+  });
+
+  it("types from the turn's start", async () => {
+    h.history.mockResolvedValueOnce(snapshot("loaded"));
+    h.views.select("a");
+    await settled();
+    h.startTurn.mockClear();
+    const event = (seq: number, body: object) => latest().onmessage?.({ data: JSON.stringify({ sessionId: "a", seq, ts: 1, ...body }) });
+    event(1, { type: "turn-start" });
+    expect(h.startTurn).toHaveBeenCalledTimes(1);
   });
 });
 

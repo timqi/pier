@@ -141,10 +141,13 @@ export function runHead(o: RunHead): HTMLElement {
 /** What a chip says; a chip re-painted keeps its element, detail and state. */
 interface ChipSpec {
   glyph?: Element;
-  label: string;
+  /** Absent where the glyph says it all (a run that succeeded, a callback's kind). */
+  label?: string;
   labelCls: string;
   /** The run's name, in the bubble's type. */
   name?: string;
+  /** The whole sentence the glyph and the name stand for. */
+  title?: string;
 }
 
 const CHIP_CLASS = "chip run-label inline-flex max-w-full items-center gap-1 text-left";
@@ -166,9 +169,10 @@ export function chip(o: ChipSpec, detail?: HTMLElement): HTMLElement {
 
 export function paintChip(el: HTMLElement, o: ChipSpec): void {
   el.className = `${CHIP_CLASS} ${o.labelCls}`;
+  if (o.title) el.title = o.title;
   el.replaceChildren(
     ...(o.glyph ? [o.glyph] : []),
-    h("span", "flex-none font-semibold", o.label),
+    ...(o.label ? [h("span", "flex-none font-semibold", o.label)] : []),
     ...(o.name ? [h("span", "chip-name min-w-0 truncate font-medium text-neutral-800", o.name)] : []),
   );
 }
@@ -207,6 +211,15 @@ export const stateGlyph = (state: BackgroundRun["state"]): HTMLElement | SVGElem
   return glyph ? icon(glyph, `h-3 w-3 flex-none ${STATE_STYLE[state].label}`) : runningDot();
 };
 
+/** A chip's state in words only where the glyph alone would undersell it: a
+ *  success and a running dot need none; a failure, a cut or a wait says so. */
+export const stateWord = (state: BackgroundRun["state"]): { label?: string } =>
+  state === "succeeded" || state === "running" ? {} : { label: state };
+
+/** A chip's text: a success is grey metadata, its glyph the one green; the rest keep their state colour. */
+export const chipTone = (state: BackgroundRun["state"]): string =>
+  state === "succeeded" ? "text-neutral-500" : STATE_STYLE[state].label;
+
 const runChips = new Map<string, HTMLElement>();
 
 /** The chip's detail, drawn once and re-headed on every status: a reader who
@@ -219,7 +232,7 @@ export function renderBackgroundRun(run: BackgroundRun): void {
   for (const [id, el] of runChips) if (!el.isConnected) runChips.delete(id);
   let el = runChips.get(run.runId);
   const fresh = !el;
-  const spec = { glyph: stateGlyph(run.state), label: `run · ${run.state}`, labelCls: STATE_STYLE[run.state].label, name: run.taskName };
+  const spec = { glyph: stateGlyph(run.state), ...stateWord(run.state), labelCls: chipTone(run.state), name: run.taskName, title: `run ${run.state} · ${run.taskName}` };
   if (!el) {
     const prompt = run.prompt === null ? null : runBody(run.prompt);
     const card = runCard(STATE_STYLE[run.state].edge);
@@ -410,7 +423,7 @@ function ensureActivity(ts: number, running = true): Activity {
   const statusIcon = statusIconEl("running");
   // Caps at ~10 step rows, then scrolls: an opened log can't swallow the chat.
   const rowsEl = h("div", "activity-log flex max-h-64 flex-col gap-1 overflow-y-auto overscroll-contain rounded-xl px-2 py-1.5 text-[12px] leading-normal ring-1 ring-inset ring-neutral-200 bg-black/[0.02] dark:bg-neutral-100");
-  const el = chip({ glyph: statusIcon, label: "working…", labelCls: STATUS_STYLE.running }, rowsEl);
+  const el = chip({ glyph: statusIcon, label: "steps", labelCls: STATUS_STYLE.running }, rowsEl);
   const headline = el.lastElementChild as HTMLElement;
   headline.classList.add("min-w-0", "truncate");
   el.dataset.kind = "activity";
@@ -488,8 +501,8 @@ function tailSteps(a: Activity): void {
 
 function activityHeadline(a: Activity, status: ActivityStatus, latest?: string): void {
   const secs = Math.max(1, Math.round((Date.now() - a.startTs) / 1000));
-  // Done has nothing to say: the step count is the whole line.
-  const outcome = status === "running" ? "working" : status === "done" ? "" : status;
+  // Running is the dot and done has nothing to say: the step count is the whole line.
+  const outcome = status === "running" || status === "done" ? "" : status;
   const parts = [outcome, a.steps ? `${a.steps} step${a.steps === 1 ? "" : "s"}` : "", `${secs}s`, status === "running" ? latest : ""];
   a.headline.textContent = parts.filter(Boolean).join(" · ");
   a.chip.dataset.status = status;

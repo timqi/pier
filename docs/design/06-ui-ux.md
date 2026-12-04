@@ -98,15 +98,24 @@ updates this document.
   even with the card white) under an `indigo-200` edge, dark text, muted dark variant.
   Roles read from alignment, fill and outline before text.
 - Transcript type: 16px at line-height 1.55 whatever the root, a step under the draft's 1rem; markdown sizes are em that land on whole pixels (headings 1.25em/1.125em, inline code 0.875em).
-- Assistant replies: solid reading surface, comfortable width; on a phone the
-  full column. A fenced code block keeps its lines and scrolls sideways in its own box; a table scrolls sideways in its own box, columns as wide as
+- Bubbles: 18px corners, the run of one speaker ending on its tail — that
+  bubble's bottom corner on the speaker's side at 4px. A speech bubble is at most
+  `min(75%, 680px)` of the column, the user's on the right; a reply holding a
+  fenced block or a table takes the column, and on a phone a reply takes it
+  less its face's side. The bot's face (`.bot-face`, 1.75rem) hangs at the
+  bottom-left of the last reply in a run of replies, never beside the others.
+- Assistant replies: solid reading surface. A fenced code block keeps its lines and scrolls sideways in its own box; a table scrolls sideways in its own box, columns as wide as
   their text up to a bounded cell, an edge shade on the side with more; a
   short one stays content-sized. A lone image is a 4:3 contained preview up to
   17.5rem, its space held before it loads; several stay 64px tiles.
 - During a turn, progress, thinking and tool activity live in expandable steps
   before the reply; after it, the final text is the reply — not duplicated, no
-  empty activity groups. The chip row draws first and the text streams under
-  it, so nothing moves when the turn ends.
+  empty activity groups. The bubble opens at the turn's start; its chip row
+  updates live while the text area holds three typing dots (`.typing`, one
+  mark whatever the phase), and the text is never painted token by token: the
+  final reply lands whole, rising 8px into the bubble over 440ms
+  (`cubic-bezier(0.25, 1, 0.5, 1)`, a fade under reduced motion) while the chip
+  row above it stays put.
 - Live rendering, restored history and reconnection replay tell one story.
 - Aborted work keeps its unfinished text; errors and states without a reply
   stay explicit. Nothing that happened may disappear.
@@ -121,6 +130,11 @@ updates this document.
   topic tag's fill is the row's one badge of belonging —
   and the run's name in the bubble's type; the count of chips
   is the count of things that happened, and no chip summarises the others.
+  A chip says only what its glyph cannot: a run that succeeded or is running
+  is the glyph and the name, grey with a green check or the sky dot; a cause is
+  its kind's glyph (in its state's colour for a callback) and the name; a word
+  only for a failure, an interruption, a steer, a follow-up or a restart. The
+  whole sentence is the chip's tooltip and its opened head.
   An error or silent body carries the same row on its own material.
 - A turn Pier's own stop cut, continued by the restart input after it, is no
   failure: its steps chip reads grey `restarted` with a `RefreshCcw` glyph, the

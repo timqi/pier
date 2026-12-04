@@ -1,6 +1,9 @@
 import { goalText } from "./open-items.js";
 import { describe, expect, it } from "vitest";
-import { arrowOf, awaitsTurn, compact, cutUnclosed, formatTurnMeta, openItemMarkers, originLabel, quietLabel, replyTopic, runModelLabel, silentReason, splitReply, saidText, stableBlockEnd, streamBody, streamTail, withoutRunIds } from "./reply.js";
+import { arrowOf, awaitsTurn, compact, cutUnclosed, formatTurnMeta, openItemMarkers, originLabel, quietLabel, replyTopic, runModelLabel, silentReason, splitReply, saidText, withoutRunIds } from "./reply.js";
+
+/** The repaired text without the next-step block. */
+const body = (raw: string): string => splitReply(raw).text;
 
 describe("next-step block", () => {
   it("splits a separated button row off the text", () => {
@@ -105,7 +108,6 @@ describe("staying silent", () => {
   it("still reads a tag the model salted with zero-width characters", () => {
     const mangled = "<s\u200B\u200Bilent>two humans</sil\uFEFFent>";
     expect(splitReply(mangled)).toMatchObject({ text: "", silence: "two humans" });
-    expect(stableBlockEnd(`${mangled}\n\nOn it.\n\n`)).toBeGreaterThan(0);
   });
 });
 
@@ -141,137 +143,36 @@ describe("the CJK bold repair", () => {
 
   it("closes a bold run whose quotes sit against CJK punctuation", () => {
     // The reported bug: rendered as literal ** on both sides.
-    expect(streamBody('**"怎么做一个编程助手"**：')).toBe('"**怎么做一个编程助手**"：');
+    expect(body('**"怎么做一个编程助手"**：')).toBe('"**怎么做一个编程助手**"：');
   });
 
   it("leaves a run that already closes alone", () => {
-    expect(streamBody("**闲聊 + 边界**：")).toBe("**闲聊 + 边界**：");
-    expect(streamBody("**bold** and more")).toBe("**bold** and more");
+    expect(body("**闲聊 + 边界**：")).toBe("**闲聊 + 边界**：");
+    expect(body("**bold** and more")).toBe("**bold** and more");
   });
 
   it("lifts fullwidth brackets too", () => {
-    expect(streamBody("**（括号）**文字")).toBe("（**括号**）文字");
+    expect(body("**（括号）**文字")).toBe("（**括号**）文字");
   });
 
   it("never rewrites asterisks inside code", () => {
-    expect(streamBody('```\n**"x"**：\n```')).toBe('```\n**"x"**：\n```');
-    expect(streamBody('`**"x"**：`')).toBe('`**"x"**：`');
+    expect(body('```\n**"x"**：\n```')).toBe('```\n**"x"**：\n```');
+    expect(body('`**"x"**：`')).toBe('`**"x"**：`');
   });
 
   it("leaves a run that is only punctuation", () => {
-    expect(streamBody('**"**')).toBe('**"**');
+    expect(body('**"**')).toBe('**"**');
   });
 
   it("handles several runs in one line", () => {
-    expect(streamBody('**"a"**、**"b"**')).toBe('"**a**"、"**b**"');
-  });
-});
-
-describe("the stable block boundary a streaming render keeps", () => {
-  /** Replay `md` as a stream, collecting the prefixes that went stable. */
-  function stream(md: string, step = 7): { chunks: string[]; tail: string } {
-    let stable = 0;
-    const chunks: string[] = [];
-    for (let n = step; n <= md.length; n += step) {
-      const cut = stableBlockEnd(md.slice(0, n), stable);
-      if (cut > stable) {
-        chunks.push(md.slice(stable, cut));
-        stable = cut;
-      }
-    }
-    return { chunks, tail: md.slice(stable) };
-  }
-
-  it("does not cut on a blank line inside a code fence", () => {
-    const md = "```js\nconst a = 1;\n\nconst b = 2;\n```\n\nafter the block\nmore\n";
-    // The only boundary is the blank line after the closing fence.
-    expect(stableBlockEnd(md)).toBe(md.indexOf("after the block"));
-    for (const chunk of stream(md).chunks) {
-      expect((chunk.match(/```/g) ?? []).length % 2).toBe(0);
-    }
-  });
-
-  it("does not cut a four-backtick fence on the triple fence it quotes", () => {
-    const md = "````\n```\nx\n\ny\n```\n````\n\ntail\nmore\n";
-    expect(stableBlockEnd(md)).toBe(md.indexOf("tail"));
-  });
-
-  it("does not cut tilde fences or close a fence on a code line", () => {
-    for (const md of ["~~~js\na\n\nb\n~~~\n\ntail\n", "```js\na\n```not a close\n\nb\n```\n\ntail\n"]) {
-      expect(stream(md, 1).chunks[0]).toBe(md.slice(0, md.indexOf("tail")));
-    }
-  });
-
-  it("does not keep DOM from inside a silent block", () => {
-    const open = "before\n\n<silent>private\n\nreason\n";
-    expect(stableBlockEnd(open)).toBe(open.indexOf("<silent>"));
-    const md = `${open}</silent>\n\nafter\n`;
-    for (const chunk of stream(md, 1).chunks) {
-      expect((chunk.match(/<silent>/gi) ?? []).length).toBe((chunk.match(/<\/silent>/gi) ?? []).length);
-    }
-    const fenced = "```\n<silent> is code\n```\n\nafter\n";
-    expect(stableBlockEnd(fenced)).toBe(fenced.indexOf("after"));
-  });
-
-  it("does not cut inside an open-item marker, and ignores one inside a fence", () => {
-    const open = "before\n\n<open>a long\n\nproblem — stage\n";
-    expect(stableBlockEnd(open)).toBe(open.indexOf("<open>"));
-    expect(stableBlockEnd(`${open}</open>\n\nafter\n`)).toBe(`${open}</open>\n\n`.length);
-    // A `</silent>` does not close an `<open>`.
-    expect(stableBlockEnd("<done>x\n</silent>\n\nafter\n")).toBe(0);
-    const fenced = "```\n<open> is code\n```\n\nafter\n";
-    expect(stableBlockEnd(fenced)).toBe(fenced.indexOf("after"));
-  });
-
-  it("claims nothing until a block is closed by a line that follows it", () => {
-    expect(stableBlockEnd("a paragraph that is still growing")).toBe(0);
-    expect(stableBlockEnd("a paragraph\n\n")).toBe(0); // the next block hasn't arrived
-    expect(stableBlockEnd("a paragraph\n\nthe next one\n")).toBe("a paragraph\n\n".length);
-  });
-
-  it("keeps a loose list, a split quote and an indented block whole", () => {
-    for (const md of ["- one\n\n- two\n\n- three\n", "> a\n\n> b\n", "    code\n\n    more\n", "- item\n\n  its second paragraph\n"]) {
-      expect(stableBlockEnd(md)).toBe(0);
-    }
-  });
-
-  it("cuts where a list really ends", () => {
-    const md = "- one\n- two\n\nA paragraph after the list.\n";
-    expect(stableBlockEnd(md)).toBe(md.indexOf("A paragraph"));
-  });
-
-  it("loses no text, and never moves a boundary back", () => {
-    const md = "# Title\n\nIntro para.\n\n```py\nx = 1\n\ny = 2\n```\n\n- a\n- b\n\nEnd.\n";
-    const { chunks, tail } = stream(md, 3);
-    expect(chunks.join("") + tail).toBe(md);
-    expect(chunks.every((c) => c.length > 0)).toBe(true);
-  });
-
-  it("renders as one piece: the chunks' markdown equals the whole text's", async () => {
-    // The contract is exactly this — a boundary may only be claimed where
-    // parsing the two sides separately renders what parsing them together
-    // does — so the test parses, with the renderer the web chat uses.
-    const { marked } = await import("marked");
-    const md = "# Title\n\nIntro **para** with `code`.\n\n```py\nx = 1\n\ny = 2\n```\n\n- a\n- b\n\n> quote\n\nEnd.\n";
-    const { chunks, tail } = stream(md, 5);
-    const piecewise = [...chunks, tail].map((p) => marked.parse(p, { async: false })).join("");
-    const whole = marked.parse(md, { async: false });
-    expect(piecewise.replace(/\s+/g, " ")).toBe(whole.replace(/\s+/g, " "));
-  });
-
-  it("leaves a next-step row that is not the turn's end as body text", () => {
-    // splitReply would strip it, and it would come back on the final paint —
-    // text that vanishes and returns mid-stream is worse than either.
-    expect(streamBody("---\n[a] | [b]")).toBe("---\n[a] | [b]");
-    expect(splitReply("---\n[a] | [b]").text).toBe("");
-    expect(streamBody("said it\n<silent>nothing to add</silent>")).toBe("said it");
+    expect(body('**"a"**、**"b"**')).toBe('"**a**"、"**b**"');
   });
 });
 
 describe("open-item markers", () => {
   it("strips both markers from what the user sees, zero-width characters included", () => {
     const raw = "Launched.\n<open>model menu — worker running (run r1)</open>\n<d\u200bone>60K rotation</done>\nMore.";
-    expect(streamBody(raw)).toBe("Launched.\nMore.");
+    expect(body(raw)).toBe("Launched.\nMore.");
     expect(splitReply(`${raw}\n\n---\n[Ok]`)).toMatchObject({ text: "Launched.\nMore.", suggestions: ["Ok"] });
     expect(splitReply("<open>x — y</open>").text).toBe("");
   });
@@ -302,7 +203,7 @@ describe("open-item markers", () => {
   it("reads a note as one line beside the items, stripped like them", () => {
     const raw = "Merged.\n<note>决定：审查默认用 balanced\n 不用 cheap</note>\n<done>CI 修复</done>";
     expect(openItemMarkers(raw)).toEqual({ markers: [{ op: "done", problem: "CI 修复" }], notes: ["决定：审查默认用 balanced 不用 cheap"], globalNotes: [], dropped: [], unclosed: [] });
-    expect(streamBody(raw)).toBe("Merged.");
+    expect(body(raw)).toBe("Merged.");
   });
 
   it("reads a global note apart from the chain's, stripped the same, never inside code", () => {
@@ -310,9 +211,7 @@ describe("open-item markers", () => {
     expect(openItemMarkers(raw)).toEqual({
       markers: [], notes: ["chain fact"], globalNotes: ["prefers terse replies"], dropped: ["<note global> </note>"], unclosed: [],
     });
-    expect(streamBody(raw)).toBe("Ok.\n`<note global>x</note>`");
-    expect(streamTail("Ok.\n<note global>half")).toBe("Ok.\n");
-    expect(streamTail("Ok.\n<note global>whole</note> more")).toBe("Ok.\n<note global>whole</note> more");
+    expect(body(raw)).toBe("Ok.\n`<note global>x</note>`");
   });
 
   // A `<done>` keys like the `<open>` it closes: the problem before the dash.
@@ -331,28 +230,28 @@ describe("open-item markers", () => {
   it("drops a marker with no problem text and leaves the reply otherwise untouched", () => {
     const raw = "Hi.\n<open> — stage (run r1)</open><done> </done><note> </note>";
     expect(openItemMarkers(raw)).toEqual({ markers: [], notes: [], globalNotes: [], dropped: ["<open> — stage (run r1)</open>", "<done> </done>", "<note> </note>"], unclosed: [] });
-    expect(streamBody(raw)).toBe("Hi.");
+    expect(body(raw)).toBe("Hi.");
   });
 
   it("never reads or strips a marker inside a fence or a code span", () => {
     const raw = "Syntax:\n\n```\n<open>problem — stage</open>\n```\n~~~\n<done>p</done>\n~~~\n<done>real</done>";
     expect(openItemMarkers(raw).markers).toEqual([{ op: "done", problem: "real" }]);
-    expect(streamBody(raw)).toBe("Syntax:\n\n```\n<open>problem — stage</open>\n```\n~~~\n<done>p</done>\n~~~");
+    expect(body(raw)).toBe("Syntax:\n\n```\n<open>problem — stage</open>\n```\n~~~\n<done>p</done>\n~~~");
     // A fence still streaming is code until it closes.
-    expect(streamBody("```\n<open>a — b</open>")).toBe("```\n<open>a — b</open>");
+    expect(body("```\n<open>a — b</open>")).toBe("```\n<open>a — b</open>");
     const inline = "Write `<done>p</done>` when it lands.";
     expect(openItemMarkers(inline).markers).toEqual([]);
-    expect(streamBody(inline)).toBe(inline);
+    expect(body(inline)).toBe(inline);
     const holding = "<open>run `x` — stage</open>\nHi.";
     expect(openItemMarkers(holding).markers).toEqual([{ op: "open", problem: "run `x`", stage: "stage", runIds: [] }]);
-    expect(streamBody(holding)).toBe("Hi.");
+    expect(body(holding)).toBe("Hi.");
   });
 
   it("reads a reply's topic: the `<topic>` body, else the first item marker's problem", () => {
     const tagged = "Still running.\n<topic>CI 修复</topic>";
     expect(replyTopic(tagged)).toBe("CI 修复");
     expect(openItemMarkers(tagged)).toEqual({ markers: [], notes: [], globalNotes: [], topic: "CI 修复", dropped: [], unclosed: [] });
-    expect(streamBody(tagged)).toBe("Still running.");
+    expect(body(tagged)).toBe("Still running.");
     expect(saidText(tagged)).toBe("Still running.");
     expect(replyTopic("<done>60K rotation</done><open>menu — running</open>")).toBe("60K rotation");
     expect(replyTopic("<open>menu — running</open><topic>60K rotation</topic>")).toBe("60K rotation");
@@ -390,28 +289,17 @@ describe("open-item markers", () => {
     expect(replyTopic(fenced)).toBe("c");
   });
 
-  it("cuts a streaming tail before a hiding tag still open, and leaves a closed one to the stripper", () => {
-    expect(streamTail("Done.\n<topic>CI \u4fee")).toBe("Done.\n");
-    expect(streamTail("Done.\n<to\u200bpic>CI")).toBe("Done.\n");
-    expect(streamTail("Done.\n<open>a \u2014 b</open>\nMore <sil")).toBe("Done.\n<open>a \u2014 b</open>\nMore <sil");
-    expect(streamTail("<silent>why</silent> and <done>x")).toBe("<silent>why</silent> and ");
-    expect(streamTail("plain")).toBe("plain");
-    // Talking about the syntax is prose: a tag in a code span or a fence cuts nothing.
-    expect(streamTail("End with `<topic>` on")).toBe("End with `<topic>` on");
-    expect(streamTail("```\n<topic>x\n```\nand")).toBe("```\n<topic>x\n```\nand");
-  });
-
   it("a lone tag in a code span does not pair with the real marker after it", () => {
     // The live reply: a quoted `<done>` early, the real marker on the last line.
     const done = "改好了，片段里已经没有 `<done>` 和按钮行了。\n\n<done>pier search 输出精简</done>";
     expect(openItemMarkers(done).markers).toEqual([{ op: "done", problem: "pier search 输出精简" }]);
-    expect(streamBody(done)).toBe("改好了，片段里已经没有 `<done>` 和按钮行了。");
+    expect(body(done)).toBe("改好了，片段里已经没有 `<done>` 和按钮行了。");
     expect(saidText(done)).toBe("改好了，片段里已经没有 `<done>` 和按钮行了。");
     const open = "用 `<open>` 记一项。\n<open>搜索精简 — worker running (run r1)</open>";
     expect(openItemMarkers(open).markers).toEqual([
       { op: "open", problem: "搜索精简", stage: "worker running", runIds: ["r1"] },
     ]);
-    expect(streamBody(open)).toBe("用 `<open>` 记一项。");
+    expect(body(open)).toBe("用 `<open>` 记一项。");
   });
 
   it("splits key from stage on the first spaced em-dash run, else the first bare one", () => {
@@ -462,7 +350,7 @@ describe("open-item markers", () => {
       { op: "open", problem: "a", stage: "b", runIds: [] },
       { op: "done", problem: "c" },
     ]);
-    expect(streamBody(raw)).toBe("写 `<done> 就行。");
+    expect(body(raw)).toBe("写 `<done> 就行。");
     // Another tag inside a body is still the body's.
     expect(openItemMarkers("<open>a — say <done>b</done> later</open>").markers).toEqual([
       { op: "open", problem: "a", stage: "say <done>b</done> later", runIds: [] },
@@ -510,7 +398,7 @@ describe("open-item markers", () => {
     const timed = (raw: string): number => {
       const started = performance.now();
       expect(openItemMarkers(raw).markers.length).toBeLessThan(2);
-      for (const read of [splitReply, streamBody, streamTail, stableBlockEnd]) read(raw);
+      splitReply(raw);
       return performance.now() - started;
     };
     // A cubic reading takes seconds at 3 KB of blanks: caught here, before the 100 KB below would take it hours.
@@ -549,7 +437,7 @@ describe("open-item markers", () => {
   it("neither reads nor strips a marker in a fence indented inside a list", () => {
     const raw = "1. Write:\n\n    ```\n    <done>修复登录</done>\n    ```\n\nok";
     expect(openItemMarkers(raw).markers).toEqual([]);
-    expect(streamBody(raw)).toBe(raw);
+    expect(body(raw)).toBe(raw);
   });
 });
 

@@ -4,7 +4,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isOpenItemsSnapshot, openItemPresentation } from "../../core/open-items.js";
 import { RUNS_IN_NO_ITEM, type OpenItemsSnapshot, type SystemInputOrigin } from "../../core/types.js";
-import { STREAM_PAINT_MS } from "./dom.js";
 import { fake, installPage, type FakeDocument, type FakeElement } from "./dom.testkit.js";
 
 let doc: FakeDocument;
@@ -211,7 +210,7 @@ it("shows a callback without the language stamp the model reads", () => {
     kind: "task-callback", taskId: "t1", runId: "run45678xyz", sourceSessionId: "s-run", state: "succeeded",
   });
   // No source of its own: the caption is the first line, which the stamp must not be.
-  expect(line()).toBe('callback · succeededTask "fix it" finished with state: succeeded');
+  expect(line()).toBe('Task "fix it" finished with state: succeeded');
   expect(card().textContent).not.toContain("lang=zh");
 });
 
@@ -221,7 +220,7 @@ it("folds a callback to state and name; the detail carries model, ids and the te
     source: { taskName: "fix it", tier: "balanced", model, thinking: "high" }, state: "succeeded",
   });
   // Mode, model and ids leave the chip for its opened head.
-  expect(line()).toBe("callback · succeededfix it");
+  expect(line()).toBe("fix it");
   expect(toggle().querySelector(".chip-name")!.textContent).toBe("fix it");
   const head = detail().querySelector(".run-head")!;
   // The chip already says kind and state; the head under it does not repeat them.
@@ -268,26 +267,26 @@ it("keeps a failed callback's reason on the line, in the state's colour", () => 
   chat.appendSystemInput('Task "deploy" finished with state: failed\nrun r2\n\n\nprovider 529: overloaded\nstack…', {
     kind: "task-callback", taskId: "t2", runId: "run2", sourceSessionId: null, source: { taskName: "deploy" }, state: "failed",
   });
-  expect(line()).toBe("callback · faileddeploy");
+  expect(line()).toBe("faileddeploy");
   expect(toggle().classList.contains("text-red-600")).toBe(true);
   expect(detail().querySelector(".run-failure")!.textContent).toBe("provider 529: overloaded");
   expect(detail().querySelector(".run-model")).toBeNull(); // nothing recorded, no empty badge
   chat.appendSystemInput("x\n\n", {
     kind: "task-callback", taskId: "t3", runId: "run3", sourceSessionId: null, source: { taskName: "probe" }, state: "interrupted",
   });
-  expect(line()).toBe("callback · interruptedprobe");
+  expect(line()).toBe("interruptedprobe");
   expect(toggle().classList.contains("text-amber-700")).toBe(true);
   expect(detail().querySelector(".run-failure")!.textContent).toBe("interrupted");
 });
 
 it("folds a delegation and a task message to name and run id; a command answer stays open", () => {
   chat.appendSystemInput("Task: review\n\nRead the diff.", { kind: "task-delegation", taskId: "t4", runId: "run4abcdefg", sourceSessionId: "s-lead" });
-  expect(line()).toBe("delegationTask: review");
+  expect(line()).toBe("Task: review");
   expect(detail().querySelector(".run-id")!.textContent).toBe("run4abcd");
   chat.appendSystemInput("steer text", {
     kind: "task-message", taskId: "t5", runId: "run5", sourceSessionId: "s5", messageId: "m", messageKind: "follow_up", source: { taskName: "lead" },
   });
-  expect(line()).toBe("follow uplead");
+  expect(line()).toBe("follow-uplead");
   chat.appendSystemInput("Started a new session.", { kind: "chat-command", command: "new" });
   expect(card().classList.contains("chip")).toBe(false);
   expect(card().querySelector("button[aria-expanded]")).toBeNull();
@@ -305,14 +304,14 @@ it("folds a run to a chip like a callback, and a status update keeps its detail 
   renderBackgroundRun(run);
   const runToggle = () => doc.querySelector("#turns")!.querySelectorAll("[data-kind='background-run']").at(-1)!;
   expect(runToggle().classList.contains("chip")).toBe(true);
-  expect(runToggle().textContent).toBe("run · runningIM conversation");
+  expect(runToggle().textContent).toBe("IM conversation");
   expect(detail().querySelector(".run-model")!.textContent).toBe("claude-xmedium");
   expect(detail().querySelector(".run-note")!.textContent).toMatch(/^fresh · \d+s$/);
   expect(detail().hidden).toBe(true);
   runToggle().onclick?.();
   expect(runToggle().hasAttribute("data-open")).toBe(true);
   renderBackgroundRun({ ...run, state: "succeeded", finishedAt: 142_001 });
-  expect(runToggle().textContent).toBe("run · succeededIM conversation");
+  expect(runToggle().textContent).toBe("IM conversation");
   expect(runToggle().getAttribute("aria-expanded")).toBe("true");
   expect(detail().hidden).toBe(false);
   expect(detail().querySelector(".run-note")!.textContent).toBe("fresh · 142s");
@@ -627,7 +626,7 @@ describe("tail follow across the final render", () => {
     expect(atEnd()).toBe(true);
   });
 
-  it("leaves a reader who scrolled up where they are while the reply streams and lands", () => {
+  it("leaves a reader who scrolled up where they are while the reply types and lands", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       chat.appendTurn("user", "go", false, 1);
@@ -638,9 +637,8 @@ describe("tail follow across the final render", () => {
       frame();
       const before = pane.scrollHeight;
       chat.appendDelta("More. ".repeat(20));
-      vi.advanceTimersByTime(STREAM_PAINT_MS); // the coalesced paint of the second delta
       frame();
-      expect(pane.scrollHeight).toBeGreaterThan(before);
+      expect(pane.scrollHeight).toBe(before); // the typing mark does not grow with the text
       chat.completeTurn(undefined, { completedAt: 3, durationMs: 1, tokens: 1 });
       frame();
       expect(top).toBe(100);
@@ -707,7 +705,6 @@ describe("tail follow across the final render", () => {
       frame();
       expect(button.hasAttribute("data-show")).toBe(true);
       chat.appendDelta("More. ".repeat(20));
-      vi.advanceTimersByTime(STREAM_PAINT_MS);
       mutated();
       expect(frames).toHaveLength(0);
       chat.completeTurn("Looking at it. Done.".repeat(40), { completedAt: 2, durationMs: 1, tokens: 1 });
@@ -723,10 +720,9 @@ describe("tail follow across the final render", () => {
       pane.scrollTop = 100;
       frame();
       expect(button.hasAttribute("data-unread")).toBe(false);
-      const tail = pane.lastElementChild;
       chat.completeTurn("Streaming. Final.".repeat(40), { completedAt: 5, durationMs: 1, tokens: 1 });
       frame();
-      expect(pane.lastElementChild).not.toBe(tail);
+      expect(pane.lastElementChild!.previousElementSibling!.textContent).toContain("steered in");
       expect(button.hasAttribute("data-unread")).toBe(false);
 
       chat.appendTurn("user", "from another tab", false, 6);
@@ -1074,7 +1070,7 @@ describe("the turn's bubble", () => {
   const details = () => bubble().children.find((el) => el.classList.contains("chip-details"))!.children;
   const stepsChip = () => chipRow().querySelector("[data-kind='activity']")!;
   /** The bubble's parts, top to bottom, by the class that names each. */
-  const parts = () => bubble().children.map((el) => ["chip-row", "chip-details", "stream", "md", "message-tools"].find((c) => el.classList.contains(c)) ?? el.className);
+  const parts = () => bubble().children.map((el) => ["chip-row", "chip-details", "reply-face", "typing", "md", "message-tools"].find((c) => el.classList.contains(c)) ?? el.className);
   const run = (runId: string, over: Partial<import("../../core/types.js").BackgroundRun> = {}) => ({
     runId, taskId: "t", taskName: runId, state: "running" as const, targetSessionId: null, sessionMode: "fresh" as const,
     prompt: "go", queuedAt: 1, startedAt: 1, finishedAt: null, queuedMessages: 0, ...over,
@@ -1239,7 +1235,7 @@ describe("the turn's bubble", () => {
     activity.renderBackgroundRun(run("r2"));
     expect(chips()).toEqual(["topic-tag", "background-run"]);
     expect(chipRow().children[0]!.classList.contains("mb-1.5")).toBe(false);
-    expect(parts()).toEqual(["chip-row", "chip-details", "md", "message-tools"]);
+    expect(parts()).toEqual(["chip-row", "chip-details", "reply-face", "md", "message-tools"]);
   });
 
   it("tags a reply naming no topic by the open item holding the run its callback is about", async () => {
@@ -1272,7 +1268,7 @@ describe("the turn's bubble", () => {
     expect(kinds()).toEqual(["time", "user", "assistant", "assistant"]);
     expect("pending" in bubble().dataset).toBe(false);
     expect(chips()).toEqual(["topic-tag", "system", "activity"]);
-    expect(parts()).toEqual(["chip-row", "chip-details", "md", "message-tools"]);
+    expect(parts()).toEqual(["chip-row", "chip-details", "reply-face", "md", "message-tools"]);
     expect(bubble().children.find((el) => el.classList.contains("md"))!.textContent.trim()).toBe("Done.");
     // The steps chip says the count, not an outcome; its detail is the log, closed.
     expect(stepsChip().textContent).toMatch(/^1 step · \d+s$/);
@@ -1304,11 +1300,35 @@ describe("the turn's bubble", () => {
     expect(bubble().textContent).toContain("Fixed.");
   });
 
-  it("streams the reply's text under the chip row, and moves it to the log at a tool boundary", () => {
+  it("types from the turn's start, lands the reply whole with its rise, and leaves no bubble for a turn that did nothing", () => {
+    chat.appendTurn("user", "go", false, 1);
+    chat.startTurn();
+    expect(kinds()).toEqual(["time", "user", "assistant"]);
+    expect(parts()).toEqual(["reply-face", "typing"]);
+    chat.appendDelta("Half a sen");
+    expect(bubble().textContent).toBe("");
+    // A message delivered mid-turn closes the bubble; the turn types on under it.
+    chat.appendTurn("user", "steer", false, 1);
+    chat.appendStatusLine("Context compacted", 1);
+    expect(kinds()).toEqual(["time", "user", "user", "status", "assistant"]);
+    expect(parts()).toEqual(["reply-face", "typing"]);
+    chat.completeTurn("Whole.", { completedAt: 2, durationMs: 1, tokens: 1 });
+    expect(parts()).toEqual(["reply-face", "md", "message-tools"]);
+    expect("rise" in bubble().children.find((el) => el.classList.contains("md"))!.dataset).toBe(true);
+    chat.appendTurn("user", "again", false, 3);
+    chat.startTurn();
+    chat.completeTurn("", { completedAt: 4, durationMs: 1, tokens: 1 });
+    expect(kinds()).toEqual(["time", "user", "user", "status", "assistant", "user"]);
+    // A snapshot of a running turn types too.
+    chat.renderSnapshot([{ role: "user", text: "go", at: 1 }], "streaming", []);
+    expect(parts()).toEqual(["reply-face", "typing"]);
+  });
+
+  it("types under the chip row while the text streams, and moves it to the log at a tool boundary", () => {
     callback("r1");
     chat.appendDelta("Looking");
-    expect(parts()).toEqual(["chip-row", "chip-details", "stream"]);
-    expect(bubble().textContent).toContain("Looking");
+    expect(parts()).toEqual(["chip-row", "chip-details", "reply-face", "typing"]);
+    expect(bubble().textContent).not.toContain("Looking");
     chat.finalizeStreaming();
     activity.activityToolStart(1, "c1", "bash", {});
     activity.activityToolEnd("c1", false, "ok");
@@ -1316,10 +1336,10 @@ describe("the turn's bubble", () => {
     const log = details().at(-1)!;
     expect(log.querySelectorAll("[data-kind='progress']").map((r) => r.textContent)).toEqual(["Looking"]);
     chat.appendDelta("Done");
-    expect(parts()).toEqual(["chip-row", "chip-details", "stream"]);
+    expect(parts()).toEqual(["chip-row", "chip-details", "reply-face", "typing"]);
     chat.completeTurn("Done.", { completedAt: 5, durationMs: 1000, tokens: 1 });
     expect(stepsChip().textContent).toMatch(/^2 steps · \d+s$/);
-    expect(parts()).toEqual(["chip-row", "chip-details", "md", "message-tools"]);
+    expect(parts()).toEqual(["chip-row", "chip-details", "reply-face", "md", "message-tools"]);
     expect(kinds()).toEqual(["assistant"]);
   });
 
@@ -1403,11 +1423,11 @@ describe("the turn's bubble", () => {
     // A step whose goal is not on screen: a closed bubble of its own, above the turn in flight.
     activity.renderBackgroundRun(run("lost", { goalId: "g2", byPier: true }));
     chat.completeTurn("Report.");
-    expect(names(launched)).toEqual(["run · runningroot", "run · runningreview"]);
+    expect(names(launched)).toEqual(["root", "review"]);
     expect(launched.children.find((el) => el.classList.contains("chip-details"))!.children).toHaveLength(3);
     expect(chips()).toEqual(["system"]);
     const lone = pane().querySelectorAll("[data-kind='assistant']").at(-2)!;
-    expect(names(lone)).toEqual(["run · runninglost"]);
+    expect(names(lone)).toEqual(["lost"]);
     expect("pending" in lone.dataset).toBe(false);
     expect(bubble().children.find((el) => el.classList.contains("md"))!.textContent.trim()).toBe("Report.");
   });
@@ -1437,13 +1457,13 @@ describe("the turn's bubble", () => {
     const tail = bubble();
     // No turn in flight: the resume the lead's wave triggered lands while the tail is another topic's.
     activity.renderBackgroundRun(run("milestone", { taskId: "prompts", byPier: true, state: "succeeded", finishedAt: 9 }));
-    expect(names(launched)).toEqual(["run · runninglead", "run · succeededmilestone"]);
-    expect(names(tail)).toEqual(["run · runningtwitter"]);
+    expect(names(launched)).toEqual(["lead", "milestone"]);
+    expect(names(tail)).toEqual(["twitter"]);
     // Its callback and the reply to it are a bubble of their own, below.
     callback("milestone");
     chat.completeTurn("<silent>milestone</silent>\n<open>prompts — integrated</open>");
     expect(chips()).toEqual(["topic-tag", "system"]);
-    expect(names(tail)).toEqual(["run · runningtwitter"]);
+    expect(names(tail)).toEqual(["twitter"]);
   });
 
   it("places a lead's milestone resume with the lead's run on a reload, not on the reply above its callback", () => {
@@ -1461,8 +1481,8 @@ describe("the turn's bubble", () => {
       run("milestone", { taskId: "prompts", byPier: true, queuedAt: 6 }),
     ]);
     const [first, second] = pane().querySelectorAll("[data-kind='assistant']");
-    expect(first!.querySelectorAll("[data-kind='background-run']").map((c) => c.textContent)).toEqual(["run · runninglead", "run · runningmilestone"]);
-    expect(second!.querySelectorAll("[data-kind='background-run']").map((c) => c.textContent)).toEqual(["run · runningtwitter"]);
+    expect(first!.querySelectorAll("[data-kind='background-run']").map((c) => c.textContent)).toEqual(["lead", "milestone"]);
+    expect(second!.querySelectorAll("[data-kind='background-run']").map((c) => c.textContent)).toEqual(["twitter"]);
   });
 
   it("shows angle brackets in a reply as written, in text and in code, and never as markup", () => {
@@ -1535,7 +1555,7 @@ describe("the turn's bubble", () => {
     expect(chips(empty)).toEqual(["activity"]);
     expect(chips(bare)).toEqual(["system", "activity"]); // the restart input is its cause
     for (const bubble of [empty, bare]) {
-      expect(bubble!.querySelector(".md, .stream")).toBeNull();
+      expect(bubble!.querySelector(".md, .typing")).toBeNull();
       expect("pending" in bubble!.dataset).toBe(false);
     }
     expect(partial!.textContent).toContain("Half an answer");
