@@ -102,7 +102,7 @@ updates this document.
   bubble's bottom corner on the speaker's side at 4px. A speech bubble is at most
   `min(75%, 680px)` of the column, the user's on the right; a reply holding a
   fenced block or a table takes the column, and on a phone a reply takes it
-  less its face's side. The bot's face (`.bot-face`, 1.75rem) hangs at the
+  less its face's side. The bot's face (`.bot-face`, 2.25rem) hangs at the
   bottom-left of the last reply in a run of replies, never beside the others.
 - Assistant replies: solid reading surface. A fenced code block keeps its lines and scrolls sideways in its own box; a table scrolls sideways in its own box, columns as wide as
   their text up to a bounded cell, an edge shade on the side with more; a

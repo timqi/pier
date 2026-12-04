@@ -766,7 +766,7 @@ main {
    bottom corner on the speaker's side, and for the bot, its face hung beside it. */
 #turns {
   --bubble-max: min(75%, 680px);
-  --reply-face: 1.75rem;
+  --reply-face: 2.25rem;
 }
 #turns > [data-kind="user"] {
   margin-left: auto;
