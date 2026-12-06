@@ -768,6 +768,8 @@ main {
   --bubble-max: min(75%, 680px);
   --reply-face: 2.25rem;
 }
+/* A phone's column is narrow: the face gives its width back to the reply. */
+@media (width < 48rem) { #turns { --reply-face: 1.75rem; } }
 #turns > [data-kind="user"] {
   margin-left: auto;
   /* Half the accent's tint: a bubble is told from a reply by its edge and its
