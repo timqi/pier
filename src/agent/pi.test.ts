@@ -173,12 +173,19 @@ describe("a chat command's answer", () => {
     expect(await s.pendingSystemInputs()).toEqual([]);
   });
 
-  it("is left to Pi's own message when no turn runs", async () => {
-    const { session: s } = session();
+  it("is left to Pi's own message when no turn runs, which opens no turn", async () => {
+    const { fake, session: s } = session();
     const seen: SessionEventPayload[] = [];
     s.subscribe((event) => seen.push(event));
-    await s.systemInput("nothing running", { kind: "chat-command", command: "stop" }, "append");
+    const origin = { kind: "chat-command", command: "stop" } as const;
+    await s.systemInput("nothing running", origin, "append");
     expect(seen).toEqual([]);
+    fake.emit({ type: "message_start", message: { role: "custom", ...(fake.custom[0] as object), timestamp: 2 } as PiMessage });
+    expect(seen).toEqual([{ type: "system-input", text: "nothing running", origin, at: 2 }]);
+    // Drained into a running turn, the same kind of message does open one.
+    fake.pi.isStreaming = true;
+    fake.emit({ type: "message_start", message: { role: "user", content: "next", timestamp: 3 } as PiMessage });
+    expect(seen.slice(1)).toEqual([{ type: "turn-start" }, { type: "user-message", text: "next" }]);
   });
 
   it("is taken when its session's file cannot be written, and the write's failure is told as such", async () => {
