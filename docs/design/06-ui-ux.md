@@ -128,7 +128,8 @@ updates this document.
   hover or an open detail, lighter than the topic tag, whose fill is the row's
   one badge of belonging — and its state glyph is its one colour (a failed
   callback a red ×, an interrupted one amber, running sky with a still dot);
-  a run chip opens the run's session, the others their detail; the count of chips
+  a run chip and a callback that is its session's own reply open the run's
+  session, the others their detail; the count of chips
   is the count of things that happened, and no chip summarises the others.
   A chip says only what its glyph cannot: a run that succeeded or is running
   is the glyph and the name, grey with a green check or the sky dot; a cause is
@@ -146,8 +147,9 @@ updates this document.
   failed, interrupted or in-flight chip is not folded.
 - A chip is a button (Enter/Space, a visible focus ring; on touch a 44px
   hit area that does not grow the chip and stays under a neighbouring chip's
-  face and a link's or code span's). A run chip opens the run's session; a
-  cause or steps chip is its fold (`aria-expanded`), whose open state is
+  face and a link's or code span's). A run chip and an `ownReply` callback
+  open the run's session; any other cause or steps chip is its fold
+  (`aria-expanded`), whose open state is
   the hover fill, laying its detail — the cause's neutral card, the steps
   log — under the row, at the bubble's width, in chip order. Every chip
   starts closed and opens only by its own click, closing any other open chip in its row — one detail per bubble,

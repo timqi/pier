@@ -641,14 +641,16 @@ function noteCallbackCwd(cwd: string | undefined): void {
 
 /** Callbacks and delegations are a cause chip of the turn that answers them,
  *  opening to the exchange: the exchange is the reading, the chip its receipt.
- *  A seed folds into its session's divider. A chat command's answer is what
- *  the user asked to see, so it is a standalone open card and never a turn's. */
+ *  A callback whose result is its run session's own reply opens that session
+ *  instead. A seed folds into its session's divider. A chat command's answer is
+ *  what the user asked to see, so it is a standalone open card and never a turn's. */
 
 export function appendSystemInput(text: string, origin: SystemInputOrigin): void {
   const kindKey = origin.kind === "task-message" ? origin.messageKind : origin.kind;
   const [glyph, label, cls] = INPUT_KIND[kindKey] ?? [CornerDownLeft, kindKey.replace("_", " "), "text-cyan-700"];
   sealActivity();
   const state = origin.kind === "task-callback" ? origin.state : undefined;
+  const opens = origin.kind === "task-callback" && origin.ownReply ? origin.sourceSessionId : null;
   const card = runCard(state ? STATE_STYLE[state].edge : "border-l-cyan-500");
   const [meta, body] = splitMetaBlock(withoutLanguage(text));
   // A result is the child's reply, so it reads as one; what was sent stays as sent.
@@ -702,12 +704,13 @@ export function appendSystemInput(text: string, origin: SystemInputOrigin): void
       ...(word ? { label: word } : {}),
       ...(name ? { name } : {}),
       title: [label, state, name].filter(Boolean).join(" \u00b7 "),
-    }, card);
+    }, opens ? undefined : card);
+    if (opens) cause.onclick = () => deps.select(opens);
     Object.assign(cause.dataset, { kind: "system", cause: "" });
     if (state) cause.dataset.state = state;
     // The reply's topic when it names none (topics.ts `tagReply`).
     if (origin.kind === "task-callback") cause.dataset.runs = (origin.runIds ?? [origin.runId]).join(",");
-    chipInto(cause, card);
+    chipInto(cause, opens ? null : card);
   }
   scrollBottom();
 }

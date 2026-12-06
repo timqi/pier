@@ -62,6 +62,11 @@ const oneRun = (run: TaskRun): { source: SystemInputSource; state: TaskRun["stat
   return { source: runSource(run), state: run.state, ...(cwd ? { cwd } : {}) };
 };
 
+/** The callback's result is the run session's last reply as the session shows it: an agent's
+ *  success, not a goal's end (goalLine, the worker's conclusion) or an error Pier wrote. */
+const ownReply = (run: TaskRun, goal: Goal | undefined): boolean =>
+  run.state === "succeeded" && run.result?.type === "agent" && !!run.targetSessionId && run.targetSessionId !== "console" && !goal?.outcome;
+
 /** Heads a milestone resume's prompt: the lead's reply is what its supervisor reads. */
 export const MILESTONE = "[Pier: the last result owed to you follows; nothing else is running. Your reply is the milestone your supervisor reads.]";
 
@@ -167,19 +172,23 @@ export class TaskCallbacks {
       reload: (id) => this.store.getRun(id),
       save: (run) => { this.store.saveRun(run); },
       changed,
-      input: (runs) => ({
-        text: this.text(runs),
-        origin: {
-          kind: "task-callback",
-          taskId: runs[0]!.taskId,
-          runId: runs[0]!.id,
-          sourceSessionId: runs[0]!.targetSessionId,
-          runIds: runs.map((run) => run.id),
-          // Only for one run: a batch's caption would attribute every result
-          // to the first run's name, model and directory.
-          ...(runs.length === 1 ? oneRun(runs[0]!) : {}),
-        },
-      }),
+      input: (runs) => {
+        const goals = runs.map((run) => (run.goalId ? this.store.getGoal(run.goalId) : undefined));
+        return {
+          text: this.text(runs, goals),
+          origin: {
+            kind: "task-callback",
+            taskId: runs[0]!.taskId,
+            runId: runs[0]!.id,
+            sourceSessionId: runs[0]!.targetSessionId,
+            runIds: runs.map((run) => run.id),
+            // Only for one run: a batch's caption would attribute every result
+            // to the first run's name, model and directory.
+            ...(runs.length === 1 ? oneRun(runs[0]!) : {}),
+            ...(runs.length === 1 && ownReply(runs[0]!, goals[0]) ? { ownReply: true as const } : {}),
+          },
+        };
+      },
       abandoned: (run, sessionId, why) => unreachable(sessionId, `the result of "${run.context.definition.name}"`, why),
       milestone,
     });
@@ -210,9 +219,9 @@ export class TaskCallbacks {
     await this.outbox.deliver(sessionId, batch);
   }
 
-  private text(runs: TaskRun[]): string {
-    const sections = runs.map((run) => {
-      const goal = run.goalId ? this.store.getGoal(run.goalId) : undefined;
+  private text(runs: TaskRun[], goals: (Goal | undefined)[]): string {
+    const sections = runs.map((run, i) => {
+      const goal = goals[i];
       const root = goal?.outcome ? this.store.getRun(goal.rootRunId) : undefined;
       // A goal's end is the worker's context, as goalBody relays its conclusion, not the reviewer's.
       const worker = root?.targetSessionId && run.targetSessionId !== root.targetSessionId ? this.store.latestRunForTarget(root.targetSessionId) : undefined;

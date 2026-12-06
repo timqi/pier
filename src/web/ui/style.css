@@ -840,8 +840,8 @@ main {
   padding-block: 0.625rem;
 }
 /* The chip row (chat.ts chipSlots): the reply's process, one chip per cause,
-   steps group and run, at the top of its bubble. A run chip opens the run's
-   session; the others open their detail (turn-activity.ts chip), which lies
+   steps group and run, at the top of its bubble. A run chip and an `ownReply`
+   callback open the run's session; the others open their detail (turn-activity.ts chip), which lies
    under the row while the chip wears its hover fill. A bubble of chips alone
    keeps the reply's material. */
 /* The topic tag is the row's one filled label; the process chips are flat grey

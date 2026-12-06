@@ -1,6 +1,7 @@
 // What a turn did besides speak: the per-turn Activity group (thinking + tool
 // steps) and the background runs, rendered as chips in the reply bubble's chip
-// row (chat.ts): a run chip opens the run's session, the others fold over their detail.
+// row (chat.ts): a run chip opens the run's session, as does a callback that is
+// its session's own reply; the others fold over their detail.
 
 import { Check, Clock, Minus, Pause, RefreshCcw, X, type IconNode } from "lucide";
 import { icon } from "./icons.js";
@@ -136,7 +137,7 @@ export function runHead(o: RunHead): HTMLElement {
 // A replayed steps log fetches its detail on the first one.
 
 /** What a chip says; a chip re-painted keeps its element, detail and state.
- *  A run chip is drawn without a detail: it navigates, it does not fold. */
+ *  A run chip or an `ownReply` callback is drawn without a detail: it navigates, it does not fold. */
 interface ChipSpec {
   /** The chip's one colour: the text is grey metadata whatever the state. */
   glyph?: Element;

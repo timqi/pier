@@ -1725,6 +1725,22 @@ describe("task service", () => {
     // The relay's next move is a deep link to the session that did the work;
     // without this line finding it costs the reader another tool call.
     expect(session.systemInputs.at(-1)!.text).toContain(`Run: ${run.id} / Session: worker-1`);
+    // Its result is worker-1's last reply as worker-1 shows it: the card may open the session instead.
+    expect(session.systemInputs.at(-1)!.origin).toMatchObject({ sourceSessionId: "worker-1", ownReply: true });
+  });
+
+  it("marks no failed run's callback as its session's own reply: the error is Pier's, not the session's", async () => {
+    const { cwd, service, session, factory } = setup();
+    vi.mocked(factory.create).mockResolvedValueOnce(fakeSession("worker-2", { error: "provider 529: overloaded" }));
+    const task = await service.handle({
+      operation: "run",
+      task: { name: "flaky", action: { type: "agent", session: { mode: "fresh", cwd }, prompt: "Try", launch: { model: "test/model" } } },
+    }, "s1") as RunSummary;
+    const run = await service.waitForRun(task.runId);
+    expect(run.state).toBe("failed");
+    await vi.waitFor(() => expect(service.getRun(run.id).callbackState).toBe("delivered"));
+    expect(session.systemInputs.at(-1)!.origin).toMatchObject({ sourceSessionId: "worker-2", state: "failed" });
+    expect(session.systemInputs.at(-1)!.origin).not.toHaveProperty("ownReply");
   });
 
   it("batches pending callbacks for one session into a single input", async () => {

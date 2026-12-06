@@ -307,9 +307,13 @@ Screen. Composed in `main.ts` as a second consumer of the event stream.
   bubble; other bubbles keep theirs). A run chip has no detail: its click
   opens the run's session (`select`), where its prompt, model and stop are;
   with no session yet or none to open (`console`) it is disabled, a queued
-  one's clock and `queued` saying why without a tooltip. A run's follow-ups
-  still waiting for delivery (`queuedMessages`) show nowhere on the web; one
-  delivered shows in the run's session. Off the conversation (a run's
+  one's clock and `queued` saying why without a tooltip. A callback whose
+  origin carries `ownReply` (its result is the run session's own last reply)
+  has no detail either: its click opens that session. Every other callback —
+  a goal's end, a failure, a batch, a group, a sessionless run — folds over
+  its card; so do a delegation, a task message and a restart. A run's
+  follow-ups still waiting for delivery (`queuedMessages`) show nowhere on
+  the web; one delivered shows in the run's session. Off the conversation (a run's
   session), the steps chip of the pane's one bubble opens by itself while
   its turn runs, live
   or replayed, its log (`data-tall`) the pane's height; closed by the
@@ -321,8 +325,8 @@ Screen. Composed in `main.ts` as a second consumer of the event stream.
   badge (each part only when recorded; below md a tiered badge without its id,
   its tooltip has it) and `<id8>` — the other session's id, a link to it, else
   the run id as text — are a cause card's head, never a chip's; that head drops
-  the chip's glyph and `kind · state`. A callback's body is the child's
-  reply rendered as chat markdown (files route against the child session,
+  the chip's glyph and `kind · state`. A folding callback's body is the
+  child's reply rendered as chat markdown (files route against the child session,
   relative paths against its cwd); a delegation's prompt and a task
   message stay plain text. The steps log: thinking,
   progress, tool rows; a tool row previews its arguments as a lone key's

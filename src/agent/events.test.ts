@@ -614,6 +614,15 @@ describe("toChatTurns", () => {
     expect(toChatTurns([{ role: "custom", customType: "pier.system-input", content: "go", details: { ...delegation, cwd: "/home/u/wt" } }])[0]?.origin).toEqual(delegation);
   });
 
+  it("keeps a callback's ownReply only as true, and on a callback only — it lets the card open a session", () => {
+    const origin = { kind: "task-callback" as const, taskId: "t1", runId: "r1", sourceSessionId: "s2" };
+    const read = (details: object) => toChatTurns([{ role: "custom", customType: "pier.system-input", content: "done", details }])[0]?.origin;
+    expect(read({ ...origin, ownReply: true })).toEqual({ ...origin, ownReply: true });
+    for (const bad of ["true", 1, false]) expect(read({ ...origin, ownReply: bad })).toEqual(origin);
+    const delegation = { ...origin, kind: "task-delegation" as const };
+    expect(read({ ...delegation, ownReply: true })).toEqual(delegation);
+  });
+
   it("keeps activity from an aborted run as a text-less turn", () => {
     const turns = toChatTurns([
       { role: "user", content: "go" },

@@ -214,8 +214,23 @@ it("shows a callback without the language stamp the model reads", () => {
   expect(card().textContent).not.toContain("lang=zh");
 });
 
-it("folds a callback to state and name; the detail carries model, ids and the text, and opens on the chip", () => {
+it("draws a callback whose result is its session's own reply as a chip that opens it, with no detail of its own", () => {
   chat.appendSystemInput('Task "fix it" finished with state: succeeded\nrun r1\n\nAll green.', {
+    kind: "task-callback", taskId: "t1", runId: "run45678xyz", sourceSessionId: "s-run",
+    source: { taskName: "fix it", tier: "balanced", model, thinking: "high" }, state: "succeeded", ownReply: true,
+  });
+  expect(line()).toBe("fix it");
+  expect(toggle().localName).toBe("button"); // Enter and Space are the browser's
+  expect(toggle().getAttribute("type")).toBe("button");
+  expect(toggle().hasAttribute("aria-expanded")).toBe(false);
+  expect(bubble().querySelector(".chip-details")!.children).toHaveLength(0);
+  toggle().onclick?.();
+  expect(select).toHaveBeenLastCalledWith("s-run");
+  expect(toggle().hasAttribute("data-open")).toBe(false);
+});
+
+it("folds a callback that says more than its session (a goal's end) to state and name; the detail carries model, ids and the text", () => {
+  chat.appendSystemInput('Goal: merged after 1 review round\nTask "fix it" finished with state: succeeded\nrun r1\n\nAll green.', {
     kind: "task-callback", taskId: "t1", runId: "run45678xyz", sourceSessionId: "s-run",
     source: { taskName: "fix it", tier: "balanced", model, thinking: "high" }, state: "succeeded",
   });
@@ -232,18 +247,27 @@ it("folds a callback to state and name; the detail carries model, ids and the te
     .toEqual([["run-tier", "balanced"], ["run-model-id", "claude-x"], ["run-thinking", "high"]]);
   expect(badge.getAttribute("title")).toBe("Tier balanced · anthropic / claude-x · Reasoning high");
   expect(body().textContent.trim()).toBe("All green.");
-  expect(toggle().localName).toBe("button"); // Enter and Space are the browser's
-  expect(toggle().getAttribute("type")).toBe("button");
   expect(toggle().getAttribute("aria-expanded")).toBe("false");
   toggle().onclick?.();
   expect(toggle().hasAttribute("data-open")).toBe(true);
   expect(toggle().getAttribute("aria-expanded")).toBe("true");
   expect(detail().hidden).toBe(false);
+  expect(select).not.toHaveBeenCalled();
   detail().querySelector(".run-session")!.onclick?.();
   expect(select).toHaveBeenLastCalledWith("s-run");
   toggle().onclick?.();
   expect(toggle().hasAttribute("data-open")).toBe(false);
   expect(detail().hidden).toBe(true);
+});
+
+it("folds a failed run's callback over the error Pier wrote, which its session never shows", () => {
+  chat.appendSystemInput('Task "deploy" finished with state: interrupted\nrun r2\n\nPier restarted while the run was active', {
+    kind: "task-callback", taskId: "t2", runId: "run2", sourceSessionId: "s-deploy", source: { taskName: "deploy" }, state: "interrupted",
+  });
+  expect(toggle().getAttribute("aria-expanded")).toBe("false");
+  expect(detail().querySelector(".run-failure")!.textContent).toBe("Pier restarted while the run was active");
+  toggle().onclick?.();
+  expect(select).not.toHaveBeenCalled();
 });
 
 it("renders a callback's result as markdown, its local images through the files route, and leaves a delegation's prompt as sent", () => {

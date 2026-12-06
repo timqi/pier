@@ -85,7 +85,7 @@ function systemOrigin(message: PiMessage): SystemInputOrigin | null {
   if (message.role !== "custom" || message.customType !== "pier.system-input") return null;
   const value = message.details;
   if (!value || typeof value !== "object") return null;
-  const { source: raw, cwd, ...origin } = value as Record<string, unknown>;
+  const { source: raw, cwd, ownReply, ...origin } = value as Record<string, unknown>;
   if (origin.kind === "session-seed") {
     const { reason, previousSessionId } = origin;
     return (reason === "first" || reason === "idle" || reason === "lost" || reason === "full" || reason === "new") &&
@@ -125,6 +125,7 @@ function systemOrigin(message: PiMessage): SystemInputOrigin | null {
     ...origin,
     ...(source ? { source } : {}),
     ...(origin.kind === "task-callback" && typeof cwd === "string" && cwd.startsWith("/") ? { cwd } : {}),
+    ...(origin.kind === "task-callback" && ownReply === true ? { ownReply } : {}),
   };
   if (origin.kind === "task-delegation" || origin.kind === "task-callback") {
     return shape as SystemInputOrigin;

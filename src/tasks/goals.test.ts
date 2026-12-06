@@ -694,6 +694,8 @@ describe("a goal", () => {
     await vi.waitFor(() => expect(callbacks()).toHaveLength(1));
     expect(store.getGoal("g1")).toMatchObject({ outcome: "done", step: "merge" });
     expect(callbacks()[0]).toMatch(/^Goal: merged after 1 review round\n/);
+    // The goal line is the callback's, not the session's: its card folds over it.
+    expect(sessions.get("main")!.systemInputs.find((i) => i.origin.kind === "task-callback")!.origin).not.toHaveProperty("ownReply");
     expect(sessions.get("w")!.systemInputs).toEqual([]);
     service.stop();
   });

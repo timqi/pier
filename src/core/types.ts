@@ -153,6 +153,10 @@ export type SystemInputOrigin = {
   /** Where the run worked, on a callback about one run: the result's relative
    *  paths are relative to it, not to the recipient's cwd. */
   cwd?: string;
+  /** On a callback about one run whose result is its session's own last reply,
+   *  nothing added (no goal's end, no error): the session shows it, so a card
+   *  may open the session instead of repeating it. */
+  ownReply?: true;
 } | {
   kind: "task-message";
   taskId: string;
