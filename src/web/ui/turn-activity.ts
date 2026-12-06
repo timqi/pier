@@ -1,6 +1,6 @@
 // What a turn did besides speak: the per-turn Activity group (thinking + tool
 // steps) and the background runs, rendered as chips in the reply bubble's chip
-// row (chat.ts), each chip its own fold over its detail.
+// row (chat.ts): a run chip opens the run's session, the others fold over their detail.
 
 import { Check, Clock, Minus, Pause, RefreshCcw, X, type IconNode } from "lucide";
 import { icon } from "./icons.js";
@@ -48,8 +48,6 @@ interface RunHead {
   taskName?: string;
   /** What the run worked on, as it recorded it: one badge, `tier · id · level`. */
   model?: RunModel;
-  /** Plain facts between the name and the ids: mode, duration. */
-  note?: string;
   /** Absent on a card no run produced (a session seed). */
   runId?: string;
   /** The session doing the work when it is not this one; "console" is nobody. */
@@ -112,7 +110,6 @@ export function runHead(o: RunHead): HTMLElement {
     head.append(h("span", "run-model-line flex-none", badge));
   }
   const meta = h("div", "run-meta ml-auto flex min-w-0 flex-wrap items-center gap-x-2 font-mono");
-  if (o.note) meta.append(h("span", "run-note flex-none", o.note));
   // The run id is text; the indigo session chip is the link. What each is
   // stays in its tooltip.
   if (o.runId) {
@@ -132,25 +129,26 @@ export function runHead(o: RunHead): HTMLElement {
 }
 
 // --- chips ------------------------------------------------------------------------
-// A chip is its fold: the button naming one thing the turn did, and while open
-// its detail lies under the chip row. Every chip starts closed and opens only
-// by its own click, closing any other open chip in its row: one detail per bubble;
-// a run's session opens its running steps (ensureActivity).
+// A chip with a detail is its fold: the button naming one thing the turn did,
+// and while open its detail lies under the chip row. Every chip starts closed
+// and opens only by its own click, closing any other open chip in its row: one
+// detail per bubble; a run's session opens its running steps (ensureActivity).
 // A replayed steps log fetches its detail on the first one.
 
-/** What a chip says; a chip re-painted keeps its element, detail and state. */
+/** What a chip says; a chip re-painted keeps its element, detail and state.
+ *  A run chip is drawn without a detail: it navigates, it does not fold. */
 interface ChipSpec {
+  /** The chip's one colour: the text is grey metadata whatever the state. */
   glyph?: Element;
   /** Absent where the glyph says it all (a run that succeeded, a callback's kind). */
   label?: string;
-  labelCls: string;
-  /** The run's name, in the bubble's type. */
+  /** The run's name. */
   name?: string;
   /** The whole sentence the glyph and the name stand for. */
   title?: string;
 }
 
-const CHIP_CLASS = "chip run-label inline-flex max-w-full items-center gap-1 text-left";
+const CHIP_CLASS = "chip inline-flex max-w-full items-center gap-1 text-left text-[11px] text-neutral-500";
 const chipDetails = new WeakMap<Element, HTMLElement>();
 const lazyLoaders = new WeakMap<Element, () => void>();
 
@@ -168,12 +166,11 @@ export function chip(o: ChipSpec, detail?: HTMLElement): HTMLElement {
 }
 
 export function paintChip(el: HTMLElement, o: ChipSpec): void {
-  el.className = `${CHIP_CLASS} ${o.labelCls}`;
   if (o.title) el.title = o.title;
   el.replaceChildren(
     ...(o.glyph ? [o.glyph] : []),
-    ...(o.label ? [h("span", "flex-none font-semibold", o.label)] : []),
-    ...(o.name ? [h("span", "chip-name min-w-0 truncate font-medium text-neutral-800", o.name)] : []),
+    ...(o.label ? [h("span", "flex-none", o.label)] : []),
+    ...(o.name ? [h("span", "chip-name min-w-0 truncate", o.name)] : []),
   );
 }
 
@@ -216,54 +213,32 @@ export const stateGlyph = (state: BackgroundRun["state"]): HTMLElement | SVGElem
 export const stateWord = (state: BackgroundRun["state"]): { label?: string } =>
   state === "succeeded" || state === "running" ? {} : { label: state };
 
-/** A chip's text: a success is grey metadata, its glyph the one green; the rest keep their state colour. */
-export const chipTone = (state: BackgroundRun["state"]): string =>
-  state === "succeeded" ? "text-neutral-500" : STATE_STYLE[state].label;
-
 const runChips = new Map<string, HTMLElement>();
 
-/** The chip's detail, drawn once and re-headed on every status: a reader who
- *  opened it must not watch it snap shut when the run moves on. */
-const runDetails = new WeakMap<HTMLElement, { card: HTMLElement; prompt: HTMLElement | null }>();
-
+/** A run chip opens the run's session, where its prompt, model and stop are;
+ *  queued, it has none yet and does nothing, its glyph and word saying why. */
 export function renderBackgroundRun(run: BackgroundRun): void {
   // Chips leave the pane without telling us (rewind, trim); one held here
   // after the pane let go is where the trimmed DOM survives.
   for (const [id, el] of runChips) if (!el.isConnected) runChips.delete(id);
   let el = runChips.get(run.runId);
   const fresh = !el;
-  const spec = { glyph: stateGlyph(run.state), ...stateWord(run.state), labelCls: chipTone(run.state), name: run.taskName, title: `run ${run.state} · ${run.taskName}` };
+  const session = run.targetSessionId === "console" ? null : run.targetSessionId;
+  const spec = { glyph: stateGlyph(run.state), ...stateWord(run.state), name: run.taskName, title: `run ${run.state} · ${run.taskName}${run.targetSessionId === null ? " · no session yet" : ""}` };
   if (!el) {
-    const prompt = run.prompt === null ? null : runBody(run.prompt);
-    const card = runCard(STATE_STYLE[run.state].edge);
-    el = chip(spec, card);
+    el = chip(spec);
     el.dataset.kind = "background-run";
     if (run.goalId) el.dataset.goal = run.goalId;
     el.dataset.task = run.taskId;
     runChips.set(run.runId, el);
-    runDetails.set(el, { card, prompt });
   } else paintChip(el, spec);
   el.dataset.state = run.state;
-  const seconds = Math.max(0, Math.round(((run.finishedAt ?? Date.now()) - (run.startedAt ?? run.queuedAt)) / 1000));
-  const { card, prompt } = runDetails.get(el)!;
-  card.className = runCard(STATE_STYLE[run.state].edge).className;
-  // No control on the card: the run's page, one click away on its id, is where
-  // a run is stopped.
-  const head = runHead({
-    glyph: stateGlyph(run.state),
-    label: `run · ${run.state}`,
-    labelCls: STATE_STYLE[run.state].label,
-    taskName: run.taskName,
-    note: `${run.sessionMode ?? "task"} · ${String(seconds)}s${run.queuedMessages > 0 ? ` · ${String(run.queuedMessages)} queued` : ""}`,
-    model: run,
-    runId: run.runId,
-    sessionId: run.targetSessionId,
-  });
-  card.replaceChildren(head, ...(prompt ? [prompt] : []));
+  (el as HTMLButtonElement).disabled = !session;
+  el.onclick = session ? () => deps.select(session) : null;
   // Pier launched it, not the reply at the tail: it joins the bubble of its
   // goal's latest chip, or outside a goal its task's (a lead's earlier run).
-  if (fresh && run.byPier) turns.chip(el, card, kinChips(run).at(-1)?.closest<HTMLElement>("[data-kind='assistant'], [data-kind='error']") ?? "alone");
-  else if (fresh) turns.chip(el, card, "join");
+  if (fresh && run.byPier) turns.chip(el, null, kinChips(run).at(-1)?.closest<HTMLElement>("[data-kind='assistant'], [data-kind='error']") ?? "alone");
+  else if (fresh) turns.chip(el, null, "join");
   turns.scroll();
 }
 
@@ -393,20 +368,12 @@ export function resetActivity(): void {
   runChips.clear();
 }
 
-/** The steps chip's colour names the outcome; running is sky with a still dot, like a background run. */
-const STATUS_STYLE: Record<ActivityStatus, string> = {
-  running: "text-sky-700",
-  done: "text-neutral-500",
-  failed: "text-red-600",
-  interrupted: "text-amber-700",
+/** The steps chip's glyph names the outcome in its colour; running is the sky still dot, like a background run. */
+const STATUS_ICON: Record<Exclude<ActivityStatus, "running" | "done">, [IconNode, string]> = {
+  failed: [X, "text-red-600"],
+  interrupted: [Pause, "text-amber-700"],
   // Pier's own stop cut it, and the next turn continues it: no failure.
-  restarted: "text-neutral-500",
-};
-
-const STATUS_ICON: Record<Exclude<ActivityStatus, "running" | "done">, IconNode> = {
-  failed: X,
-  interrupted: Pause,
-  restarted: RefreshCcw,
+  restarted: [RefreshCcw, "text-neutral-500"],
 };
 
 function statusIconEl(status: ActivityStatus): HTMLElement | SVGElement {
@@ -414,7 +381,8 @@ function statusIconEl(status: ActivityStatus): HTMLElement | SVGElement {
   // Done is the common case and has nothing to say — the step count is the
   // whole message, so only the states that want attention carry a glyph.
   if (status === "done") return h("span", "hidden");
-  return icon(STATUS_ICON[status], "h-3 w-3");
+  const [glyph, cls] = STATUS_ICON[status];
+  return icon(glyph, `h-3 w-3 flex-none ${cls}`);
 }
 
 /** `running`: a live turn's group, not a settled one replayed. */
@@ -423,7 +391,7 @@ function ensureActivity(ts: number, running = true): Activity {
   const statusIcon = statusIconEl("running");
   // Caps at ~10 step rows, then scrolls: an opened log can't swallow the chat.
   const rowsEl = h("div", "activity-log flex max-h-64 flex-col gap-1 overflow-y-auto overscroll-contain rounded-xl px-2 py-1.5 text-[12px] leading-normal ring-1 ring-inset ring-neutral-200 bg-black/[0.02] dark:bg-neutral-100");
-  const el = chip({ glyph: statusIcon, label: "steps", labelCls: STATUS_STYLE.running }, rowsEl);
+  const el = chip({ glyph: statusIcon, label: "steps" }, rowsEl);
   const headline = el.lastElementChild as HTMLElement;
   headline.classList.add("min-w-0", "truncate");
   el.dataset.kind = "activity";
@@ -506,7 +474,6 @@ function activityHeadline(a: Activity, status: ActivityStatus, latest?: string):
   const parts = [outcome, a.steps ? `${a.steps} step${a.steps === 1 ? "" : "s"}` : "", `${secs}s`, status === "running" ? latest : ""];
   a.headline.textContent = parts.filter(Boolean).join(" · ");
   a.chip.dataset.status = status;
-  a.chip.className = `${CHIP_CLASS} ${STATUS_STYLE[status]}`;
   const icon = statusIconEl(status);
   a.statusIcon.replaceWith(icon);
   a.statusIcon = icon;

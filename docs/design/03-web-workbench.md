@@ -297,25 +297,30 @@ Screen. Composed in `main.ts` as a second consumer of the event stream.
   group and the row that follows is the result. One reported mid-flight (a
   notify failure, a title fetch) is a bare row above the bubble, which
   stays pending, its group untouched. Replay builds the same bubbles
-  unanimated; a failed turn's steps chip is red live and replayed alike,
+  unanimated; a failed turn's steps chip wears a red × live and replayed alike,
   a tool it cut short included. A reply with no chips has no row; a
   chat command's answer is its own open card, never a turn's.
-- **Chips** (`turn-activity.ts` `chip`): each is the button (`aria-expanded`)
-  over its own detail, laid under the row in chip order — the cause's card,
-  the steps log, the run's head and prompt. Every chip starts closed and
-  opens only by its click, closing the row's other open chip (one detail
-  per bubble; other bubbles keep theirs); opened details persist across a
-  run's status updates. Off the conversation (a run's session), the steps
-  chip of the pane's one bubble opens by itself while its turn runs, live
+- **Chips** (`turn-activity.ts` `chip`): a cause or steps chip is the button
+  (`aria-expanded`) over its own detail, laid under the row in chip order —
+  the cause's card, the steps log. Every such chip starts closed and opens
+  only by its click, closing the row's other open chip (one detail per
+  bubble; other bubbles keep theirs). A run chip has no detail: its click
+  opens the run's session (`select`), where its prompt, model and stop are;
+  with no session yet or none to open (`console`) it is disabled, a queued
+  one's clock and `queued` saying why without a tooltip. A run's follow-ups
+  still waiting for delivery (`queuedMessages`) show nowhere on the web; one
+  delivered shows in the run's session. Off the conversation (a run's
+  session), the steps chip of the pane's one bubble opens by itself while
+  its turn runs, live
   or replayed, its log (`data-tall`) the pane's height; closed by the
   reader it stays closed in that session, reloads included. Cause chips: `↩ callback · <state> ·
   <run name>`, `↗ delegation · <run name>` (the glyphs are `ui/icons.ts`
-  icons), a failed callback red, an interrupted one amber. Run chips: `run ·
-  <state> · <run name>`, live across states. Mode, duration, `N queued`
-  (`queuedMessages`), the `tier · model id · reasoning` badge (each part only
-  when recorded; below md a tiered badge without its id, its tooltip has it)
-  and `<id8>` — the other session's id, a link to it, else the run id as
-  text — are the opened head's, never the chip's; a cause card's head drops
+  icons), a failed callback's glyph red, an interrupted one's amber. Run chips:
+  the state glyph, a word only for a state the glyph undersells, and the run
+  name, repainted in place across states. The `tier · model id · reasoning`
+  badge (each part only when recorded; below md a tiered badge without its id,
+  its tooltip has it) and `<id8>` — the other session's id, a link to it, else
+  the run id as text — are a cause card's head, never a chip's; that head drops
   the chip's glyph and `kind · state`. A callback's body is the child's
   reply rendered as chat markdown (files route against the child session,
   relative paths against its cwd); a delegation's prompt and a task

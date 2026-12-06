@@ -33,7 +33,6 @@ import {
   runHead,
   sealActivity,
   STATE_STYLE,
-  chipTone,
   stateGlyph,
   stateWord,
 } from "./turn-activity.js";
@@ -701,7 +700,6 @@ export function appendSystemInput(text: string, origin: SystemInputOrigin): void
     const cause = chip({
       glyph: icon(glyph, `h-3 w-3 ${labelCls}`),
       ...(word ? { label: word } : {}),
-      labelCls: state ? chipTone(state) : "text-neutral-500",
       ...(name ? { name } : {}),
       title: [label, state, name].filter(Boolean).join(" \u00b7 "),
     }, card);

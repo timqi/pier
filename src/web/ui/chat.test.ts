@@ -263,19 +263,20 @@ it("renders a callback's result as markdown, its local images through the files 
   expect(body().textContent).toBe("Read **the** diff.");
 });
 
-it("keeps a failed callback's reason on the line, in the state's colour", () => {
+it("keeps a failed callback's reason on the line, its glyph in the state's colour and the words grey", () => {
   chat.appendSystemInput('Task "deploy" finished with state: failed\nrun r2\n\n\nprovider 529: overloaded\nstack…', {
     kind: "task-callback", taskId: "t2", runId: "run2", sourceSessionId: null, source: { taskName: "deploy" }, state: "failed",
   });
   expect(line()).toBe("faileddeploy");
-  expect(toggle().classList.contains("text-red-600")).toBe(true);
+  expect(toggle().children[0]!.classList.contains("text-red-600")).toBe(true);
+  expect(toggle().classList.contains("text-neutral-500")).toBe(true);
   expect(detail().querySelector(".run-failure")!.textContent).toBe("provider 529: overloaded");
   expect(detail().querySelector(".run-model")).toBeNull(); // nothing recorded, no empty badge
   chat.appendSystemInput("x\n\n", {
     kind: "task-callback", taskId: "t3", runId: "run3", sourceSessionId: null, source: { taskName: "probe" }, state: "interrupted",
   });
   expect(line()).toBe("interruptedprobe");
-  expect(toggle().classList.contains("text-amber-700")).toBe(true);
+  expect(toggle().children[0]!.classList.contains("text-amber-700")).toBe(true);
   expect(detail().querySelector(".run-failure")!.textContent).toBe("interrupted");
 });
 
@@ -294,7 +295,9 @@ it("folds a delegation and a task message to name and run id; a command answer s
   expect(card().parentElement).toBe(doc.querySelector("#turns"));
 });
 
-it("folds a run to a chip like a callback, and a status update keeps its detail open", async () => {
+const runChip = () => doc.querySelector("#turns")!.querySelectorAll("[data-kind='background-run']").at(-1)!;
+
+it("draws a run as a chip that opens its session, with no detail of its own, repainted in place on a status update", async () => {
   const run = {
     runId: "qvv3qbffxyz", taskId: "t6", taskName: "IM conversation", state: "running" as const, targetSessionId: "s-run6",
     sessionMode: "fresh" as const, prompt: "Build per the design doc.", queuedAt: 1, startedAt: 1, finishedAt: null, queuedMessages: 0,
@@ -302,37 +305,45 @@ it("folds a run to a chip like a callback, and a status update keeps its detail 
   };
   const { renderBackgroundRun } = await import("./turn-activity.js");
   renderBackgroundRun(run);
-  const runToggle = () => doc.querySelector("#turns")!.querySelectorAll("[data-kind='background-run']").at(-1)!;
-  expect(runToggle().classList.contains("chip")).toBe(true);
-  expect(runToggle().textContent).toBe("IM conversation");
-  expect(detail().querySelector(".run-model")!.textContent).toBe("claude-xmedium");
-  expect(detail().querySelector(".run-note")!.textContent).toMatch(/^fresh · \d+s$/);
-  expect(detail().hidden).toBe(true);
-  runToggle().onclick?.();
-  expect(runToggle().hasAttribute("data-open")).toBe(true);
-  renderBackgroundRun({ ...run, state: "succeeded", finishedAt: 142_001 });
-  expect(runToggle().textContent).toBe("IM conversation");
-  expect(runToggle().getAttribute("aria-expanded")).toBe("true");
-  expect(detail().hidden).toBe(false);
-  expect(detail().querySelector(".run-note")!.textContent).toBe("fresh · 142s");
-  expect(body().textContent).toBe("Build per the design doc.");
+  expect(runChip().classList.contains("chip")).toBe(true);
+  expect(runChip().textContent).toBe("IM conversation");
+  expect(runChip().hasAttribute("aria-expanded")).toBe(false);
+  expect(bubble().querySelector(".chip-details")!.children).toHaveLength(0);
+  runChip().onclick?.();
+  expect(select).toHaveBeenLastCalledWith("s-run6");
+  renderBackgroundRun({ ...run, state: "failed", finishedAt: 142_001 });
+  expect(doc.querySelector("#turns")!.querySelectorAll("[data-kind='background-run']")).toHaveLength(1);
+  expect(runChip().textContent).toBe("failedIM conversation");
+  expect(runChip().children[0]!.classList.contains("text-red-600")).toBe(true);
 });
 
-it("names a run card by its session once there is one, and by the run id until then", async () => {
+it("leaves a queued run's chip inert until the run has a session to open", async () => {
   const run = {
     runId: "ykt7hre3nzenaweb", taskId: "t7", taskName: "Pier 产品简化合并", state: "queued" as const, targetSessionId: null,
     sessionMode: "fresh" as const, prompt: "研究一下", queuedAt: 1, startedAt: null, finishedAt: null, queuedMessages: 0,
   };
   const { renderBackgroundRun } = await import("./turn-activity.js");
   renderBackgroundRun(run);
-  expect(detail().querySelector(".run-id")!.textContent).toBe("ykt7hre3");
-  expect(detail().querySelector(".run-session")).toBeNull();
+  expect(runChip().disabled).toBe(true);
+  expect(runChip().onclick).toBeNull();
+  expect(runChip().getAttribute("title")).toBe("run queued · Pier 产品简化合并 · no session yet");
+  // No tooltip on touch: the clock and the word say it is waiting.
+  expect(runChip().textContent).toBe("queuedPier 产品简化合并");
+  expect(runChip().children[0]!.classList.contains("text-amber-700")).toBe(true);
   renderBackgroundRun({ ...run, state: "running", targetSessionId: "s7abcdef1234", startedAt: 2 });
-  const session = detail().querySelector(".run-session")!;
-  expect(session.localName).toBe("button");
-  expect(session.textContent).toBe("s7abcdef");
-  session.onclick?.();
+  expect(runChip().disabled).toBe(false);
+  runChip().onclick?.();
   expect(select).toHaveBeenLastCalledWith("s7abcdef1234");
+});
+
+it("leaves a Console run's chip inert without promising it a session", async () => {
+  const { renderBackgroundRun } = await import("./turn-activity.js");
+  renderBackgroundRun({
+    runId: "c0nsole1run", taskId: "t8", taskName: "Console run", state: "running", targetSessionId: "console",
+    sessionMode: "fresh", prompt: "go", queuedAt: 1, startedAt: 1, finishedAt: null, queuedMessages: 0,
+  });
+  expect(runChip().disabled).toBe(true);
+  expect(runChip().getAttribute("title")).toBe("run running · Console run");
 });
 
 it("draws a running run and the current turn's steps chip as a still dot, so running work animates nothing", async () => {
@@ -1359,39 +1370,40 @@ describe("the turn's bubble", () => {
     activity.renderBackgroundRun(run("r1", { state: "succeeded", finishedAt: 9 }));
     expect(chips()).toEqual(["activity", "background-run", "system", "activity", "background-run"]);
     expect(chipRow().querySelectorAll("[data-kind='background-run']").map((r) => r.dataset.state)).toEqual(["succeeded", "running"]);
-    expect(details().map((d) => d.className.split(" ")[0])).toEqual(["activity-log", "system-card", "system-card", "activity-log", "system-card"]);
+    expect(details().map((d) => d.className.split(" ")[0])).toEqual(["activity-log", "system-card", "activity-log"]);
   });
 
   it("opens one chip's detail per bubble: another chip in its row closes, another bubble's stays", () => {
     callback("r1");
-    activity.renderBackgroundRun(run("r2"));
+    activity.activityToolStart(1, "c1", "bash", {});
+    activity.activityToolEnd("c1", false, "");
     chat.completeTurn("First.");
     const firstDetails = details();
-    const [cause, launched] = chipRow().children.filter((c) => c.classList.contains("chip"));
+    const [cause, steps] = chipRow().children.filter((c) => c.classList.contains("chip"));
     chat.appendTurn("user", "more", false, 1);
     callback("r3");
     const other = chipRow().children.at(-1)!;
     cause!.onclick?.();
-    launched!.onclick?.();
-    expect([cause, launched].map((c) => c!.getAttribute("aria-expanded"))).toEqual(["false", "true"]);
+    steps!.onclick?.();
+    expect([cause, steps].map((c) => c!.getAttribute("aria-expanded"))).toEqual(["false", "true"]);
     expect(firstDetails.map((d) => d.hidden)).toEqual([true, false]);
     other.onclick?.();
-    expect([launched, other].map((c) => c!.hasAttribute("data-open"))).toEqual([true, true]);
-    launched!.onclick?.();
+    expect([steps, other].map((c) => c!.hasAttribute("data-open"))).toEqual([true, true]);
+    steps!.onclick?.();
     expect(firstDetails.map((d) => d.hidden)).toEqual([true, true]);
   });
 
-  it("keeps the open run chip the row's one open detail through a status update", () => {
+  it("opens a run chip's session and leaves the row's open detail as it was, through a status update", () => {
     callback("r1");
-    activity.renderBackgroundRun(run("r2"));
+    activity.renderBackgroundRun(run("r2", { targetSessionId: "s-r2" }));
     const [cause, launched] = chipRow().children.filter((c) => c.classList.contains("chip"));
-    launched!.onclick?.();
-    activity.renderBackgroundRun(run("r2", { state: "succeeded", finishedAt: 9 }));
-    expect(launched!.dataset.state).toBe("succeeded");
-    expect([cause, launched].map((c) => c!.getAttribute("aria-expanded"))).toEqual(["false", "true"]);
-    expect(details().map((d) => d.hidden)).toEqual([true, false]);
     cause!.onclick?.();
-    expect(details().map((d) => d.hidden)).toEqual([false, true]);
+    launched!.onclick?.();
+    expect(select).toHaveBeenLastCalledWith("s-r2");
+    activity.renderBackgroundRun(run("r2", { state: "succeeded", finishedAt: 9, targetSessionId: "s-r2" }));
+    expect(launched!.dataset.state).toBe("succeeded");
+    expect(cause!.getAttribute("aria-expanded")).toBe("true");
+    expect(details().map((d) => d.hidden)).toEqual([false]);
   });
 
   it("leaves a chip-row-only bubble when a user bubble separates it from the reply", () => {
@@ -1424,7 +1436,7 @@ describe("the turn's bubble", () => {
     activity.renderBackgroundRun(run("lost", { goalId: "g2", byPier: true }));
     chat.completeTurn("Report.");
     expect(names(launched)).toEqual(["root", "review"]);
-    expect(launched.children.find((el) => el.classList.contains("chip-details"))!.children).toHaveLength(3);
+    expect(launched.children.find((el) => el.classList.contains("chip-details"))!.children).toHaveLength(1);
     expect(chips()).toEqual(["system"]);
     const lone = pane().querySelectorAll("[data-kind='assistant']").at(-2)!;
     expect(names(lone)).toEqual(["lost"]);
@@ -1504,7 +1516,7 @@ describe("the turn's bubble", () => {
     expect(kinds()).toEqual(["fold", "assistant", "assistant"]);
     expect(chips()).toEqual(["activity"]);
     expect(stepsChip().textContent).toMatch(/^interrupted · 1 step/);
-    expect(stepsChip().classList.contains("text-amber-700")).toBe(true);
+    expect(stepsChip().children[0]!.classList.contains("text-amber-700")).toBe(true);
     // A turn that ends on a failure: the turn-end carries it, then the error row is its result.
     activity.activityToolStart(2, "c2", "bash", {});
     activity.activityToolEnd("c2", true, "boom");
@@ -1514,7 +1526,7 @@ describe("the turn's bubble", () => {
     expect(kinds()).toEqual(["fold", "assistant", "assistant", "error"]);
     expect(chips()).toEqual(["activity"]);
     expect(stepsChip().textContent).toMatch(/^failed · 1 step/);
-    expect(stepsChip().classList.contains("text-red-600")).toBe(true);
+    expect(stepsChip().children[0]!.classList.contains("text-red-600")).toBe(true);
     // Nothing pending: a turn that ends with nothing draws nothing.
     chat.completeTurn(undefined);
     expect(kinds()).toEqual(["fold", "assistant", "assistant", "error"]);

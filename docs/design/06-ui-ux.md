@@ -124,17 +124,17 @@ updates this document.
   the topic tag, then a chip per cause (callback, delegation), steps
   group and launched run, in arrival order — the text under it, next-step
   buttons at the bottom (an earlier turn's muted, on an open topic's newest
-  reply only). A chip is the `.run-label` material in its state colour (a failed
-  callback red, an interrupted one amber, running sky with a still dot) —
-  outlined, `currentColor` at 28%, filled 10% on hover or while open, so the
-  topic tag's fill is the row's one badge of belonging —
-  and the run's name in the bubble's type; the count of chips
+  reply only). A chip is flat 11px grey text — no outline, no fill until a
+  hover or an open detail, lighter than the topic tag, whose fill is the row's
+  one badge of belonging — and its state glyph is its one colour (a failed
+  callback a red ×, an interrupted one amber, running sky with a still dot);
+  a run chip opens the run's session, the others their detail; the count of chips
   is the count of things that happened, and no chip summarises the others.
   A chip says only what its glyph cannot: a run that succeeded or is running
   is the glyph and the name, grey with a green check or the sky dot; a cause is
   its kind's glyph (in its state's colour for a callback) and the name; a word
   only for a failure, an interruption, a steer, a follow-up or a restart. The
-  whole sentence is the chip's tooltip and its opened head.
+  whole sentence is the chip's tooltip, and a cause chip's opened head.
   An error or silent body carries the same row on its own material.
 - A turn Pier's own stop cut, continued by the restart input after it, is no
   failure: its steps chip reads grey `restarted` with a `RefreshCcw` glyph, the
@@ -144,19 +144,19 @@ updates this document.
   final reply, opened and closed only by its click (`aria-expanded`, a 44px
   touch hit area) or by a jump to a folded reply. A silent reply with a
   failed, interrupted or in-flight chip is not folded.
-- A chip is its fold: the button (`aria-expanded`, Enter/Space, a visible
-  focus ring; on touch a 44px hit area that does not grow the chip and
-  stays under a neighbouring chip's face and a link's or code span's) whose
-  open state is a ring, laying its detail — the cause's neutral card, the
-  steps log, the run's head and prompt — under the row, at the bubble's
-  width, in chip order. Every chip starts closed and opens only by its own
-  click, closing any other open chip in its row — one detail per bubble,
+- A chip is a button (Enter/Space, a visible focus ring; on touch a 44px
+  hit area that does not grow the chip and stays under a neighbouring chip's
+  face and a link's or code span's). A run chip opens the run's session; a
+  cause or steps chip is its fold (`aria-expanded`), whose open state is
+  the hover fill, laying its detail — the cause's neutral card, the steps
+  log — under the row, at the bubble's width, in chip order. Every chip
+  starts closed and opens only by its own click, closing any other open chip in its row — one detail per bubble,
   other bubbles untouched; there is no global open. The one exception is a
   run's session, opened to watch it work: while its one bubble's turn runs,
   the steps chip starts open and its log fills the pane between bar and
   dock; a reader's close holds, reloads included, and the end of the turn
-  leaves the chip as it stands. Mode, model, duration
-  and ids are the opened head's, never the chip's; a cause card's head does not
+  leaves the chip as it stands. Model and ids are a cause card's
+  opened head, never the chip's; that head does not
   repeat the chip's kind and state. Chat command answers stay open cards.
 - A quote is a neutral grey bar and two clamped lines at the top of the
   user's bubble, the excerpt in the bubble's own type at a
