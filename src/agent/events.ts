@@ -307,8 +307,9 @@ function restartFollows(messages: PiMessage[], index: number): boolean {
   return false;
 }
 
-/** Translate one Pi session event into zero or more Pier payloads. */
-export function toSessionEvents(e: PiEvent): SessionEventPayload[] {
+/** Translate one Pi session event into zero or more Pier payloads; `streaming`:
+ *  Pi has a run active as it emits `e`. */
+export function toSessionEvents(e: PiEvent, streaming: boolean): SessionEventPayload[] {
   switch (e.type) {
     case "agent_start":
       return [{ type: "state", state: "streaming" }, { type: "turn-start" }];
@@ -351,9 +352,10 @@ export function toSessionEvents(e: PiEvent): SessionEventPayload[] {
       if (m.role === "assistant") return [{ type: "text-start" }];
       const origin = systemOrigin(m);
       if (!origin && m.role !== "user") return [];
-      // A message Pi drains mid-run opens a turn `agent_start` never announces.
+      // A message inside a run opens a turn — one drained mid-run has no `agent_start`
+      // of its own; one appended while idle is recorded, not answered, and opens none.
       // On the message, not its text: an attachment with no caption is still a turn.
-      const out: SessionEventPayload[] = [{ type: "turn-start" }];
+      const out: SessionEventPayload[] = streaming ? [{ type: "turn-start" }] : [];
       const text = textOf(m.content);
       if (text) {
         out.push(origin

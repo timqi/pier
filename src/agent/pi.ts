@@ -542,10 +542,7 @@ export class PiSession implements AgentSession {
         fn(ended({ type: "turn-end", text: "" }));
       }
       if (piEvent.type === "message_start" && this.shownEarly.has(piEvent.message?.details as object)) return;
-      // An input appended outside a run is recorded, not answered: no turn opens to end.
-      const recorded = piEvent.type === "message_start" && !this.pi.isStreaming;
-      for (const payload of toSessionEvents(piEvent)) {
-        if (recorded && payload.type === "turn-start") continue;
+      for (const payload of toSessionEvents(piEvent, this.pi.isStreaming)) {
         fn(payload.type === "turn-end" ? ended(payload) : payload);
         if (payload.type === "turn-end" && !payload.error) this.autoTitle(payload.text, fn);
       }

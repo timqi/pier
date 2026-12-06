@@ -3,7 +3,8 @@ import { MAX_STEP_OUTPUT } from "../core/types.js";
 import { toChatTurns, toSessionEvents, turnMetaAt, type PiEvent, type PiMessage } from "./events.js";
 
 describe("toSessionEvents", () => {
-  const cases: { name: string; input: PiEvent; expected: unknown[] }[] = [
+  // `streaming`: whether Pi has a run active as it emits `input`; true unless a case says otherwise.
+  const cases: { name: string; input: PiEvent; streaming?: false; expected: unknown[] }[] = [
     {
       name: "agent_start → streaming + turn-start",
       input: { type: "agent_start" },
@@ -237,6 +238,16 @@ describe("toSessionEvents", () => {
       }],
     },
     {
+      // A chat command's answer Pi appends while idle: recorded, with no turn to end.
+      name: "message_start with a custom message appended while idle opens no turn",
+      input: {
+        type: "message_start",
+        message: { role: "custom", customType: "pier.system-input", content: "Nothing open.", details: { kind: "chat-command", command: "status" } },
+      },
+      streaming: false,
+      expected: [{ type: "system-input", text: "Nothing open.", origin: { kind: "chat-command", command: "status" } }],
+    },
+    {
       name: "message_start preserves task control message identity",
       input: {
         type: "message_start",
@@ -306,7 +317,7 @@ describe("toSessionEvents", () => {
       { type: "agent_end", messages: [first, second] },
       { type: "agent_settled" },
     ];
-    const out = run.flatMap((e) => toSessionEvents(e));
+    const out = run.flatMap((e) => toSessionEvents(e, true));
     expect(out.filter((p) => p.type === "turn-end")).toEqual([
       { type: "turn-end", text: "first answer" },
       { type: "turn-end", text: "second answer" },
@@ -324,11 +335,11 @@ describe("toSessionEvents", () => {
         { type: "toolCall", id: "a", name: "read", arguments: {} },
       ] },
     ];
-    expect(toSessionEvents({ type: "agent_end", messages })).toEqual([{ type: "turn-end", text: "" }]);
+    expect(toSessionEvents({ type: "agent_end", messages }, true)).toEqual([{ type: "turn-end", text: "" }]);
     // An answer cut short says so: its text may stop inside a marker.
     for (const stopReason of ["aborted", "length"]) {
       const cut: PiMessage = { role: "assistant", stopReason, content: [{ type: "text", text: "Merged.\n<done>fix pars" }] };
-      expect(toSessionEvents({ type: "agent_end", messages: [cut] })).toEqual([{ type: "turn-end", text: "Merged.\n<done>fix pars", partial: true }]);
+      expect(toSessionEvents({ type: "agent_end", messages: [cut] }, true)).toEqual([{ type: "turn-end", text: "Merged.\n<done>fix pars", partial: true }]);
     }
     const turn = toChatTurns(messages)[1]!;
     expect(turn.text).toBe("");
@@ -337,7 +348,7 @@ describe("toSessionEvents", () => {
 
   for (const c of cases) {
     it(c.name, () => {
-      expect(toSessionEvents(c.input)).toEqual(c.expected);
+      expect(toSessionEvents(c.input, c.streaming ?? true)).toEqual(c.expected);
     });
   }
 });
