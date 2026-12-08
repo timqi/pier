@@ -36,7 +36,7 @@ import {
   stateGlyph,
   stateWord,
 } from "./turn-activity.js";
-import { dividerLine, foldSeed, foldSilence, unfold } from "./folds.js";
+import { dividerLine, foldNote, foldSeed, foldSilence, unfold } from "./folds.js";
 import { refreshTopicTags, tagReply, tagRow } from "./topics.js";
 import { rowGestures } from "./row-gestures.js";
 import type {
@@ -643,7 +643,8 @@ function noteCallbackCwd(cwd: string | undefined): void {
  *  opening to the exchange: the exchange is the reading, the chip its receipt.
  *  A callback whose result is its run session's own reply opens that session
  *  instead. A seed folds into its session's divider. A chat command's answer is
- *  what the user asked to see, so it is a standalone open card and never a turn's. */
+ *  what the user asked to see, so it is a standalone open card and never a turn's;
+ *  an open-items note is written for the head, so its card folds as a silent reply does. */
 
 export function appendSystemInput(text: string, origin: SystemInputOrigin): void {
   const kindKey = origin.kind === "task-message" ? origin.messageKind : origin.kind;
@@ -692,6 +693,7 @@ export function appendSystemInput(text: string, origin: SystemInputOrigin): void
     card.dataset.kind = "system";
     const typeOn = landBelow();
     if (origin.kind === "session-seed") foldSeed(turnsPane, card, origin.reason);
+    else if (origin.kind === "open-items") foldNote(turnsPane, card, !bulk);
     else turnsPane.append(card);
     typeOn();
     landed();

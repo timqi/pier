@@ -1,5 +1,5 @@
 // Which turns-pane rows need no reading, and the grey line each folds behind —
-// a run of quiet silent replies, a session's seed: decided off the rows as
+// a run of quiet silent replies and notes to the head, a session's seed: decided off the rows as
 // they stand, never kept beside them.
 
 import { History } from "lucide";
@@ -50,8 +50,9 @@ export function foldSeed(pane: HTMLElement, card: HTMLElement, reason: ChainReas
   pane.append(line, card);
 }
 
-// A silent reply's row carries `data-silent` (chat.ts renderAssistant); they
-// happened (principle 5), so each run of them keeps one line saying how many.
+// A silent reply's row carries `data-silent` (chat.ts renderAssistant), as does an
+// open-items note to the head (foldNote); they happened (principle 5), so each
+// run of them keeps one line saying how many.
 
 /** A chip that still asks for the eye: a failure, a cut, a run in flight. */
 const LOUD = new Set(["failed", "interrupted", "queued", "running"]);
@@ -65,7 +66,7 @@ function isQuiet(row: HTMLElement): boolean {
 
 function silenceLine(): HTMLElement {
   const toggle = foldButton();
-  toggle.title = "Replies that stayed silent";
+  toggle.title = "Replies that stayed silent and Pier's notes to the head";
   const line = h("div", "my-3 text-[12px] leading-tight text-neutral-400", toggle);
   line.dataset.kind = "fold";
   toggle.onclick = () => setFold(line, !foldOpen(line));
@@ -111,6 +112,14 @@ export function foldSilence(pane: HTMLElement): void {
     count++;
   }
   seal();
+}
+
+/** An open-items note is written for the head, so it folds with the silent replies around it;
+ *  not `live`, a snapshot's replay folds once at its end. */
+export function foldNote(pane: HTMLElement, card: HTMLElement, live: boolean): void {
+  card.dataset.silent = "";
+  pane.append(card);
+  if (live) foldSilence(pane);
 }
 
 /** A jump to a folded reply opens its fold, or it would land on nothing. */

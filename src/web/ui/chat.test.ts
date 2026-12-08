@@ -1312,7 +1312,7 @@ describe("the turn's bubble", () => {
     expect(bubble().dataset.topic).toBe("deploy");
   });
 
-  it("draws an open-items note that opens a turn as its card, then that turn's reply in a bubble of its own, live and on replay", () => {
+  it("folds an open-items note that opens a turn behind a background-update line, then that turn's reply in a bubble of its own, live and on replay", () => {
     const note = "[Pier: <done>x</done> closed no open item. If it meant one of these, resend <done> with that key exactly; if its item is already closed, send nothing:\n- fix parser]";
     const origin: SystemInputOrigin = { kind: "open-items", turn: true };
     // Pi answers the note in the run that queued it: the first reply's end, the note, the second reply.
@@ -1322,17 +1322,32 @@ describe("the turn's bubble", () => {
     chat.appendSystemInput(note, origin);
     chat.appendDelta("Fixed.");
     chat.completeTurn("Fixed.\n<done>fix parser</done>", { completedAt: 6, durationMs: 1000, tokens: 1 });
-    expect(kinds()).toEqual(["assistant", "system", "assistant"]);
-    expect(pane().children[1]!.textContent).toContain("<done>x</done> closed no open item.");
+    // Written for the head: closed under its line, the spoken reply after it shown.
+    expect(kinds()).toEqual(["assistant", "fold", "system", "assistant"]);
+    expect(pane().children[1]!.querySelector("button")!.textContent).toBe("· 1 background update");
+    expect(pane().children.map((r) => r.hidden)).toEqual([false, false, true, false]);
+    expect(pane().children[2]!.textContent).toContain("<done>x</done> closed no open item.");
     expect(bubble().textContent).toContain("Fixed.");
+    pane().children[1]!.querySelector("button")!.onclick?.();
+    expect(pane().children[2]!.hidden).toBe(false);
     chat.resetChat();
     chat.renderSnapshot([
       { role: "assistant", text: "Done.\n<done>x</done>", meta: { completedAt: 5, durationMs: 1000, tokens: 1 } },
       { role: "system", text: note, origin, at: 5 },
       { role: "assistant", text: "Fixed.\n<done>fix parser</done>", meta: { completedAt: 6, durationMs: 1000, tokens: 1 } },
     ], "idle", []);
-    expect(kinds()).toEqual(["assistant", "system", "assistant"]);
+    expect(kinds()).toEqual(["assistant", "fold", "system", "assistant"]);
+    expect(pane().children[2]!.hidden).toBe(true);
     expect(bubble().textContent).toContain("Fixed.");
+  });
+
+  it("folds an open-items note and the silent reply answering it under one line", () => {
+    chat.completeTurn("Fixed it.");
+    chat.appendSystemInput(`[Pier: run r1 ended; open item "fix parser" still has its old stage. Close it with <done>, or <open> it again with a stage saying waiting on you.]`, { kind: "open-items", turn: true });
+    chat.completeTurn("<done>fix parser</done>\n<silent>closed</silent>");
+    expect(kinds()).toEqual(["assistant", "fold", "system", "assistant"]);
+    expect(pane().children[1]!.querySelector("button")!.textContent).toBe("· 2 background updates");
+    expect(pane().children.map((r) => r.hidden)).toEqual([false, false, true, true]);
   });
 
   it("types from the turn's start, lands the reply whole with its rise, and leaves no bubble for a turn that did nothing", () => {
