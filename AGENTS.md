@@ -73,6 +73,8 @@ and wire contract. Keep both current when behavior changes.
 - One change covers both widths: a UI change is finished when the phone is
   finished too, with the same materials and vocabulary. Where the phone needs
   its own answer (touch targets, the drawer, safe-area insets), the doc says so.
+- Every UI-changing run outside `native/` must include before and after
+  screenshots at desktop and phone widths in its result (`file://` links).
 - Report actual browser coverage; Chromium emulation is not Safari/iOS.
 
 ## Docs
