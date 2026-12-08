@@ -841,7 +841,7 @@ export class TaskService {
   }
 
   /** Each head is told, in one note per sweep, of the running agent runs it launched that went past their kind's
-   *  90th percentile or quiet (expected.ts), each reason once per run; a lead's workers are the lead's to watch. */
+   *  90th percentile or quiet (expected.ts), each reason once per run; a lead's worker is its lead's head's, the lead's run being the item's. */
   private lateRuns(now: number): void {
     if (now - this.lateSweptAt < LATE_SWEEP_MS) return;
     this.lateSweptAt = now;
@@ -850,7 +850,8 @@ export class TaskService {
     const kinds = this.expectedKinds(now);
     const notes = new Map<string, string[]>();
     for (const run of running) {
-      const head = run.invokedBySessionId === null ? null : this.headOf(run.invokedBySessionId);
+      const owner = this.store.getRun(this.store.itemRun(run.id)) ?? run;
+      const head = owner.invokedBySessionId === null ? null : this.headOf(owner.invokedBySessionId);
       if (head === null || !this.instance.continuous.isHead(head)) continue;
       const expected = kinds.get(kindOf(run));
       const quiet = this.agent.quietSince(run.id);

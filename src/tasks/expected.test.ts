@@ -96,8 +96,6 @@ describe("a run's expected time", () => {
     const now = Date.now();
     r.store.saveRun(r.run("slow", { state: "running", queuedAt: now - 12 * MIN, startedAt: now - 12 * MIN }));
     r.store.saveRun(r.run("ok", { state: "running", queuedAt: now - 2 * MIN, startedAt: now - 2 * MIN }));
-    // A lead's worker is the lead's to watch.
-    r.store.saveRun(r.run("lead-worker", { state: "running", invokedBySessionId: "lead1", queuedAt: now - 30 * MIN }));
     r.service.start(1000);
     await vi.advanceTimersByTimeAsync(1000);
     expect(r.notes()).toEqual([{ mode: "followUp", origin: { kind: "open-items", turn: true }, text: expect.stringContaining(
@@ -105,6 +103,22 @@ describe("a run's expected time", () => {
     ) }]);
     await vi.advanceTimersByTimeAsync(2 * MIN);
     expect(r.notes()).toHaveLength(1);
+  });
+
+  it("carries a lead's live worker on the lead's item: its usual time on the row, its lateness to the lead's head", async () => {
+    const r = rig();
+    r.history();
+    const now = Date.now();
+    // The lead's turn ended once it launched its worker; the worker does the item's work.
+    r.store.saveRun(r.run("lead", { targetSessionId: "lead1", queuedAt: now - 31 * MIN, finishedAt: now - 30 * MIN, context: { definition: r.definition({ tier: "balanced", role: "lead" }) } }));
+    r.store.saveRun(r.run("lw", { state: "running", invokedBySessionId: "lead1", sourceSessionId: "lead1", callbackSessionId: "lead1", targetSessionId: "lw1", queuedAt: now - 30 * MIN, startedAt: now - 30 * MIN }));
+    r.store.markOpenItems([{ op: "open", problem: "big", stage: "lead running", runIds: ["lead"] }], now, "h0", "main", {});
+    const open = r.service.openItems("main");
+    expect(open.items.map((i) => i.runs.map((run) => [run.runId, run.usual]))).toEqual([[["lead", 5 * MIN]]]);
+    expect(openItemsStatus(open, now).snapshot.items[0]!.expected).toBe("usually ~5m");
+    r.service.start(1000);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(r.notes().map((n) => n.text)).toEqual([expect.stringContaining("[Pier: run lw \"Build it\" has run 30m: 9 in 10 balanced worker runs finish within 9m")]);
   });
 
   it("tells the head of a run with no tool call for ten minutes, once", async () => {

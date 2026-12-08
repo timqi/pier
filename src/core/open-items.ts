@@ -51,9 +51,9 @@ const time = (r: Run, now: number): string => {
   return r.finishedAt === null ? r.state : `${r.state} ${agoLabel(r.finishedAt, now)}`;
 };
 
-/** How long a live run's kind usually takes. */
+/** How long a live run's kind usually takes; tasks sets `usual` only while the run or its lead's workers are live. */
 const usual = (r: Run | undefined): string | undefined =>
-  r && (r.state === "queued" || r.state === "running") && r.usual !== undefined ? `usually ${since(0, r.usual).replace(/^\d/, "~$&")}` : undefined;
+  r?.usual !== undefined ? `usually ${since(0, r.usual).replace(/^\d/, "~$&")}` : undefined;
 
 /** What an ended goal asks of the user, as a waiting item's second line. */
 const goalAsk = (g: Goal): string =>

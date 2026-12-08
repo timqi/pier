@@ -307,7 +307,8 @@ export const GOAL_STEP = "a goal's step, not its end";
  *  a goal's root the goal's step, round, cap and end, until a run is queued in its session after that end. */
 export interface OpenRun extends LedgerRun {
   title?: string;
-  /** A queued or running run's kind's median queue-to-finish time in ms (tasks/expected.ts), where its history is enough. */
+  /** A queued or running run's kind's median queue-to-finish time in ms (tasks/expected.ts), where its history is enough;
+   *  a lead's run's, its tree's oldest live run's that has one. */
   usual?: number;
   workers?: Record<TaskRunState, number>;
   goal?: Pick<Goal, "step" | "round" | "cap" | "outcome" | "reason" | "createdAt">;

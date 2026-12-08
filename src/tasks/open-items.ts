@@ -58,7 +58,7 @@ export function openStatus(
 export type OpenItemReads = Pick<TaskStore, "creationTitles" | "getRun" | "goalOf" | "itemRun" | "latestRunForTarget" | "inFlightRuns" | "leads" | "workerCounts" | "treeCounts" | "openItems">;
 
 /** Each of `chains`' items, in their order, beside the chain they were read for; `members`: that chain, newest first.
- *  `usual`: how long a live run's kind usually takes (`OpenRun.usual`). */
+ *  `usual`: how long a live run's kind usually takes (`OpenRun.usual`); a lead's carries its tree's oldest live run's with one. */
 export function openItems<C extends { id: string; members: string[] }>(store: OpenItemReads, router: Pick<Router, "stateOf">, chains: readonly C[], usual: (run: TaskRun) => number | undefined = () => undefined): (OpenItems & { chain: C })[] {
   const ledger = (run: TaskRun): OpenRun => {
     const ms = phaseOf(run.state) === "live" ? usual(run) : undefined;
@@ -102,8 +102,17 @@ export function openItems<C extends { id: string; members: string[] }>(store: Op
     const own = r.targetSessionId ? trees.get(r.targetSessionId) : { runs: 1, running: r.state === "running" ? 1 : 0, queued: r.state === "queued" ? 1 : 0 };
     return own ? { ...sum, runs: sum.runs + own.runs, running: sum.running + own.running, queued: sum.queued + own.queued } : sum;
   }, { runs: 0, running: 0, queued: 0, ...(runs.some(leadOf) ? { lead: true as const } : {}) });
+  // A lead's turn ends once it launched its workers: while they run, the oldest of them with a usual time stands for the lead.
+  const treeUsual = (r: OpenRun): number | undefined => {
+    const lead = leadOf(r);
+    const live = lead ? inFlight.filter((w) => w.invokedBySessionId === lead && w.targetSessionId !== lead) : [];
+    const oldest = [{ queuedAt: r.queuedAt, ms: r.usual }, ...live.map((w) => ({ queuedAt: w.queuedAt, ms: usual(w) }))]
+      .filter((c) => c.ms !== undefined).sort((a, b) => a.queuedAt - b.queuedAt)[0];
+    return oldest?.ms;
+  };
   const joined = (r: OpenRun): OpenRun => {
     const workers = counts.get(leadOf(r) ?? "");
+    const ms = treeUsual(r);
     const found = r.state !== NOT_IN_LEDGER && r.targetSessionId ? store.goalOf(r.targetSessionId) : undefined;
     // A run queued after its goal ended carries the user's answer — the merge, most often — and is read as any run.
     const goal = found && !(found.finishedAt !== null && r.queuedAt > found.finishedAt) ? found : undefined;
@@ -111,6 +120,7 @@ export function openItems<C extends { id: string; members: string[] }>(store: Op
       ...r,
       ...(titles.get(r.targetSessionId ?? "") ? { title: titles.get(r.targetSessionId!) } : {}),
       ...(workers ? { workers: { ...workers } } : {}),
+      ...(ms === undefined ? {} : { usual: ms }),
       ...(goal ? { goal: { step: goal.step, round: goal.round, cap: goal.cap, outcome: goal.outcome, reason: goal.reason, createdAt: goal.createdAt } } : {}),
     };
   };

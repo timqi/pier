@@ -80,7 +80,7 @@ describe("openItemPresentation", () => {
     const one = shown(0, { ...run(20 * MIN), usual: 8 * MIN });
     expect([one.metadata, one.expected]).toEqual([["elapsed 10m"], "usually ~8m"]);
     expect(shown(26 * MIN, { ...run(26 * MIN), usual: 20_000 }).expected).toBe("usually <1m");
-    expect(shown(0, { ...run(20 * MIN), state: "succeeded", finishedAt: 25 * MIN, usual: 8 * MIN }).expected).toBeUndefined();
+    expect(shown(0, { ...run(20 * MIN), state: "succeeded", finishedAt: 25 * MIN }).expected).toBeUndefined();
     expect(shown(0, { ...run(10 * MIN), runId: "r2", usual: 3 * MIN }, { ...run(0), usual: 8 * MIN }).expected).toBe("usually ~3m");
     expect(openItemsText({ version: 1, items: [one] })).toContain("open 30m · elapsed 10m · usually ~8m");
   });
