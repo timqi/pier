@@ -283,15 +283,16 @@ export class TaskStore {
     }));
   }
 
-  /** Queue-to-finish times of the agent runs a session launched that succeeded, queued at or after `since`,
-   *  with the fields `runKind` (expected.ts) reads. */
-  runDurations(since: number): (KindFields & { ms: number })[] {
+  /** Queue-to-finish times and end states of the ended agent runs a session launched, queued at or after `since`,
+   *  with the fields `runKind` (expected.ts) reads; a skipped run never ran. */
+  runDurations(since: number): (KindFields & { ms: number; state: string })[] {
     return this.sql(`
       SELECT json ->> '$.context.definition.action.launch.tier' AS tier, json ->> '$.context.definition.action.launch.role' AS role,
-        json ->> '$.triggerSource' AS source, json ->> '$.sessionMode' AS mode, (json ->> '$.finishedAt') - queued_at AS ms
-      FROM task_runs WHERE state = 'succeeded' AND queued_at >= ? AND json ->> '$.invokedBySessionId' IS NOT NULL
+        json ->> '$.triggerSource' AS source, json ->> '$.sessionMode' AS mode, (json ->> '$.finishedAt') - queued_at AS ms, state
+      FROM task_runs WHERE state IN ('succeeded', 'failed', 'cancelled', 'interrupted') AND queued_at >= ?
+        AND json ->> '$.finishedAt' IS NOT NULL AND json ->> '$.invokedBySessionId' IS NOT NULL
         AND json ->> '$.context.definition.action.type' = 'agent'
-    `).all(since) as unknown as (KindFields & { ms: number })[];
+    `).all(since) as unknown as (KindFields & { ms: number; state: string })[];
   }
 
   /** A `task` action's child runs; a cancel walks them. */

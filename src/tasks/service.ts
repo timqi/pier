@@ -148,7 +148,7 @@ export class TaskService {
   /** The kinds' expected times (expected.ts) and when they were read. */
   private expected: { at: number; kinds: Map<string, Expected> } | null = null;
   /** Per running run a head launched, what its head was told it is: each reason once. In memory only: a restart may tell again. */
-  private readonly toldLate = new Map<string, Set<Lateness>>();
+  private readonly toldLate = new Map<string, Set<Lateness["why"]>>();
   private lateSweptAt = 0;
   /** Seams a test replaces: git and wt are never run by one. */
   worktree = worktree;
@@ -855,11 +855,11 @@ export class TaskService {
       if (head === null || !this.instance.continuous.isHead(head)) continue;
       const expected = kinds.get(kindOf(run));
       const quiet = this.agent.quietSince(run.id);
-      const told = this.toldLate.get(run.id) ?? new Set<Lateness>();
-      const why = lateness(run, expected, quiet, now).filter((w) => !told.has(w));
-      if (!why.length) continue;
-      this.toldLate.set(run.id, new Set([...told, ...why]));
-      notes.set(head, [...(notes.get(head) ?? []), lateLine(run, why, expected, quiet, now)]);
+      const told = this.toldLate.get(run.id) ?? new Set<Lateness["why"]>();
+      const reasons = lateness(run, expected, quiet, now).filter((r) => !told.has(r.why));
+      if (!reasons.length) continue;
+      this.toldLate.set(run.id, new Set([...told, ...reasons.map((r) => r.why)]));
+      notes.set(head, [...(notes.get(head) ?? []), lateLine(run, reasons, now)]);
     }
     for (const [head, lines] of notes) void this.tellHead(head, lateNote(lines));
   }

@@ -49,8 +49,9 @@ export class AgentTaskRunner {
   private readonly active = new Set<string>();
   private readonly slotWaiters = new Set<() => void>();
   private readonly sessionTails = new Map<string, Promise<void>>();
-  /** Per running run, when its turn started or a tool call last started or ended. In memory only, as the turn is. */
-  private readonly lastTool = new Map<string, number>();
+  /** Per running run, when its turn started or a tool call last started or ended, and the calls not yet ended.
+   *  In memory only, as the turn is. */
+  private readonly tools = new Map<string, { at: number; open: Set<string> }>();
 
   constructor(
     private readonly factory: AgentFactory,
@@ -60,9 +61,11 @@ export class AgentTaskRunner {
     private readonly changed: (run: TaskRun) => void,
   ) {}
 
-  /** Since when a running run's turn has started no tool call nor seen one end; undefined before its turn starts. */
+  /** Since when a running run's turn has started no tool call nor seen one end; undefined before its turn starts
+   *  and while a call runs, since a long build or test suite is work, not silence. */
   quietSince(runId: string): number | undefined {
-    return this.lastTool.get(runId);
+    const tools = this.tools.get(runId);
+    return tools && !tools.open.size ? tools.at : undefined;
   }
 
   async execute(
@@ -128,9 +131,14 @@ export class AgentTaskRunner {
           if (tokens) run.peakTokens = Math.max(run.peakTokens ?? 0, tokens);
         };
         peak(usage?.tokens);
-        this.lastTool.set(run.id, Date.now());
+        const tools = { at: Date.now(), open: new Set<string>() };
+        this.tools.set(run.id, tools);
         const unsubscribe = session.subscribe((event) => {
-          if (event.type === "tool-start" || event.type === "tool-end") this.lastTool.set(run.id, Date.now());
+          if (event.type === "tool-start" || event.type === "tool-end") {
+            tools.at = Date.now();
+            if (event.type === "tool-start") tools.open.add(event.toolCallId);
+            else tools.open.delete(event.toolCallId);
+          }
           if (event.type === "tool-start" && run.toolCalls !== undefined) run.toolCalls++;
           if (event.type === "context-compacted") {
             run.compactions = (run.compactions ?? 0) + 1;
@@ -178,7 +186,7 @@ export class AgentTaskRunner {
           session.setCacheRetention("long");
           signal.removeEventListener("abort", abort);
           unsubscribe();
-          this.lastTool.delete(run.id);
+          this.tools.delete(run.id);
         }
       } finally {
         this.releaseSlot(run.id);

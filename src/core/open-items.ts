@@ -51,9 +51,14 @@ const time = (r: Run, now: number): string => {
   return r.finishedAt === null ? r.state : `${r.state} ${agoLabel(r.finishedAt, now)}`;
 };
 
+/** A duration as an estimate: `~5m`, but `<1m` already says it is a bound. */
+const about = (ms: number): string => {
+  const span = since(0, ms);
+  return span === "<1m" ? span : `~${span}`;
+};
+
 /** How long a live run's kind usually takes; tasks sets `usual` only while the run or its lead's workers are live. */
-const usual = (r: Run | undefined): string | undefined =>
-  r?.usual !== undefined ? `usually ${since(0, r.usual).replace(/^\d/, "~$&")}` : undefined;
+const usual = (r: Run | undefined): string | undefined => (r?.usual !== undefined ? `usually ${about(r.usual)}` : undefined);
 
 /** What an ended goal asks of the user, as a waiting item's second line. */
 const goalAsk = (g: Goal): string =>

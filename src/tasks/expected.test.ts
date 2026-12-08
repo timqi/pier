@@ -30,10 +30,16 @@ describe("expectations", () => {
     expect(runKind({ ...fields, tier: null })).toBe("named worker");
   });
 
-  it("reads the median and the 90th percentile by nearest rank, only for a kind with ten runs", () => {
-    const rows = (n: number, over = {}) => Array.from({ length: n }, (_, i) => ({ ...fields, ...over, ms: (n - i) * MIN }));
-    const kinds = expectations([...rows(10), ...rows(9, { tier: "cheap" })]);
+  const rows = (n: number, over = {}) => Array.from({ length: n }, (_, i) => ({ ...fields, state: "succeeded", ...over, ms: (n - i) * MIN }));
+
+  it("reads the median and the 90th percentile by nearest rank, only for a kind with ten succeeded runs", () => {
+    const kinds = expectations([...rows(10), ...rows(9, { tier: "cheap" }), ...rows(5, { tier: "cheap", state: "failed" })]);
     expect([...kinds]).toEqual([["balanced worker", { p50: 5 * MIN, p90: 9 * MIN }]]);
+  });
+
+  it("reads the 90th percentile over every ended run, so the long failed, cancelled and timed-out tail raises it", () => {
+    const tail = [40, 50].map((m) => ({ ...fields, state: "failed", ms: m * MIN }));
+    expect(expectations([...rows(10), ...tail]).get("balanced worker")).toEqual({ p50: 5 * MIN, p90: 40 * MIN });
   });
 });
 
@@ -90,6 +96,18 @@ describe("a run's expected time", () => {
     expect(openItemsStatus(open, now).snapshot.items.map((i) => [i.metadata, i.expected])).toEqual([[["elapsed 3m"], "usually ~5m"], [["elapsed 3m"], undefined]]);
   });
 
+  it("reads the durations of every ended agent run a session launched, never a skipped one", () => {
+    const r = rig();
+    r.history();
+    const now = Date.now();
+    r.store.saveRun(r.run("timeout", { state: "failed", error: "task timed out", queuedAt: now - 2 * DAY, finishedAt: now - 2 * DAY + 60 * MIN }));
+    r.store.saveRun(r.run("skip", { state: "skipped", queuedAt: now - 2 * DAY, finishedAt: now - 2 * DAY }));
+    r.store.saveRun(r.run("live", { state: "running", queuedAt: now - MIN }));
+    const read = r.store.runDurations(now - 30 * DAY);
+    expect(read).toHaveLength(11);
+    expect(read.filter((d) => d.state === "failed").map((d) => d.ms)).toEqual([60 * MIN]);
+  });
+
   it("tells the head once of a run past its kind's 90th percentile, in a turn of its own", async () => {
     const r = rig();
     r.history();
@@ -129,10 +147,14 @@ describe("a run's expected time", () => {
     await vi.waitFor(() => expect(r.worker.systemInputs).toHaveLength(1));
     await vi.advanceTimersByTimeAsync(8 * MIN);
     r.worker.emit({ type: "tool-start", toolCallId: "c1", toolName: "bash", args: {} });
+    // A call in flight — a long build or test suite — is work, however long it runs.
+    await vi.advanceTimersByTimeAsync(30 * MIN);
+    expect(r.notes()).toEqual([]);
+    r.worker.emit({ type: "tool-end", toolCallId: "c1", isError: false, output: "ok" });
     await vi.advanceTimersByTimeAsync(9 * MIN);
     expect(r.notes()).toEqual([]);
     await vi.advanceTimersByTimeAsync(2 * MIN);
-    expect(r.notes().map((n) => n.text)).toEqual([expect.stringContaining(`[Pier: run ${launched.id} "Build it" has run 18m: no tool call for 10m.`)]);
+    expect(r.notes().map((n) => n.text)).toEqual([expect.stringContaining(`[Pier: run ${launched.id} "Build it" has run 48m: no tool call for 10m.`)]);
     await vi.advanceTimersByTimeAsync(20 * MIN);
     expect(r.notes()).toHaveLength(1);
     await r.worker.abort();

@@ -8,7 +8,7 @@ import type { TaskRun } from "./types.js";
 export const HISTORY_MS = 30 * 86_400_000;
 /** The fewest runs a kind needs before Pier claims to know how long it takes. */
 const FEWEST = 10;
-/** A running run with no tool call started or ended for this long is reported as quiet. */
+/** A running run with no tool call in flight and none started or ended for this long is reported as quiet. */
 export const QUIET_MS = 10 * 60_000;
 
 /** The ledger fields a run's kind is read from (`TaskStore.runDurations`). */
@@ -28,35 +28,38 @@ export const kindOf = (run: TaskRun): string => {
 /** A kind's queue-to-finish time: the median and the 90th percentile, in ms. */
 export interface Expected { p50: number; p90: number }
 
-/** Each kind with at least `FEWEST` runs, by nearest rank. */
-export function expectations(rows: readonly (KindFields & { ms: number })[]): Map<string, Expected> {
-  const by = new Map<string, number[]>();
+/** Each kind with at least `FEWEST` succeeded runs, by nearest rank: the median of those, the 90th percentile of every
+ *  ended run, since a run failed, cancelled or timed out after a long while is the tail the succeeded alone leave out. */
+export function expectations(rows: readonly (KindFields & { ms: number; state: string })[]): Map<string, Expected> {
+  const by = new Map<string, { ok: number[]; all: number[] }>();
   for (const row of rows) {
     const kind = runKind(row);
-    by.set(kind, [...(by.get(kind) ?? []), row.ms]);
+    const seen = by.get(kind) ?? { ok: [], all: [] };
+    by.set(kind, { ok: row.state === "succeeded" ? [...seen.ok, row.ms] : seen.ok, all: [...seen.all, row.ms] });
   }
-  const rank = (sorted: number[], p: number): number => sorted[Math.ceil(p * sorted.length) - 1]!;
-  return new Map([...by].filter(([, ms]) => ms.length >= FEWEST).map(([kind, ms]) => {
-    const sorted = ms.sort((a, b) => a - b);
-    return [kind, { p50: rank(sorted, 0.5), p90: rank(sorted, 0.9) }];
-  }));
+  const rank = (ms: number[], p: number): number => {
+    const sorted = [...ms].sort((a, b) => a - b);
+    return sorted[Math.ceil(p * sorted.length) - 1]!;
+  };
+  return new Map([...by].filter(([, { ok }]) => ok.length >= FEWEST).map(([kind, { ok, all }]) => [kind, { p50: rank(ok, 0.5), p90: rank(all, 0.9) }]));
 }
 
-export type Lateness = "late" | "quiet";
+/** Why a running run is worth telling its head about, each with what it is measured against. */
+export type Lateness = { why: "late"; expected: Expected } | { why: "quiet"; quietSince: number };
 
-/** Why a running run is worth telling its head about: past its kind's 90th percentile, or no tool call for `QUIET_MS`. */
+/** Past its kind's 90th percentile, or no tool call for `QUIET_MS`. */
 export function lateness(run: TaskRun, expected: Expected | undefined, quietSince: number | undefined, now: number): Lateness[] {
   return [
-    ...(expected && now - run.queuedAt > expected.p90 ? ["late" as const] : []),
-    ...(quietSince !== undefined && now - quietSince >= QUIET_MS ? ["quiet" as const] : []),
+    ...(expected && now - run.queuedAt > expected.p90 ? [{ why: "late" as const, expected }] : []),
+    ...(quietSince !== undefined && now - quietSince >= QUIET_MS ? [{ why: "quiet" as const, quietSince }] : []),
   ];
 }
 
-/** One run's line of the note, `why` its new reasons. */
-export function lateLine(run: TaskRun, why: readonly Lateness[], expected: Expected | undefined, quietSince: number | undefined, now: number): string {
-  const said = why.map((w) => (w === "late"
-    ? `9 in 10 ${kindOf(run)} runs finish within ${since(0, expected!.p90)}, usually ${since(0, expected!.p50)}`
-    : `no tool call for ${since(quietSince!, now)}`));
+/** One run's line of the note, `reasons` its new ones. */
+export function lateLine(run: TaskRun, reasons: readonly Lateness[], now: number): string {
+  const said = reasons.map((r) => (r.why === "late"
+    ? `9 in 10 ${kindOf(run)} runs finish within ${since(0, r.expected.p90)}, usually ${since(0, r.expected.p50)}`
+    : `no tool call for ${since(r.quietSince, now)}`));
   return `run ${run.id} "${run.context.definition.name}" has run ${since(run.queuedAt, now)}: ${said.join(", and ")}`;
 }
 
