@@ -67,6 +67,8 @@ const OPENS_SESSION = "Opens its session";
 
 /** An item's run tree on its row, short: `2 running`, nothing with none running; the long form is its tooltip and label. */
 const treeLabel = ({ running }: NonNullable<OpenItemPresentation["tree"]>): string => running ? `${running} running` : "";
+/** The stage line's tail, which the rail keeps: the running count and how long such a run usually takes. */
+const tail = (item: OpenItemPresentation): string => [item.tree ? treeLabel(item.tree) : "", item.expected ?? ""].filter(Boolean).join(" · ");
 const treeWords = ({ runs, running }: NonNullable<OpenItemPresentation["tree"]>): string =>
   `${runs} run${runs === 1 ? "" : "s"} behind this item, ${running} running — its own and the ones they launched`;
 
@@ -122,7 +124,7 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
     if (a.reopen) column.append(reopen);
     else reopen.remove();
     reopen.onclick = a.reopen ?? null;
-    tree.textContent = item.tree ? treeLabel(item.tree) : "";
+    tree.textContent = tail(item);
     tree.classList.toggle("hidden", !tree.textContent);
     metadata.textContent = item.metadata.join(" · ");
     metadata.classList.toggle("hidden", !metadata.textContent);

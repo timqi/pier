@@ -185,7 +185,7 @@ export type SystemInputOrigin = {
 } | {
   /** Pier's note on the head's open items: a `<done>` that closed nothing or an
    *  answered run's item left stale, the user closing an item, a compaction's
-   *  list; appended without a turn unless `turn`. */
+   *  list, a run gone late or quiet; appended without a turn unless `turn`. */
   kind: "open-items";
   /** Sent as a follow-up that opens a head turn of its own (tasks/service.ts). */
   turn?: true;
@@ -231,6 +231,9 @@ export interface OpenItemPresentation extends OpenItemTarget {
   metadata: string[];
   /** How long ago the item was first opened, `open 2h`; absent on a row with no opening time. */
   age?: string;
+  /** How long its newest run's kind usually takes while that run is queued or running, `usually ~8m`: the web row's
+   *  second line, the metadata's end in text; absent with no history for the kind. */
+  expected?: string;
   /** An item's whole run tree — its sessions' runs and the runs they launched — counted, how many of those run and
    *  wait queued (absent in a snapshot older than the count), and `lead` when the item is a lead's. */
   tree?: { runs: number; running: number; queued?: number; lead?: true };

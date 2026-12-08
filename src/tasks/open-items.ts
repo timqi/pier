@@ -57,8 +57,13 @@ export function openStatus(
 /** The store reads the list is joined against. */
 export type OpenItemReads = Pick<TaskStore, "creationTitles" | "getRun" | "goalOf" | "itemRun" | "latestRunForTarget" | "inFlightRuns" | "leads" | "workerCounts" | "treeCounts" | "openItems">;
 
-/** Each of `chains`' items, in their order, beside the chain they were read for; `members`: that chain, newest first. */
-export function openItems<C extends { id: string; members: string[] }>(store: OpenItemReads, router: Pick<Router, "stateOf">, chains: readonly C[]): (OpenItems & { chain: C })[] {
+/** Each of `chains`' items, in their order, beside the chain they were read for; `members`: that chain, newest first.
+ *  `usual`: how long a live run's kind usually takes (`OpenRun.usual`). */
+export function openItems<C extends { id: string; members: string[] }>(store: OpenItemReads, router: Pick<Router, "stateOf">, chains: readonly C[], usual: (run: TaskRun) => number | undefined = () => undefined): (OpenItems & { chain: C })[] {
+  const ledger = (run: TaskRun): OpenRun => {
+    const ms = phaseOf(run.state) === "live" ? usual(run) : undefined;
+    return { ...ledgerRun(run), ...(ms === undefined ? {} : { usual: ms }) };
+  };
   // A session's newest run stands for it, so a lead woken again stays the same item.
   const newest = (sessionId: string | null) => (sessionId ? store.latestRunForTarget(sessionId) : undefined);
   // The reads below every chain shares are read once for the list: a read per chain grows with the chains.
@@ -71,11 +76,11 @@ export function openItems<C extends { id: string; members: string[] }>(store: Op
         // A worker's run stands for its lead, a replaced session's for the newest (TaskStore.itemRun).
         const own = store.getRun(store.itemRun(id));
         tracked.add(own?.targetSessionId ?? own?.id ?? id);
-        return own ? ledgerRun(newest(own.targetSessionId) ?? own) : { runId: id, name: id, state: NOT_IN_LEDGER, targetSessionId: null, cwd: null, queuedAt: 0, finishedAt: null };
+        return own ? ledger(newest(own.targetSessionId) ?? own) : { runId: id, name: id, state: NOT_IN_LEDGER, targetSessionId: null, cwd: null, queuedAt: 0, finishedAt: null };
       }).filter((r, i, all) => all.findIndex((o) => o.runId === r.runId) === i);
       return { problem: row.problem, stage: row.stage, runs: named, ...(row.openedAt === undefined ? {} : { openedAt: row.openedAt }) };
     });
-    const unlisted = inFlight.filter((r) => members.includes(r.invokedBySessionId ?? "") && !tracked.has(r.targetSessionId ?? r.id)).map(ledgerRun);
+    const unlisted = inFlight.filter((r) => members.includes(r.invokedBySessionId ?? "") && !tracked.has(r.targetSessionId ?? r.id)).map(ledger);
     return { chain, items, unlisted };
   });
   const listed = each.flatMap(({ items, unlisted }) => [...items.flatMap((i) => i.runs), ...unlisted]);

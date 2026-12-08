@@ -49,6 +49,8 @@ export class AgentTaskRunner {
   private readonly active = new Set<string>();
   private readonly slotWaiters = new Set<() => void>();
   private readonly sessionTails = new Map<string, Promise<void>>();
+  /** Per running run, when its turn started or a tool call last started or ended. In memory only, as the turn is. */
+  private readonly lastTool = new Map<string, number>();
 
   constructor(
     private readonly factory: AgentFactory,
@@ -57,6 +59,11 @@ export class AgentTaskRunner {
     private readonly messages: TaskMessenger,
     private readonly changed: (run: TaskRun) => void,
   ) {}
+
+  /** Since when a running run's turn has started no tool call nor seen one end; undefined before its turn starts. */
+  quietSince(runId: string): number | undefined {
+    return this.lastTool.get(runId);
+  }
 
   async execute(
     run: TaskRun,
@@ -121,7 +128,9 @@ export class AgentTaskRunner {
           if (tokens) run.peakTokens = Math.max(run.peakTokens ?? 0, tokens);
         };
         peak(usage?.tokens);
+        this.lastTool.set(run.id, Date.now());
         const unsubscribe = session.subscribe((event) => {
+          if (event.type === "tool-start" || event.type === "tool-end") this.lastTool.set(run.id, Date.now());
           if (event.type === "tool-start" && run.toolCalls !== undefined) run.toolCalls++;
           if (event.type === "context-compacted") {
             run.compactions = (run.compactions ?? 0) + 1;
@@ -169,6 +178,7 @@ export class AgentTaskRunner {
           session.setCacheRetention("long");
           signal.removeEventListener("abort", abort);
           unsubscribe();
+          this.lastTool.delete(run.id);
         }
       } finally {
         this.releaseSlot(run.id);

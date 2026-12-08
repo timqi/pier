@@ -5,6 +5,7 @@ import type { DatabaseSync, StatementSync } from "node:sqlite";
 import { pierDb, statements, transact } from "../db.js";
 import { arrowOf, type OpenItemMarker } from "../core/reply.js";
 import { TASK_RUN_STATES, type AgentRole, type LeadPhase, type ModelTier, type TaskRunState } from "../core/types.js";
+import type { KindFields } from "./expected.js";
 import { createdPhase, createdRole, type Goal, type ItemRecord, type TaskDefinition, type TaskGroup, type TaskMessage, type TaskRun } from "./types.js";
 
 interface JsonRow {
@@ -280,6 +281,17 @@ export class TaskStore {
     return rows.map(({ model, thinking, names, ...row }) => ({
       ...row, id: model, ...(thinking ? { thinking } : {}), names: JSON.parse(names) as string[],
     }));
+  }
+
+  /** Queue-to-finish times of the agent runs a session launched that succeeded, queued at or after `since`,
+   *  with the fields `runKind` (expected.ts) reads. */
+  runDurations(since: number): (KindFields & { ms: number })[] {
+    return this.sql(`
+      SELECT json ->> '$.context.definition.action.launch.tier' AS tier, json ->> '$.context.definition.action.launch.role' AS role,
+        json ->> '$.triggerSource' AS source, json ->> '$.sessionMode' AS mode, (json ->> '$.finishedAt') - queued_at AS ms
+      FROM task_runs WHERE state = 'succeeded' AND queued_at >= ? AND json ->> '$.invokedBySessionId' IS NOT NULL
+        AND json ->> '$.context.definition.action.type' = 'agent'
+    `).all(since) as unknown as (KindFields & { ms: number })[];
   }
 
   /** A `task` action's child runs; a cancel walks them. */

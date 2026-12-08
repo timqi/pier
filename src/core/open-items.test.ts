@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { withItem } from "./identity.js";
-import { itemTurns, openItemPresentation } from "./open-items.js";
+import { itemTurns, openItemPresentation, openItemsText } from "./open-items.js";
 import type { ChatTurn } from "./types.js";
 
 const user = (text: string): ChatTurn => ({ role: "user", text });
@@ -62,7 +62,7 @@ describe("itemTurns", () => {
 
 describe("openItemPresentation", () => {
   const MIN = 60_000;
-  const run = (queuedAt: number) => ({ runId: "r", name: "r", state: "running", targetSessionId: "s", cwd: null, queuedAt, finishedAt: null });
+  const run = (queuedAt: number) => ({ runId: "r", name: "r", state: "running", targetSessionId: "s", cwd: null, queuedAt, finishedAt: null as number | null });
   const shown = (openedAt: number, queuedAt: number) => {
     const p = openItemPresentation({ problem: "p", stage: "", status: "running", runs: [run(queuedAt)], openedAt }, 30 * MIN);
     return [p.age, ...p.metadata];
@@ -72,5 +72,16 @@ describe("openItemPresentation", () => {
     expect(shown(26 * MIN, 26 * MIN + 30_000)).toEqual(["open 4m"]);
     expect(shown(0, 50 * 1000)).toEqual(["open 30m"]);
     expect(shown(0, 20 * MIN)).toEqual(["open 30m", "elapsed 10m"]);
+  });
+
+  it("names how long a live newest run's kind usually takes apart from the metadata, and in text after it", () => {
+    const shown = (openedAt: number, ...rs: (ReturnType<typeof run> & { usual?: number })[]) =>
+      openItemPresentation({ problem: "p", stage: "", status: "running", runs: rs, openedAt }, 30 * MIN);
+    const one = shown(0, { ...run(20 * MIN), usual: 8 * MIN });
+    expect([one.metadata, one.expected]).toEqual([["elapsed 10m"], "usually ~8m"]);
+    expect(shown(26 * MIN, { ...run(26 * MIN), usual: 20_000 }).expected).toBe("usually <1m");
+    expect(shown(0, { ...run(20 * MIN), state: "succeeded", finishedAt: 25 * MIN, usual: 8 * MIN }).expected).toBeUndefined();
+    expect(shown(0, { ...run(10 * MIN), runId: "r2", usual: 3 * MIN }, { ...run(0), usual: 8 * MIN }).expected).toBe("usually ~3m");
+    expect(openItemsText({ version: 1, items: [one] })).toContain("open 30m · elapsed 10m · usually ~8m");
   });
 });

@@ -144,7 +144,7 @@ it("lists the items, then the rows no item holds under their own head, short tit
     { problem: "原始完整问题", title: "稳定标题", stage: "waiting on you: 是否合并？授权只限本分支。", status: "waiting on you", runs: [run("lead", { state: "succeeded", finishedAt: 0 })] },
     { problem: "merged", stage: "restart pending", status: "wrapping up", runs: [] },
     { problem: "gone", stage: "", status: "stopped", runs: [run("missing", { state: NOT_IN_LEDGER, targetSessionId: null })] },
-    { problem: "auth", stage: "实现中", status: "running", runs: [run("work", { name: "auth review", queuedAt: 5 * 60_000 })], openedAt: 0, tree: { runs: 7, running: 2, queued: 0 } },
+    { problem: "auth", stage: "实现中", status: "running", runs: [run("work", { name: "auth review", queuedAt: 5 * 60_000, usual: 8 * 60_000 })], openedAt: 0, tree: { runs: 7, running: 2, queued: 0 } },
   ], unlisted: [run("q", { name: "Queued one", state: "queued", targetSessionId: null })] };
   drawer.renderDrawer(); drawer.openDrawer();
   // The bar leads with what waits on you, a session's too; the panel and the rail keep the items apart from it.
@@ -170,10 +170,10 @@ it("lists the items, then the rows no item holds under their own head, short tit
   expect(status("item:gone").className).toContain("text-red-600");
   expect(item("item:原始完整问题").querySelector(".open-item-meta")!.classList.contains("hidden")).toBe(true);
   expect(item("item:auth").querySelector(".open-item-meta")!.textContent).toBe("elapsed 5m");
-  // The stage line keeps only its running count, outside the metadata the sidebar hides; the age and the
-  // whole run tree are the tooltip's, and a row with no tree counted has neither.
+  // The stage line keeps its running count and the usual time, outside the metadata the sidebar hides; the age
+  // and the whole run tree are the tooltip's, and a row with no tree counted has neither.
   const tree = item("item:auth").querySelector(".open-item-stage")!.querySelector(".open-item-tree")!;
-  expect(tree.textContent).toBe("2 running");
+  expect(tree.textContent).toBe("2 running · usually ~8m");
   expect(item("item:auth").querySelector(".open-item-age")).toBeNull();
   expect(item("item:auth").querySelector("button")!.getAttribute("aria-label")).toContain("2 running");
   expect(item("item:gone").querySelector(".open-item-tree")!.classList.contains("hidden")).toBe(true);

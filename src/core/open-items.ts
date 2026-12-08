@@ -14,7 +14,7 @@ interface Goal {
   createdAt: number;
 }
 
-type Run = LedgerRun & { workers?: Record<TaskRunState, number>; goal?: Goal };
+type Run = LedgerRun & { workers?: Record<TaskRunState, number>; goal?: Goal; usual?: number };
 interface Item {
   problem: string;
   title?: string;
@@ -42,13 +42,18 @@ export function goalText(g: Omit<Goal, "createdAt">): string {
   }
 }
 
-const since = (ts: number, now: number): string => relTime(ts, now).replace(/^now$/, "<1m");
+/** A span as a row's times read it; `since(0, ms)` words a duration. */
+export const since = (ts: number, now: number): string => relTime(ts, now).replace(/^now$/, "<1m");
 
 const time = (r: Run, now: number): string => {
   if (r.state === NOT_IN_LEDGER) return NOT_IN_LEDGER;
   if (r.state === "queued" || r.state === "running") return `elapsed ${since(r.queuedAt, now)}`;
   return r.finishedAt === null ? r.state : `${r.state} ${agoLabel(r.finishedAt, now)}`;
 };
+
+/** How long a live run's kind usually takes. */
+const usual = (r: Run | undefined): string | undefined =>
+  r && (r.state === "queued" || r.state === "running") && r.usual !== undefined ? `usually ${since(0, r.usual).replace(/^\d/, "~$&")}` : undefined;
 
 /** What an ended goal asks of the user, as a waiting item's second line. */
 const goalAsk = (g: Goal): string =>
@@ -90,8 +95,9 @@ export function openItemPresentation(i: Item, now: number, key = `item:${i.probl
       if (Object.values(important).some((n) => n > 0)) metadata.push(`workers: ${workerCounts(important)}`);
     }
   }
+  const expected = usual(runs[0]);
   return { key, problem: i.problem, title, ...(item && named !== i.problem ? { runName: named } : {}), status: i.status, statusLabel: LABELS[i.status], stage, metadata,
-    ...(i.openedAt === undefined ? {} : { age: `open ${since(i.openedAt, now)}` }), ...(i.tree ? { tree: { ...i.tree } } : {}),
+    ...(i.openedAt === undefined ? {} : { age: `open ${since(i.openedAt, now)}` }), ...(expected ? { expected } : {}), ...(i.tree ? { tree: { ...i.tree } } : {}),
     runs: runs.map(({ runId, targetSessionId }) => ({ runId, targetSessionId })),
     ...(i.designSessionId ? { designSessionId: i.designSessionId } : {}), ...(i.waitsIn ? { waitsIn: i.waitsIn } : {}) };
 }
@@ -126,7 +132,7 @@ export const UNMATCHED_DONE = "Unmatched done";
 export function openItemsText(snapshot: OpenItemsSnapshot): string {
   const owed = snapshot.unmatched?.length ? [`${UNMATCHED_DONE} · ${snapshot.unmatched.length}\n\n${snapshot.unmatched.join("\n")}`] : [];
   return openItemGroups(snapshot.items).map((g) => `${g.title} · ${g.items.length}\n\n${g.items.map((i) => [
-    [i.title, waitsOnYou(i.status) ? "" : i.statusLabel].filter(Boolean).join(" · "), i.stage, [i.age ?? "", ...i.metadata].filter(Boolean).join(" · "),
+    [i.title, waitsOnYou(i.status) ? "" : i.statusLabel].filter(Boolean).join(" · "), i.stage, [i.age ?? "", ...i.metadata, i.expected ?? ""].filter(Boolean).join(" · "),
   ].filter(Boolean).join("\n")).join("\n\n")}`).concat(owed).join("\n\n") || NOTHING_OPEN;
 }
 
@@ -138,7 +144,7 @@ export function isOpenItemsSnapshot(value: unknown): value is OpenItemsSnapshot 
   return record(value) && value.version === 1 && (value.unmatched === undefined || strings(value.unmatched)) && optional(value, "chain") && Array.isArray(value.items) && value.items.every((i: unknown) =>
     record(i) && ["key", "problem", "title", "statusLabel", "stage"].every((k) => typeof i[k] === "string")
     && typeof i.status === "string" && Object.hasOwn(LABELS, i.status) && strings(i.metadata)
-    && optional(i, "designSessionId") && optional(i, "waitsIn") && optional(i, "age") && optional(i, "runName") && (i.direct === undefined || typeof i.direct === "boolean")
+    && optional(i, "designSessionId") && optional(i, "waitsIn") && optional(i, "age") && optional(i, "expected") && optional(i, "runName") && (i.direct === undefined || typeof i.direct === "boolean")
     && (i.tree === undefined || (record(i.tree) && Number.isInteger(i.tree.runs) && Number.isInteger(i.tree.running)
       && (i.tree.queued === undefined || Number.isInteger(i.tree.queued)) && (i.tree.lead === undefined || i.tree.lead === true)))
     && Array.isArray(i.runs) && i.runs.every((r: unknown) => record(r) && typeof r.runId === "string" && (r.targetSessionId === null || typeof r.targetSessionId === "string")));
