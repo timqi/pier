@@ -17,7 +17,7 @@ export type TaskPost = (params: Record<string, unknown>) => Promise<{ status: nu
 const OPTIONS = {
   prompt: { type: "string" }, run: { type: "string" }, after: { type: "boolean" },
   "task-id": { type: "string" }, session: { type: "string" },
-  model: { type: "string" }, thinking: { type: "string" }, cwd: { type: "string" }, name: { type: "string" },
+  model: { type: "string" }, thinking: { type: "string" }, cwd: { type: "string" }, name: { type: "string" }, item: { type: "string" },
   timeout: { type: "string" }, callback: { type: "string" }, "callback-session": { type: "string" }, join: { type: "string" },
   bash: { type: "string" }, cron: { type: "string" }, tz: { type: "string" },
   watch: { type: "string" }, every: { type: "string" }, repeat: { type: "boolean" },
@@ -35,7 +35,7 @@ const COMMANDS: Record<string, { usage: string; help: string }> = {
   run: {
     usage: "run [--prompt <text|-> --model <tier|model|?> | --bash <script>] [--run <id> [--after | --rounds <n>] [--fresh]] [--task-id <id>] [--session <id>]\n" +
       "        [--thinking <level>] [--role lead [--design]] [--worktree <branch>] [--rounds <n>] [--review-model <tier|model>]\n" +
-      "        [--cwd <dir>] --name <text> [--timeout <seconds>]\n" +
+      "        [--cwd <dir>] --name <text> [--item <problem>] [--timeout <seconds>]\n" +
       "        [--callback origin|none|steer] [--callback-session <id>] [--join all|first] [--member <flags…>]… [--json]",
     help: "a new run (--prompt | --bash | --task-id | --session … --prompt), a batch (--member), or a prompt on an existing one (--run)",
   },
@@ -65,7 +65,7 @@ const USAGE = [
 ].join("\n");
 
 /** Flags that belong to the batch, never to one member. */
-const GROUP_FLAGS: Flag[] = ["join", "callback", "callback-session"];
+const GROUP_FLAGS: Flag[] = ["join", "callback", "callback-session", "item"];
 
 const processIo: TaskCliIo = {
   stdout: (line) => process.stdout.write(`${line}\n`),
@@ -246,7 +246,7 @@ function build(name: string, parsed: Values[], io: TaskCliIo): Params {
     if (fresh) refuse(`--${fresh} does not apply to --session ${String(v.session)}${kept(fresh)}: drop it, or drop --session for a fresh run`);
     return compact({ name: v.name, timeoutSeconds, action: compact({ type: "agent", session: { mode: "reuse", sessionId: v.session }, prompt, launch }) });
   };
-  const delivery = compact({ callback: values.callback, callback_session_id: values["callback-session"] });
+  const delivery = compact({ callback: values.callback, callback_session_id: values["callback-session"], item: values.item });
 
   if (values.run !== undefined) {
     if (members.length) refuse("--run addresses one existing run; --member starts new ones");
@@ -254,7 +254,7 @@ function build(name: string, parsed: Values[], io: TaskCliIo): Params {
     if (values.rounds !== undefined && values.after) refuse("--rounds resumes an ended goal's root; --after queues behind a running turn");
     if (values["review-model"] !== undefined && values.rounds === undefined) refuse("--review-model beside --run applies with --rounds");
     if (values.fresh && values.after) refuse("--fresh continues an ended run; --after queues behind a running turn");
-    const extra = flagsOf(values).find((flag) => !["run", "after", "rounds", "review-model", "fresh", "prompt", "callback", "callback-session"].includes(flag));
+    const extra = flagsOf(values).find((flag) => !["run", "after", "rounds", "review-model", "fresh", "prompt", "callback", "callback-session", "item"].includes(flag));
     const model = extra === "model" || extra === "thinking" ? "; another model or thinking level is a new run, --cwd <its worktree>" : "";
     if (extra) refuse(`--${extra} does not apply to --run ${String(values.run)}${kept(extra)}: drop it and resend${model}`);
     const message = text(values.prompt) ?? refuse("--run needs --prompt");

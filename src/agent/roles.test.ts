@@ -35,7 +35,17 @@ describe("the dispatcher contract", () => {
       expect(DISPATCHER).toContain(path);
     }
     expect(DISPATCHER).toContain("never open its item here");
-    expect(DISPATCHER).toContain("A dispatch is `<silent>` beside its `<open>` marker, its run tag the receipt; one line only for a choice made for the user (model, context, scope) or a run that is long or needs them. A callback that only moves the stage is `<silent>`.");
+    // agent/pi.ts ends the turn on a dispatch's receipt and posts only its `<say>` (agent/events.ts);
+    // tasks/operations.ts opens its item from --name or --item.
+    const dispatch = [
+      "A dispatch's receipt ends your turn: every run in one message",
+      "Beside it, no `<open>`; only `<say>line</say>` reaches the user: one for a choice made for the user (model, context, scope) or a run that is long or needs them.",
+      "A callback that only moves the stage is `<silent>`.",
+      "`--item \"<problem>\"` puts it in that open item, else Pier opens one from `--name`.",
+    ];
+    for (const rule of dispatch) {
+      expect(DISPATCHER).toContain(rule);
+    }
     for (const line of ["`Design final: <path>`", "`Goal:`", "`review clean at <sha7>, waiting on you to merge`", "`needs your decision`", "`still findings`"]) {
       expect(DISPATCHER).toContain(line);
     }
@@ -189,7 +199,7 @@ describe("the surface prompt", () => {
 // crossing one asks what is in there, and is raised with a sentence.
 describe("prompt sizes", () => {
   it.each([
-    ["DISPATCHER", DISPATCHER, 2_040],
+    ["DISPATCHER", DISPATCHER, 2_070],
     ["WORKER", WORKER, 395],
     ['lead("build")', lead("build"), 780],
     ["surfacePrompt()", surfacePrompt({ ...instance, publicUrl: "https://pier.example.com" }), 750],

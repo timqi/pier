@@ -19,7 +19,7 @@ import { TaskGoals, type Worktree } from "./goals.js";
 import { TaskGroups } from "./groups.js";
 import { assertNotReplaced, planHandoff, type Handoff } from "./handoff.js";
 import { TaskMessenger } from "./messages.js";
-import { doneOld, itemUnfinished, openItems, openItemsStatus, recordOpenItems, revivedItems, staleItems, staleNote, unmatchedNote } from "./open-items.js";
+import { dispatchItem, doneOld, itemUnfinished, openItems, openItemsStatus, recordOpenItems, revivedItems, staleItems, staleNote, unmatchedNote } from "./open-items.js";
 import { TaskRunQueue, type RunProvenance } from "./runs.js";
 import { INTERRUPTED, namesKey, type LedgerScope, type StatsRow, type TaskStore } from "./store.js";
 import { handleTask } from "./operations.js";
@@ -465,6 +465,31 @@ export class TaskService {
   }
 
   unmatchedDone(chainId: string): readonly string[] { return this.unmatched.get(chainId) ?? []; }
+
+  /** A launch by `sessionId`, when it is a chain's head, on that chain's items (`dispatchItem`); `item` an open key (`openKey`). */
+  dispatched(sessionId: string, runs: readonly { id: string; name: string }[], item: string | undefined): void {
+    const chainId = this.instance.continuous.chainOf(sessionId)?.chainId;
+    if (chainId === undefined || !this.instance.continuous.isHead(sessionId)) return;
+    // The runs have launched: a failed write must not read as a failed launch, so the head is told to write the item itself.
+    try {
+      if (dispatchItem(this.store, chainId, sessionId, runs, item, Date.now())) this.hub.emitWorkspace({ type: "open-items-changed" });
+    } catch (err) {
+      const ids = runs.map((r) => r.id).join(", ");
+      log.error(`open items: ${sessionId}'s launch of ${ids} opened no item`, err);
+      this.router.systemInputTo(sessionId, `[Pier: run ${ids} launched, but its item could not be written (${String(err)}); write its <open> marker yourself]`,
+        { kind: "open-items", turn: true }, "followUp", `open items: the note that ${ids} opened no item could not reach the head`);
+    }
+  }
+
+  /** `--item`'s key: an open item of the head `sessionId`'s chain, by its key or an alias, refused before anything launches. */
+  openKey(sessionId: string, named: string): string {
+    const chainId = this.instance.continuous.chainOf(sessionId)?.chainId;
+    if (chainId === undefined || !this.instance.continuous.isHead(sessionId)) throw new Error("--item names an item of the continuous conversation; only its main session launches into one");
+    const row = this.store.itemHistory(chainId, named);
+    if (row && row.closedAt === undefined) return row.problem;
+    const keys = this.store.openItems(chainId).map((i) => `- ${i.problem}`);
+    throw new Error(`--item "${named}" names no open item; drop it to open one by --name${keys.length ? `, or resend with an open key:\n${keys.join("\n")}` : ""}`);
+  }
 
   /** The user's close, `/done` and an item row menu's Mark done (status panel and sidebar): the open item of `chainId` that `query` names —
    *  exactly in any case, else the one key holding each of its words in any case; with `exact`, only that key — closed as a `<done>`

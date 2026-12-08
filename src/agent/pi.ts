@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { basename, dirname, join, sep } from "node:path";
 import {
   createAgentSession,
+  createBashToolDefinition,
   CredentialSynchronizationError,
   DefaultResourceLoader,
   ModelRegistry,
@@ -14,6 +15,7 @@ import {
   sessionEntryToContextMessages,
   SettingsManager,
   type AgentSession as PiAgentSession,
+  type BashToolOptions,
   type ExtensionAPI,
 } from "@earendil-works/pi-coding-agent";
 import type {
@@ -50,8 +52,12 @@ import { logger } from "../log.js";
 import { pierPath } from "../paths.js";
 import { DISPATCHER, lead, toolCalls, WORKER } from "./roles.js";
 import {
+  DISPATCH,
+  DISPATCH_RECEIPT,
+  endsOnDispatch,
   hasToolCalls,
   lastAssistant,
+  saidBeside,
   textOf,
   toChatTurns,
   toSessionEvents,
@@ -200,6 +206,22 @@ const bashTimeoutDefault = (pi: ExtensionAPI) => {
     if (event.toolName === "bash" && event.input.timeout === undefined) {
       event.input.timeout = BASH_DEFAULT_TIMEOUT_SECONDS;
     }
+  });
+};
+
+/** A head's `pier task run` whose receipt came back ends its turn (`DISPATCHER` §After dispatch): the
+ *  item is opened in code, so the model call that would only say so is never made. Pi ends the turn
+ *  only when every result of the batch terminates; the shell settings are the built-in's. */
+export const dispatchEndsTurn = (cwd: string, shell: BashToolOptions) => (pi: ExtensionAPI) => {
+  const bash = createBashToolDefinition(cwd, shell);
+  pi.registerTool({
+    ...bash,
+    async execute(id, params, signal, onUpdate, ctx) {
+      const result = await bash.execute(id, params, signal, onUpdate, ctx);
+      const last = textOf(result.content).trimEnd().split("\n").at(-1) ?? "";
+      if (result.isError || !/\bpier task run\b/.test(params.command) || !DISPATCH_RECEIPT.test(last)) return result;
+      return { ...result, details: { ...result.details, [DISPATCH]: true }, terminate: true };
+    },
   });
 };
 
@@ -528,7 +550,8 @@ export class PiSession implements AgentSession {
       const piEvent = event as PiEvent;
       const m = piEvent.message;
       if (piEvent.type === "turn_end" && m?.role === "assistant" && hasToolCalls(m) && m.stopReason !== "error" && m.stopReason !== "aborted") {
-        const text = textOf(m.content);
+        // A dispatch's `<say>` lines are its answer, not its work.
+        const text = endsOnDispatch(m, piEvent.toolResults) ? saidBeside(textOf(m.content)).work : textOf(m.content);
         if (text.trim()) earlier.push(text);
       }
       if (piEvent.type === "agent_end") {
@@ -833,7 +856,7 @@ export class PiAgentFactory implements AgentFactory, ProviderManager, WebAuth {
     return { modelRegistry, model: active && modelRegistry.find(active.provider, active.id) };
   }
 
-  private async resourceLoader(cwd: string, { role, phase, contextFiles = [] }: Pick<AgentLaunchOptions, "role" | "phase" | "contextFiles">, dispatcher: boolean): Promise<DefaultResourceLoader> {
+  private async resourceLoader(cwd: string, { role, phase, contextFiles = [] }: Pick<AgentLaunchOptions, "role" | "phase" | "contextFiles">, dispatcher: boolean, shell: BashToolOptions): Promise<DefaultResourceLoader> {
     // A lead with no recorded phase builds: `design` is the flagged one.
     const contract = dispatcher ? DISPATCHER : role === "lead" ? lead(phase ?? "build") : role === "worker" ? WORKER : "";
     // A worker never delegates (tasks/operations.ts refuses it), so it is not taught how.
@@ -855,6 +878,7 @@ export class PiAgentFactory implements AgentFactory, ProviderManager, WebAuth {
         { name: "pier-bash-timeout", factory: bashTimeoutDefault, hidden: true },
         { name: "pier-chat-commands", factory: chatCommandsOffContext, hidden: true },
         { name: "pier-provider-attribution-off", factory: providerAttributionOff, hidden: true },
+        ...(dispatcher ? [{ name: "pier-dispatch-ends-turn", factory: dispatchEndsTurn(cwd, shell), hidden: true }] : []),
       ],
       agentsFilesOverride: (current) => ({
         agentsFiles: [...current.agentsFiles, ...contextFiles.flatMap((path) => contextFile(path) ?? [])],
@@ -896,7 +920,8 @@ export class PiAgentFactory implements AgentFactory, ProviderManager, WebAuth {
       sessionManager,
       settingsManager,
       modelRuntime: runtime,
-      resourceLoader: await this.resourceLoader(cwd, { role, phase, contextFiles }, main),
+      resourceLoader: await this.resourceLoader(cwd, { role, phase, contextFiles }, main,
+        { commandPrefix: settingsManager.getShellCommandPrefix(), shellPath: settingsManager.getShellPath() }),
     });
     const session = new PiSession(live, this.pinned, () => {
       this.listing = undefined;

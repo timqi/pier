@@ -247,6 +247,9 @@ export async function handleTask(
   };
   const oneRun = (draft: unknown): boolean => goalish(draft) || launchOf(draft)?.worktree !== undefined;
   const menu: Menu = () => host.models().then((listed) => listed.models);
+  // Read before anything launches: a refused key leaves no run or worktree behind.
+  const named = (run: TaskRun) => ({ id: run.id, name: run.context.definition.name });
+  const itemOf = (): string | undefined => (input.item === undefined ? undefined : host.openKey(callerSessionId, requiredString(input.item, "item")));
   if (input.operation === "list") {
     // What the schedule answer needs: the next occurrence and the last run's state, not the run.
     return definitions.list().filter((task) => task.kind !== "subagent").map(({ nextRunAt, ...task }) => {
@@ -277,6 +280,7 @@ export async function handleTask(
       return `${head} — --model takes a tier, a provider/id or a unique substring of one:\n${menuLines(models)}`;
     }
     const callbackMode = callbackModeOf(input);
+    const item = itemOf();
     if (Array.isArray(input.tasks)) {
       // Core-joined fan-out: members run detached, one aggregated callback.
       if (input.task !== undefined || input.task_id !== undefined) throw new Error("use either task/task_id or tasks[]");
@@ -301,6 +305,7 @@ export async function handleTask(
         groupCallbackSessionId,
         callbackMode,
       );
+      host.dispatched(callerSessionId, runs.map(named), item);
       return receipt(summarizeGroup(group, runs), groupCallbackSessionId, callbackMode, callerSessionId);
     }
     const draft = input.task_id === undefined ? inlineDraft(input) : undefined;
@@ -321,6 +326,7 @@ export async function handleTask(
       callbackMode,
       background: true,
     });
+    host.dispatched(callerSessionId, [named(run)], item);
     return receipt(summarize(run), callbackSessionId, callbackMode, callerSessionId, runsOnLead(run));
   }
   if (input.operation === "recover") {
@@ -372,6 +378,7 @@ export async function handleTask(
     const run = host.getRun(requiredString(input.run_id, "run_id"));
     assertOwns(run);
     const message = requiredString(input.message, "message");
+    const item = itemOf();
     const goal = run.goalId ? store.getGoal(run.goalId) : undefined;
     if (goal?.finishedAt === null && isTerminal(run.state)) {
       throw new Error(`run ${run.id} is in a goal (${goalStepText(goal)}); cancel it or wait for its end`);
@@ -387,6 +394,7 @@ export async function handleTask(
       const callbackSessionId = await callbackTarget(input, definitions, callerSessionId);
       const handoff = await host.handoff(run.id, message, input.fresh === true);
       const resumed = host.resume(run.id, message, { invokedBySessionId: callerSessionId, callbackSessionId, callbackMode, background: true }, again && { cap: again.rounds!, reviewModel: again.reviewModel }, handoff);
+      host.dispatched(callerSessionId, [named(resumed)], item);
       const summary = receipt(summarize(resumed), callbackSessionId, callbackMode, callerSessionId, runsOnLead(resumed));
       return handoff ? { delivery: "handoff", reason: handoff.record.reason, run: summary } : { delivery: "resume", run: summary };
     }
@@ -394,7 +402,9 @@ export async function handleTask(
       throw new Error(`run ${run.id} is ${run.state}: callback options apply to a resumed run only; drop them to steer or follow up`);
     }
     const delivery = input.after === true ? "follow_up" : "steer";
-    return { delivery, message: await host.control(run.id, callerSessionId, delivery, message) };
+    const sent = await host.control(run.id, callerSessionId, delivery, message);
+    host.dispatched(callerSessionId, [named(run)], item);
+    return { delivery, message: sent };
   }
   throw new Error("unknown task operation");
 }

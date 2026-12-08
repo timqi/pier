@@ -2,6 +2,7 @@
 // socket is a recorder, as cli.test.ts's fakePier is for `vault run`.
 
 import { describe, expect, it } from "vitest";
+import { DISPATCH_RECEIPT } from "../agent/events.js";
 import { runTaskCli, type TaskCliIo, type TaskPost } from "./cli.js";
 
 function rig(answer: { status: number; body: { result?: unknown; error?: string } } = { status: 200, body: { result: { ok: true } } }, stdin = "") {
@@ -58,6 +59,8 @@ describe("pier task", () => {
       [["run", "--prompt", "Review", "--name", "r", "--model", "gpt", "--thinking", "high", "--callback-session", "s9"],
         { operation: "run", prompt: "Review", name: "r", launch: { model: "gpt", thinking: "high" }, callback_session_id: "s9" }],
       [["run", "--task-id", "t1", "--callback", "steer"], { operation: "run", task_id: "t1", callback: "steer" }],
+      [["run", "--prompt", "Build", "--name", "b", "--item", "login bug"], { operation: "run", prompt: "Build", name: "b", item: "login bug" }],
+      [["run", "--run", "r1", "--prompt", "more", "--item", "login bug"], { operation: "message", run_id: "r1", message: "more", item: "login bug" }],
       [["run", "--session", "s2", "--prompt", "Check the result", "--timeout", "60"],
         { operation: "run", task: { timeoutSeconds: 60, action: { type: "agent", session: { mode: "reuse", sessionId: "s2" }, prompt: "Check the result" } } }],
     ];
@@ -100,6 +103,8 @@ describe("pier task", () => {
       expect(await run("run", "--prompt", "go", "--name", "go", "--json", "--model", "balanced")).toBe(0);
       expect(out).toEqual([line, JSON.stringify(result)]);
       expect(posted[1]).toEqual(posted[0]);
+      // The line agent/pi.ts ends a head's turn on.
+      expect(line).toMatch(DISPATCH_RECEIPT);
     }
     const other = rig();
     expect(await other.run("list", "--json")).toBe(2);

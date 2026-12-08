@@ -58,6 +58,7 @@ function rig(runs: TaskRun[], groups: TaskGroup[] = [], filed: TaskDefinition[] 
   for (const t of filed) store.saveTask(t);
   for (const r of runs) store.saveRun(r);
   const changed: string[] = [];
+  const dispatched: unknown[][] = [];
   for (const g of groups) store.saveGroup(g);
   const host = {
     getRun: (id: string) => {
@@ -84,6 +85,11 @@ function rig(runs: TaskRun[], groups: TaskGroup[] = [], filed: TaskDefinition[] 
     run: (_taskId: string, _input: unknown, _source: string, _parent: null, prov: Partial<TaskRun>) =>
       run("new", { state: "queued", callbackState: null, finishedAt: null, result: null, callbackSessionId: prov.callbackSessionId ?? null, callbackMode: prov.callbackMode }),
     handoff: async () => undefined,
+    dispatched: (...args: unknown[]) => dispatched.push(args),
+    openKey: (_caller: string, named: string) => {
+      if (named === "gone") throw new Error(`--item "${named}" names no open item`);
+      return named.toUpperCase();
+    },
     resume: (_id: string, _message: string, prov: Partial<TaskRun>) =>
       run("resumed", { state: "queued", callbackState: null, finishedAt: null, result: null, callbackSessionId: prov.callbackSessionId ?? null, callbackMode: prov.callbackMode }),
   } as unknown as TaskService;
@@ -103,7 +109,7 @@ function rig(runs: TaskRun[], groups: TaskGroup[] = [], filed: TaskDefinition[] 
     },
   } as unknown as TaskDefinitions;
   const ask = (input: Record<string, unknown>) => handleTask(host, definitions, store, input, "s1", fakeChains(main ? { main: ["s1"] } : {}).continuous);
-  return Object.assign(ask, { created, changed });
+  return Object.assign(ask, { created, changed, dispatched });
 }
 
 const notYet = /not recoverable yet/;
@@ -190,6 +196,20 @@ describe("task operations", () => {
     expect(none.next).toBe("callback none: the result is not delivered to anyone");
     const remote = await ask({ operation: "run", task_id: task.id, callback_session_id: "other" }) as RunSummary;
     expect(remote.next).toBe("the result is delivered to session other; this session will not receive a callback");
+  });
+
+  it("every launch tells the host its item, and an unknown --item launches nothing", async () => {
+    const ask = rig([run("r1")]);
+    await ask({ operation: "run", task_id: task.id });
+    await ask({ operation: "run", task_id: task.id, item: "login bug" });
+    await ask({ operation: "message", run_id: "r1", message: "more" });
+    expect(ask.dispatched).toEqual([
+      ["s1", [{ id: "new", name: "worker" }], undefined],
+      ["s1", [{ id: "new", name: "worker" }], "LOGIN BUG"],
+      ["s1", [{ id: "resumed", name: "worker" }], undefined],
+    ]);
+    await expect(ask({ operation: "run", task_id: task.id, item: "gone" })).rejects.toThrow(/names no open item/);
+    expect(ask.dispatched).toHaveLength(3);
   });
 
   it("refuses every delivery option it cannot honour, misspelt ones included", async () => {

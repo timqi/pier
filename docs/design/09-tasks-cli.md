@@ -35,7 +35,7 @@ the one validator of the params object.
 ```
 pier task run [--prompt <text|-> --model <tier|model|?> | --bash <script>] [--run <id> [--after | --rounds <n>] [--fresh]] [--task-id <id>] [--session <id>]
         [--thinking <level>] [--role lead [--design]] [--worktree <branch>] [--rounds <n>] [--review-model <tier|model>]
-        [--cwd <dir>] --name <text> [--timeout <seconds>]
+        [--cwd <dir>] --name <text> [--item <problem>] [--timeout <seconds>]
         [--callback origin|none|steer] [--callback-session <id>] [--join all|first] [--member <flags…>]…
 ```
 
@@ -109,10 +109,16 @@ pier task run [--prompt <text|-> --model <tier|model|?> | --bash <script>] [--ru
   resumed run only; drop them to steer or follow up`). `--run` takes nothing
   but `--prompt`, `--after`, `--callback*`, `--fresh` and, on an ended goal's root,
   `--rounds` and `--review-model`.
+- **`--item <problem>`**: rides as `item`; from a chain's head the launch goes
+  into that open item (key or alias), and a key no open item has is refused
+  before anything launches, and a run it names leaves any other item. Without
+  it each of a head's new runs, a batch's member too, opens the item its own
+  `--name` keys, a run an item already holds staying there
+  (`dispatchItem`, `tasks/open-items.ts`); from any other session `--item` is refused.
 - **Batch**: the first `--member` switches `run` to a group. Flags before it
   are every member's defaults; each `--member` opens one member whose flags
   override them; a `--task-id` member takes no defaults and refuses its own
-  run flags. `--join` (default `all`), `--callback`, `--callback-session`
+  run flags. `--join` (default `all`), `--callback`, `--callback-session`, `--item`
   belong before the first `--member`. Members are ordinary argv; at most one
   may read `--prompt -`. Admission is all-or-nothing.
 

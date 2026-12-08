@@ -263,9 +263,20 @@ other thread it is prose. `chatCommand` returns `{ command, args }`.
   (`turn-end`'s `earlier`, gathered by `PiSession.subscribe`;
   `Router.onTurnEnd`'s fourth argument). `<topic>`, the visible reply, the
   title and the silent reading take the answer alone.
-- A dispatch is a silent reply beside its `<open>` marker, the chat's run tag
-  its receipt; it speaks one line only for a choice made for the user or
-  a run that is long or needs them.
+- A dispatch ends the head's turn: a home session's `bash` that ran
+  `pier task run` and printed its receipt line (`DISPATCH_RECEIPT`,
+  `agent/events.ts`) returns `terminate` (`dispatchEndsTurn`, `agent/pi.ts`), so
+  Pi makes no further model call when every call of the batch did. Only the
+  `<say>` lines beside the calls are the turn's answer (`endsOnDispatch`,
+  `saidBeside`); the rest of their text is work, its markers read as
+  `earlier`. With none, the reply is silent and the chat's run tag its
+  receipt; it speaks one line only for a choice made for the user or a run
+  that is long or needs them.
+- The launch writes its item, not a marker: each run of the head's opens the
+  item its own `--name` keys, `--item <problem>` moves it into that open item,
+  and a run an item holds stays there (09 §`--item`); the stage starts empty
+  and the first callback's `<open>` sets it. A failed write reaches the head
+  as a `[Pier: …]` note asking for its `<open>`.
 - A reply about an item names it: `<open>`/`<done>` does, any other reply ends
   with `<topic>problem</topic>`, the same key — one written like an `<open>`
   line still keys on the problem, its stage and run tokens dropped; stripped like

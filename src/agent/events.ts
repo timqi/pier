@@ -56,11 +56,41 @@ export interface PiEvent {
   followUp?: readonly string[];
   // agent_end: Pi's own auto-retry will continue this turn.
   willRetry?: boolean;
+  // turn_end: the results of `message`'s tool calls.
+  toolResults?: PiMessage[];
 }
 
 /** An assistant message that calls a tool is work in progress, not a reply. */
 export const hasToolCalls = (message: PiMessage | undefined): boolean =>
   Array.isArray(message?.content) && message.content.some((part) => part.type === "toolCall");
+
+/** `pier task run`'s receipt line (tasks/cli.ts `receiptLine`), the last a dispatch prints. */
+export const DISPATCH_RECEIPT = /^(?:resumed(?: in a new session \(.*\))?: )?(?:[a-z]+ (?:group )?[0-9a-z]+(?:: [^·]*)? · |(?:steer|follow_up) → run [0-9a-z]+ · )/;
+
+/** The `details` key a head's dispatch result carries (agent/pi.ts `dispatchEndsTurn`). */
+export const DISPATCH = "pierDispatch";
+
+const isDispatch = (m: PiMessage): boolean =>
+  m.role === "toolResult" && !m.isError && (m.details as Record<string, unknown> | undefined)?.[DISPATCH] === true;
+
+/** A message whose every tool call was a dispatch: Pi ended the turn on their receipts, so its
+ *  `<say>` lines (`saidBeside`) are the turn's answer and the rest of its text its work. */
+export const endsOnDispatch = (m: PiMessage | undefined, results: readonly PiMessage[] | undefined): boolean =>
+  m?.role === "assistant" && hasToolCalls(m) && !!results?.length && results.every(isDispatch);
+
+const SAY = /<say>([\s\S]*?)<\/say>/gi;
+
+/** A dispatch's text split: what the head wrote to the user in `<say>`, and the narration around it. */
+export const saidBeside = (text: string): { said: string; work: string } => ({
+  said: [...text.matchAll(SAY)].map((m) => m[1]!.trim()).filter(Boolean).join("\n"),
+  work: text.replace(SAY, "").trim(),
+});
+
+const resultsAfter = (messages: PiMessage[], index: number): PiMessage[] => {
+  const out: PiMessage[] = [];
+  for (let i = index + 1; messages[i]?.role === "toolResult"; i++) out.push(messages[i]!);
+  return out;
+};
 
 export function textOf(content: string | TextPart[] | undefined): string {
   if (typeof content === "string") return content;
@@ -255,10 +285,12 @@ export function toChatTurns(messages: PiMessage[]): ChatTurn[] {
     }
 
     const hasTools = m.role === "assistant" && hasToolCalls(m);
+    const dispatch = endsOnDispatch(m, resultsAfter(messages, i));
     if (m.role === "assistant" && Array.isArray(m.content)) {
       for (const part of m.content) {
-        if (hasTools && part.type === "text" && part.text) {
-          steps.push({ kind: "progress", text: part.text });
+        const work = dispatch && part.type === "text" ? saidBeside(part.text ?? "").work : part.text;
+        if (hasTools && part.type === "text" && work) {
+          steps.push({ kind: "progress", text: work });
         } else if (part.type === "thinking" && part.thinking) {
           steps.push({ kind: "thinking", text: part.thinking });
         } else if (part.type === "toolCall") {
@@ -275,6 +307,12 @@ export function toChatTurns(messages: PiMessage[]): ChatTurn[] {
     }
 
     const text = textOf(m.content);
+    // Its tool steps are filled in by the results that follow, the same objects.
+    if (dispatch) {
+      flush("assistant", saidBeside(text).said, turnMetaAt(messages, i), undefined, m.timestamp);
+      candidate = undefined;
+      continue;
+    }
     // Only the attempt that ended the turn: one Pi retried past is no failure.
     if (m.role === "assistant" && m.stopReason === "error" && messages[i + 1]?.role !== "assistant") {
       flush("assistant", hasTools ? "" : text, turnMetaAt(messages, i), undefined, m.timestamp);
@@ -317,6 +355,7 @@ export function toSessionEvents(e: PiEvent, streaming: boolean): SessionEventPay
     // One turn-end per answer, not per run: Pi drains a queued follow-up
     // inside the run and emits a single agent_end for all of it.
     case "turn_end":
+      if (endsOnDispatch(e.message, e.toolResults)) return [{ type: "turn-end", text: saidBeside(textOf(e.message?.content)).said }];
       return isAnswer(e.message) ? [{ type: "turn-end", text: textOf(e.message?.content) }] : [];
     case "agent_end": {
       // Pi emits one agent_end per retry attempt; only the last ends the turn.
@@ -324,7 +363,7 @@ export function toSessionEvents(e: PiEvent, streaming: boolean): SessionEventPay
       const final = lastAssistant(e.messages);
       // An answer ended its own turn above; what is left is every way a run
       // ends without one.
-      if (isAnswer(final)) return [];
+      if (isAnswer(final) || endsOnDispatch(final, resultsAfter(e.messages ?? [], e.messages?.lastIndexOf(final!) ?? -1))) return [];
       // Carried twice: on turn-end because it is how the turn ended (what a
       // task run settles on), and as the error event every chat surface reports.
       // `toolUse` without a tool call is a provider protocol violation (the

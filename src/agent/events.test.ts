@@ -327,6 +327,28 @@ describe("toSessionEvents", () => {
     expect(out.filter((p) => p.type === "turn-start")).toHaveLength(3);
   });
 
+  it("ends the turn on a head's dispatch, only its `<say>` beside the call the reply, once", () => {
+    const call: PiMessage = { role: "assistant", stopReason: "toolUse", timestamp: 1, content: [
+      { type: "text", text: "Let me launch a worker.\n<say>On it, opus.</say>" }, { type: "toolCall", id: "a", name: "bash", arguments: {} },
+    ] };
+    const receipt: PiMessage = { role: "toolResult", toolCallId: "a", content: "queued r1 · x", details: { pierDispatch: true } };
+    expect(toSessionEvents({ type: "turn_end", message: call, toolResults: [receipt] }, true)).toEqual([{ type: "turn-end", text: "On it, opus." }]);
+    // Narration alone says nothing to the user: the turn is silent, its run tag the receipt.
+    const narrated: PiMessage = { ...call, content: [{ type: "text", text: "Let me launch a worker." }, { type: "toolCall", id: "a", name: "bash", arguments: {} }] };
+    expect(toSessionEvents({ type: "turn_end", message: narrated, toolResults: [receipt] }, true)).toEqual([{ type: "turn-end", text: "" }]);
+    expect(toChatTurns([{ role: "user", content: "fix it" }, narrated, receipt]).at(-1)).toMatchObject({
+      role: "assistant", text: "", steps: [{ kind: "progress", text: "Let me launch a worker." }, { kind: "tool", id: "a" }],
+    });
+    expect(toSessionEvents({ type: "agent_end", messages: [call, receipt] }, true)).toEqual([]);
+    // A batch Pi did not end: a second call's result is no dispatch, so the turn goes on.
+    const other: PiMessage = { role: "toolResult", toolCallId: "b", content: "ok" };
+    expect(toSessionEvents({ type: "turn_end", message: call, toolResults: [receipt, other] }, true)).toEqual([]);
+    expect(toSessionEvents({ type: "turn_end", message: call, toolResults: [{ ...receipt, isError: true }] }, true)).toEqual([]);
+    expect(toChatTurns([{ role: "user", content: "fix it" }, call, receipt]).at(-1)).toMatchObject({
+      role: "assistant", text: "On it, opus.", steps: [{ kind: "progress", text: "Let me launch a worker." }, { kind: "tool", id: "a", output: "queued r1 · x", done: true }],
+    });
+  });
+
   it("does not promote tool commentary to a final answer when a call is interrupted", () => {
     const messages: PiMessage[] = [
       { role: "user", content: "review" },

@@ -98,7 +98,7 @@ function head(store = new TaskStore(openDb(":memory:"))) {
   const end = (text: string, earlier?: string) => h0.emit({ type: "turn-end", text, ...(earlier === undefined ? {} : { earlier }) });
   const open = () => store.openItems("main").map((i) => i.problem);
   const notes = () => h0.systemInputs.map((i) => i.text);
-  return { h0, store, service, end, open, notes };
+  return { h0, hub, store, service, end, open, notes };
 }
 
 describe("the open items", () => {
@@ -1071,6 +1071,45 @@ describe("the open items", () => {
     h0.setState("idle");
     h0.emit({ type: "turn-end", text: "<open>logout — reopened</open>" });
     expect(open()).toEqual(["login v2", "dup: b", "logout"]);
+  });
+
+  it("opens a head's dispatch as its item: by --name, into an open item by --item, and a run already in one stays there", () => {
+    const r = head();
+    const workspace: unknown[] = [];
+    r.hub.subscribeWorkspace((e) => workspace.push(e));
+    for (const id of ["r1", "r2", "r3"]) r.store.saveRun(saved(id, { invokedBySessionId: "h0", targetSessionId: `s-${id}` }));
+    r.service.dispatched("h0", [{ id: "r1", name: "fix login" }], undefined);
+    expect(r.store.openItems("main")).toMatchObject([{ problem: "fix login", stage: "", runIds: ["r1"] }]);
+    r.end("<open>fix login — reviewing</open>");
+    r.service.dispatched("h0", [{ id: "r2", name: "login, opus" }], r.service.openKey("h0", "fix login"));
+    // The steer or resume of a run an item holds.
+    r.service.dispatched("h0", [{ id: "r1", name: "fix login" }], undefined);
+    expect(r.store.openItems("main")).toMatchObject([{ problem: "fix login", stage: "reviewing", runIds: ["r1", "r2"] }]);
+    // Only a head's launches are its chain's items.
+    r.service.dispatched("elsewhere", [{ id: "r3", name: "other" }], undefined);
+    expect(r.open()).toEqual(["fix login"]);
+    expect(workspace).toEqual([{ type: "open-items-changed" }, { type: "open-items-changed" }, { type: "open-items-changed" }]);
+    expect(() => r.service.openKey("h0", "gone")).toThrow('--item "gone" names no open item; drop it to open one by --name, or resend with an open key:\n- fix login');
+    expect(() => r.service.openKey("elsewhere", "fix login")).toThrow(/only its main session/);
+  });
+
+  it("opens each member of a head's batch by its own --name, and moves a run --item names out of its other item", () => {
+    const r = head();
+    for (const id of ["r1", "r2", "r3", "r4"]) r.store.saveRun(saved(id, { invokedBySessionId: "h0", targetSessionId: `s-${id}` }));
+    r.service.dispatched("h0", [{ id: "r1", name: "login" }, { id: "r2", name: "logout" }, { id: "r3", name: "login" }], undefined);
+    expect(r.store.openItems("main")).toMatchObject([{ problem: "login", runIds: ["r1", "r3"] }, { problem: "logout", runIds: ["r2"] }]);
+    // One run, one item: --item takes r1 from login, which keeps r3.
+    r.service.dispatched("h0", [{ id: "r1", name: "login" }], r.service.openKey("h0", "logout"));
+    expect(r.store.openItems("main")).toMatchObject([{ problem: "login", runIds: ["r3"] }, { problem: "logout", runIds: ["r2", "r1"] }]);
+  });
+
+  it("tells the head, not only the log, when a launch's item could not be written", () => {
+    const r = head();
+    r.store.saveRun(saved("r1", { invokedBySessionId: "h0", targetSessionId: "s-r1" }));
+    vi.spyOn(r.store, "markOpenItems").mockImplementation(() => { throw new Error("disk full"); });
+    r.service.dispatched("h0", [{ id: "r1", name: "fix login" }], undefined);
+    expect(r.notes()).toEqual(["[Pier: run r1 launched, but its item could not be written (Error: disk full); write its <open> marker yourself]"]);
+    expect(r.open()).toEqual([]);
   });
 
   it("asks no resend of a <done> already settled, a restart's head too, and tells one whose arrow from what the user closed names nothing", () => {

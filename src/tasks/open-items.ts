@@ -154,6 +154,23 @@ export function recordOpenItems(store: Pick<TaskStore, "markOpenItems">, text: s
   return { changed: changed.some((n) => (n ?? 0) > 0), closed, unmatched };
 }
 
+/** A head's launch on its chain's items, written as the run starts (`DISPATCHER` §Launch), each run by its own `name`:
+ *  `item`, an open key, takes the runs beside its own, its stage kept, and out of any other item (`claimRuns`); without
+ *  it a run an open item holds already stays there, and any other opens the item its `name` keys. Answers whether a row changed. */
+export function dispatchItem(store: Pick<TaskStore, "itemSession" | "markOpenItems" | "openItems">, chainId: string, sessionId: string, runs: readonly { id: string; name: string }[], item: string | undefined, now: number): boolean {
+  let changed = false;
+  for (const run of runs) {
+    const open = store.openItems(chainId);
+    const session = store.itemSession(run.id);
+    if (item === undefined && open.some((i) => i.runIds.some((id) => store.itemSession(id) === session))) continue;
+    const key = item ?? run.name;
+    const row = open.find((i) => i.problem === key);
+    const marker = { op: "open" as const, problem: key, stage: row?.stage ?? "", runIds: [...(row?.runIds ?? []), run.id] };
+    if (store.markOpenItems([marker], now, sessionId, chainId).changed.some((n) => (n ?? 0) > 0)) changed = true;
+  }
+  return changed;
+}
+
 /** The key an unmatched `<done>` body names, an arrow's `old`. */
 export const doneOld = (unmatched: string): string => unmatched.split(ARROW)[0]!;
 

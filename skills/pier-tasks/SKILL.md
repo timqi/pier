@@ -26,7 +26,9 @@ launching** — never poll. Keep the receipt's `runId`; the callback names
 `Run:`. `--callback steer` interrupts your running turn instead; `none`
 drops the result; `--callback-session <id>` delivers elsewhere. From a main
 session, the result reaches the current head of your own chain, never
-another chain's; only your chain's sessions own its runs.
+another chain's; only your chain's sessions own its runs. There the receipt
+ends your turn, and Pier opens the run's item from `--name`;
+`--item "<problem>"` puts it in an open item instead.
 
 | Flags | Run |
 | --- | --- |

@@ -70,7 +70,7 @@ vi.mock("@earendil-works/pi-coding-agent", async (importOriginal) => ({
   },
 }));
 
-const { PiAgentFactory, PiSession, chatCommandsOffContext, titleFromAnswer } = await import("./pi.js");
+const { PiAgentFactory, PiSession, chatCommandsOffContext, dispatchEndsTurn, titleFromAnswer } = await import("./pi.js");
 
 /** Only what PiSession touches on these paths. */
 function fakePi() {
@@ -292,6 +292,26 @@ describe("tool calls", () => {
     expect(await narrow("worker")).toBe(true);
     expect(await narrow("lead")).toBe(true);
     expect(await narrow()).toBe(false);
+  });
+});
+
+describe("a head's dispatch", () => {
+  type Bash = { execute(id: string, params: { command: string }, signal: undefined, onUpdate: undefined, ctx: unknown): Promise<{ terminate?: boolean; details?: Record<string, unknown> }> };
+  const bash = (): Bash => {
+    let tool: Bash | undefined;
+    dispatchEndsTurn(mkdtempSync(join(tmpdir(), "pier-dispatch-")), {})({ registerTool: (t: Bash) => { tool = t; } } as never);
+    return tool!;
+  };
+  const run = (command: string) => bash().execute("t1", { command }, undefined, undefined, { cwd: undefined, sessionManager: { getSessionId: () => "s1", getSessionFile: () => undefined, getSessionDir: () => "/tmp" } });
+
+  it("ends the turn on `pier task run`'s receipt, and on nothing else", async () => {
+    // `pier` is a shell function here: the receipt is what the CLI prints, the command what the model wrote.
+    const pier = (line: string) => `pier() { printf '%s\\n' ${JSON.stringify(line)}; }; pier task run --name x`;
+    expect(await run(pier("queued r1 · the result arrives as a callback"))).toMatchObject({ terminate: true, details: { pierDispatch: true } });
+    expect(await run(pier("steer → run r1 · delivered"))).toMatchObject({ terminate: true });
+    expect(await run(pier('{"runId":"r1"}'))).not.toHaveProperty("terminate");
+    expect(await run("echo 'queued r1 · x'")).not.toHaveProperty("terminate");
+    expect(await run(`${pier("queued r1 · x")}; exit 1`)).not.toHaveProperty("terminate");
   });
 });
 
@@ -520,6 +540,18 @@ describe("a turn's text before its answer", () => {
     fake.emit({ type: "turn_end", message: answer("Next.") });
     expect(turnEnds(seen)).toMatchObject([{ text: "Done.", earlier: "<open>a — b</open>\n<note>n</note>" }, { text: "Next." }]);
     expect(turnEnds(seen)[1]).not.toHaveProperty("earlier");
+  });
+
+  it("is the reply only in its `<say>` when Pi ended the turn on a dispatch's receipt", () => {
+    const fake = fakePi();
+    const s = new PiSession(fake.pi as never);
+    const seen: SessionEventPayload[] = [];
+    s.subscribe((event) => seen.push(event));
+    const receipt: PiMessage = { role: "toolResult", toolCallId: "t1", content: "queued r1 · x", details: { pierDispatch: true } };
+    const text = "Let me launch a worker. <note>x</note>\n<say>Opus, high: a long one.</say>";
+    fake.emit({ type: "turn_end", message: working(text), toolResults: [receipt] });
+    fake.emit({ type: "agent_end", messages: [working(text), receipt] });
+    expect(turnEnds(seen)).toEqual([expect.objectContaining({ text: "Opus, high: a long one.", earlier: "Let me launch a worker. <note>x</note>" })]);
   });
 
   it("never carries an errored or aborted attempt's text", () => {
