@@ -1192,6 +1192,73 @@ describe("the turn's bubble", () => {
     });
   });
 
+  describe("a turn that only dispatched", () => {
+    const answered = (runId: string) => chat.appendSystemInput("done\n\nAll green.", {
+      kind: "task-callback", taskId: "t", runId, sourceSessionId: `s-${runId}`, source: { taskName: runId }, state: "succeeded", ownReply: true,
+    });
+    const dispatch = (tools: number, runId = "r1") => {
+      chat.appendTurn("user", "check it", false, 1);
+      for (let i = 0; i < tools; i++) {
+        activity.activityToolStart(Date.now(), `c${i}`, "bash", { command: "pier task run" });
+        activity.activityToolEnd(`c${i}`, false, "queued");
+      }
+      activity.renderBackgroundRun(run(runId, { targetSessionId: `s-${runId}` }));
+      chat.completeTurn("", { completedAt: 2, durationMs: 1000, tokens: 1 });
+      return bubble();
+    };
+
+    it("folds into the callback's chip: the bubble hides, the chip opens to the steps with the session in its head", () => {
+      const launched = dispatch(2);
+      answered("r1");
+      chat.completeTurn("Verified.");
+      expect(launched.hidden).toBe(true);
+      expect("dispatchFolded" in launched.dataset).toBe(true); // no row lookup lands on it
+      expect(pane().children.filter((r) => !r.hidden).map((r) => r.dataset.kind)).toEqual(["time", "user", "assistant"]);
+      const cause = chipRow().children[0]!;
+      expect(cause.getAttribute("aria-expanded")).toBe("false");
+      cause.onclick!();
+      expect(select).not.toHaveBeenCalled();
+      const card = details()[0]!;
+      expect(card.hidden).toBe(false);
+      expect(card.textContent).not.toContain("All green."); // the session's own reply stays the session's
+      expect(card.textContent).toMatch(/dispatched · 2 steps · \d+s/);
+      expect(card.querySelector(".activity-log")!.querySelectorAll("details")).toHaveLength(2);
+      card.querySelector(".run-session")!.onclick!();
+      expect(select).toHaveBeenLastCalledWith("s-r1");
+      // A run Pier launches for the same task joins the bubble on screen.
+      activity.renderBackgroundRun(run("next", { byPier: true }));
+      expect(chips()).toEqual(["system", "background-run"]);
+    });
+
+    it("stands as its own bubble when the head worked: many steps, a body, or a run the callback does not answer", () => {
+      const busy = dispatch(4);
+      answered("r1");
+      expect(busy.hidden).toBe(false);
+      expect(chipRow().children[0]!.hasAttribute("aria-expanded")).toBe(false);
+      chat.completeTurn("Verified.");
+      const other = dispatch(1, "r3");
+      answered("r2");
+      expect(other.hidden).toBe(false);
+    });
+
+    it("folds on a reload too, its log fetched on the callback chip's first open", async () => {
+      const fetch = vi.fn(async () => Response.json({ steps: [{ kind: "tool", id: "c1", toolName: "bash", args: { command: "pier task run" }, done: true }] }));
+      vi.stubGlobal("fetch", fetch);
+      chat.renderSnapshot([
+        { role: "user", text: "check it", at: 1 },
+        { role: "assistant", text: "", steps: [{ kind: "tool", id: "c1", toolName: "bash", done: true }], meta: { completedAt: 2, durationMs: 1000, tokens: 1 } },
+        { role: "system", text: "done\n\nAll green.", origin: { kind: "task-callback", taskId: "t", runId: "r1", sourceSessionId: "s-r1", state: "succeeded", ownReply: true }, at: 3 },
+        { role: "assistant", text: "Verified.", meta: { completedAt: 4, durationMs: 1, tokens: 1 } },
+      ], "idle", [run("r1", { targetSessionId: "s-r1", state: "succeeded", finishedAt: 2 })]);
+      const [launched, reply] = pane().querySelectorAll("[data-kind='assistant']");
+      expect(launched!.hidden).toBe(true);
+      expect(fetch).not.toHaveBeenCalled();
+      chipRow(reply).children[0]!.onclick!();
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(details()[0]!.querySelector("pre")!.textContent).toContain("pier task run"));
+    });
+  });
+
   it("previews a tool's arguments by their values: a lone key's value, else key=value; anything else its JSON", () => {
     const calls: [string, unknown][] = [
       ["bash", { command: "cd /w &&\n  npm test" }],

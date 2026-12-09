@@ -98,13 +98,15 @@ export function tagRow(row: HTMLElement, problem: string, toView: ToView): void 
   paintTag(label, problem, false);
 }
 
-const stops = (kind: string | undefined): boolean => kind === "assistant" || kind === "divider" || kind === "pager";
+// A dispatch folded into its callback (turn-activity.ts foldDispatch) is not a reply between them.
+const stops = (el: HTMLElement): boolean =>
+  !("dispatchFolded" in el.dataset) && (el.dataset.kind === "assistant" || el.dataset.kind === "divider" || el.dataset.kind === "pager");
 
 /** The open item holding a run of the callback a reply answers: the nearest
  *  callback (chat.ts `data-runs`) in its bubble or above it, up to a user row or another reply. */
 function callbackTopic(row: HTMLElement): string | undefined {
   for (let el: HTMLElement | null = row; el; el = el.previousElementSibling as HTMLElement | null) {
-    if (el !== row && (el.dataset.kind === "user" || stops(el.dataset.kind))) return undefined;
+    if (el !== row && (el.dataset.kind === "user" || stops(el))) return undefined;
     const callback = el.dataset.runs !== undefined ? el : [...el.querySelectorAll<HTMLElement>("[data-runs]")].at(-1);
     if (!callback) continue;
     for (const id of callback.dataset.runs!.split(",")) {
@@ -128,7 +130,7 @@ export function tagReply(row: HTMLElement, raw: string, toView: ToView, live = f
   if (!marked) return;
   for (let el = row.previousElementSibling as HTMLElement | null; el; el = el.previousElementSibling as HTMLElement | null) {
     const kind = el.dataset.kind;
-    if (stops(kind)) break;
+    if (stops(el)) break;
     if (kind !== "user") continue;
     if (!el.dataset.topic) tagRow(el, topic, toView);
     break;

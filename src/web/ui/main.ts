@@ -202,7 +202,7 @@ type Place = { anchor: string; offset: number; last: string; oldest: string };
 const leftAt = new Map<string, Place>();
 /** The switched-to chain's saved place, taken by the next draw that paints. */
 let returning: Place | null = null;
-const stampedRows = (): HTMLElement[] => [...turnsPane.querySelectorAll<HTMLElement>(":scope > :is([data-kind='user'], [data-kind='assistant'])[data-at]")];
+const stampedRows = (): HTMLElement[] => [...turnsPane.querySelectorAll<HTMLElement>(":scope > :is([data-kind='user'], [data-kind='assistant'])[data-at]:not([data-dispatch-folded])")];
 const rowKey = (row: HTMLElement | undefined): string => `${row?.dataset.kind ?? ""}:${row?.dataset.at ?? ""}`;
 
 function leaveChain(id: string): void {

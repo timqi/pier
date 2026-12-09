@@ -131,6 +131,8 @@ updates this document.
   a run chip and a callback that is its session's own reply open the run's
   session, the others their detail; the count of chips
   is the count of things that happened, and no chip summarises the others.
+  A turn that only dispatched the run a callback answers has no bubble of its
+  own: its steps are that callback chip's detail.
   A chip says only what its glyph cannot: a run that succeeded or is running
   is the glyph and the name, grey with a green check or the sky dot; a cause is
   its kind's glyph (in its state's colour for a callback) and the name; a word

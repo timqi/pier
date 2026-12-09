@@ -311,7 +311,14 @@ Screen. Composed in `main.ts` as a second consumer of the event stream.
   origin carries `ownReply` (its result is the run session's own last reply)
   has no detail either: its click opens that session. Every other callback —
   a goal's end, a failure, a batch, a group, a sessionless run — folds over
-  its card; so do a delegation, a task message and a restart. A run's
+  its card; so do a delegation, a task message and a restart. A turn that
+  only dispatched the runs a callback answers — no body, one settled steps
+  chip of at most 3 steps and 15s, and those runs' chips — is the bubble right
+  above the callback's: it hides (`foldDispatch`), and the callback chip folds
+  over its card (`ownReply`'s without the reply, its head's session link the
+  way in) with `dispatched · N steps · <secs>` and the steps log under it,
+  live and replayed alike; a run Pier launches later for its goal or task
+  joins the callback's bubble. A run's
   follow-ups still waiting for delivery (`queuedMessages`) show nowhere on
   the web; one delivered shows in the run's session. Off the conversation (a run's
   session), the steps chip of the pane's one bubble opens by itself while

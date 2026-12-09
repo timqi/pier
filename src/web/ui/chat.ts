@@ -22,6 +22,7 @@ import {
   activityProgress,
   chip,
   finishActivity,
+  foldDispatch,
   initTurnActivity,
   linkRuns,
   noteTurnError,
@@ -343,7 +344,7 @@ const REVEAL_MS = 1200;
 
 /** How a status panel row lands (ui/drawer.ts): the topic's newest reply on screen. `false` when there is none. */
 export function revealTopic(problem: string): boolean {
-  const row = ([...turnsPane.children] as HTMLElement[]).reverse().find((r) => r.dataset.kind === "assistant" && r.dataset.topic === problem);
+  const row = ([...turnsPane.children] as HTMLElement[]).reverse().find((r) => r.dataset.kind === "assistant" && !("dispatchFolded" in r.dataset) && r.dataset.topic === problem);
   if (row) reveal(row);
   return !!row;
 }
@@ -707,12 +708,14 @@ export function appendSystemInput(text: string, origin: SystemInputOrigin): void
       ...(name ? { name } : {}),
       title: [label, state, name].filter(Boolean).join(" \u00b7 "),
     }, opens ? undefined : card);
-    if (opens) cause.onclick = () => deps.select(opens);
+    const folded = origin.kind === "task-callback" && foldDispatch(origin.runIds ?? [origin.runId], cause, card);
+    if (folded && opens) content.remove(); // the session's own reply stays the session's, a link in the head
+    if (opens && !folded) cause.onclick = () => deps.select(opens);
     Object.assign(cause.dataset, { kind: "system", cause: "" });
     if (state) cause.dataset.state = state;
     // The reply's topic when it names none (topics.ts `tagReply`).
     if (origin.kind === "task-callback") cause.dataset.runs = (origin.runIds ?? [origin.runId]).join(",");
-    chipInto(cause, opens ? null : card);
+    chipInto(cause, opens && !folded ? null : card);
   }
   scrollBottom();
 }

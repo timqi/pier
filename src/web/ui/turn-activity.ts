@@ -157,13 +157,15 @@ export function chip(o: ChipSpec, detail?: HTMLElement): HTMLElement {
   const el = h("button", CHIP_CLASS);
   el.setAttribute("type", "button");
   paintChip(el, o);
-  if (detail) {
-    detail.hidden = true;
-    chipDetails.set(el, detail);
-    el.setAttribute("aria-expanded", "false");
-    el.onclick = () => setChipOpen(el, detail.hidden === true);
-  }
+  if (detail) foldOver(el, detail);
   return el;
+}
+
+function foldOver(el: HTMLElement, detail: HTMLElement): void {
+  detail.hidden = true;
+  chipDetails.set(el, detail);
+  el.setAttribute("aria-expanded", "false");
+  el.onclick = () => setChipOpen(el, detail.hidden === true);
 }
 
 export function paintChip(el: HTMLElement, o: ChipSpec): void {
@@ -231,6 +233,7 @@ export function renderBackgroundRun(run: BackgroundRun): void {
     el.dataset.kind = "background-run";
     if (run.goalId) el.dataset.goal = run.goalId;
     el.dataset.task = run.taskId;
+    el.dataset.run = run.runId;
     runChips.set(run.runId, el);
   } else paintChip(el, spec);
   el.dataset.state = run.state;
@@ -238,14 +241,69 @@ export function renderBackgroundRun(run: BackgroundRun): void {
   el.onclick = session ? () => deps.select(session) : null;
   // Pier launched it, not the reply at the tail: it joins the bubble of its
   // goal's latest chip, or outside a goal its task's (a lead's earlier run).
-  if (fresh && run.byPier) turns.chip(el, null, kinChips(run).at(-1)?.closest<HTMLElement>("[data-kind='assistant'], [data-kind='error']") ?? "alone");
+  if (fresh && run.byPier) turns.chip(el, null, kinBubble(run) ?? "alone");
   else if (fresh) turns.chip(el, null, "join");
   turns.scroll();
 }
 
-const kinChips = (run: BackgroundRun): HTMLElement[] =>
-  [...turns.el.querySelectorAll<HTMLElement>("[data-kind='background-run']")]
-    .filter((c) => (run.goalId ? c.dataset.goal === run.goalId : c.dataset.task === run.taskId));
+const BUBBLE = "[data-kind='assistant'], [data-kind='error']";
+
+/** A kin chip in a dispatch folded away (foldDispatch) stands for the callback that took it. */
+function kinBubble(run: BackgroundRun): HTMLElement | null {
+  const kin = [...turns.el.querySelectorAll<HTMLElement>("[data-kind='background-run']")]
+    .filter((c) => (run.goalId ? c.dataset.goal === run.goalId : c.dataset.task === run.taskId)).at(-1);
+  const bubble = kin?.closest<HTMLElement>(BUBBLE) ?? null;
+  return (bubble && foldedInto.get(bubble)?.closest<HTMLElement>(BUBBLE)) ?? bubble;
+}
+
+// --- a dispatch folded into its callback ------------------------------------------
+// A turn that only launched the runs a callback answers — no body, one quick
+// settled steps chip and those runs' chips — says nothing the callback's chip
+// does not: its bubble hides, and its log becomes that chip's detail.
+
+const DISPATCH_MAX_STEPS = 3;
+const DISPATCH_MAX_SECS = 15;
+/** A hidden dispatch bubble → the callback chip that took its log. */
+const foldedInto = new WeakMap<Element, HTMLElement>();
+
+/** `bubble`'s steps chip when the bubble is a bare dispatch of `runIds`: no body,
+ *  one quick settled steps chip with its log, and only chips of runs in `runIds`. */
+function isBareDispatch(bubble: HTMLElement | null, runIds: string[]): HTMLElement | null {
+  if (bubble?.dataset.kind !== "assistant" || bubble.hidden || "pending" in bubble.dataset) return null;
+  if (![...bubble.children].every((c) => ["chip-row", "chip-details", "reply-face"].some((k) => c.classList.contains(k)))) return null;
+  const chips = [...(bubble.querySelector(".chip-row")?.children ?? [])] as HTMLElement[];
+  const [group, ...rest] = chips.filter((c) => c.dataset.kind === "activity");
+  const runs = chips.filter((c) => c.dataset.kind === "background-run");
+  if (!group || rest.length || !chipDetails.has(group) || !runs.length || runs.length + 1 !== chips.length) return null;
+  const quick = Number(group.dataset.steps) <= DISPATCH_MAX_STEPS && Number(group.dataset.secs) <= DISPATCH_MAX_SECS;
+  if (group.dataset.status !== "done" || !quick) return null;
+  return runs.every((r) => runIds.includes(r.dataset.run ?? "")) ? group : null;
+}
+
+/** Called before the callback's chip goes in: the row above the tail's pending
+ *  bubble, or the tail, is the dispatch. True when `cause` now folds over `card`, the log in it. */
+export function foldDispatch(runIds: string[], cause: HTMLElement, card: HTMLElement): boolean {
+  const tail = turns.el.lastElementChild as HTMLElement | null;
+  const bubble = (tail && "pending" in tail.dataset ? tail.previousElementSibling : tail) as HTMLElement | null;
+  const group = isBareDispatch(bubble, runIds);
+  const log = group && chipDetails.get(group);
+  if (!bubble || !group || !log) return false;
+  chipDetails.delete(group);
+  log.hidden = false;
+  delete log.dataset.tall; // at most DISPATCH_MAX_STEPS rows: never tall enough to cap
+  const head = [stepCount(Number(group.dataset.steps)), `${group.dataset.secs}s`].filter(Boolean).join(" · ");
+  card.append(h("div", "mt-2 mb-1 text-[11px] text-neutral-500", `dispatched · ${head}`), log);
+  if (!chipDetails.has(cause)) foldOver(cause, card);
+  const load = lazyLoaders.get(group);
+  if (load) lazyLoaders.set(cause, () => {
+    lazyLoaders.delete(cause);
+    load();
+  });
+  bubble.hidden = true;
+  bubble.dataset.dispatchFolded = ""; // not a row to land on, stamp or stop a topic at (chat, main, topics)
+  foldedInto.set(bubble, cause);
+  return true;
+}
 
 // --- activity group ------------------------------------------------------------------
 
@@ -468,13 +526,15 @@ function tailSteps(a: Activity): void {
   a.rowsEl.scrollTop = a.rowsEl.scrollHeight;
 }
 
+const stepCount = (n: number): string => (n ? `${n} step${n === 1 ? "" : "s"}` : "");
+
 function activityHeadline(a: Activity, status: ActivityStatus, latest?: string): void {
   const secs = Math.max(1, Math.round((Date.now() - a.startTs) / 1000));
   // Running is the dot and done has nothing to say: the step count is the whole line.
   const outcome = status === "running" || status === "done" ? "" : status;
-  const parts = [outcome, a.steps ? `${a.steps} step${a.steps === 1 ? "" : "s"}` : "", `${secs}s`, status === "running" ? latest : ""];
+  const parts = [outcome, stepCount(a.steps), `${secs}s`, status === "running" ? latest : ""];
   a.headline.textContent = parts.filter(Boolean).join(" · ");
-  a.chip.dataset.status = status;
+  Object.assign(a.chip.dataset, { status, steps: String(a.steps), secs: String(secs) });
   const icon = statusIconEl(status);
   a.statusIcon.replaceWith(icon);
   a.statusIcon = icon;
