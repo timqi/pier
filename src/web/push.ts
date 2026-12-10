@@ -226,29 +226,32 @@ export function registerPushRoutes(app: Hono, deps: PushDeps): void {
   // --- the trigger ----------------------------------------------------------------
   // Watched only while streaming: a permanent subscriber would keep every
   // session's ring buffer alive (core/hub.ts).
-  const watching = new Map<string, () => string>();
+  const watching = new Map<string, () => { text: string; error: string }>();
 
   hub.subscribeWorkspace((e) => {
     if (e.type !== "session-state") return;
     if (e.state === "streaming") {
       if (watching.has(e.sessionId)) return;
       let text = "";
+      let error = "";
       // The last turn that spoke: a run ends one turn per answer, and a silent
       // turn after the answer (a callback's stage) must not replace it.
       const stop = hub.subscribe(e.sessionId, (ev) => {
-        if (ev.type !== "turn-end" || !ev.text) return;
+        if (ev.type !== "turn-end") return;
+        if (ev.error) error = ev.error;
+        if (!ev.text) return;
         if (!text || !isSilentReply(splitReply(ev.text))) text = ev.text;
       });
       watching.set(e.sessionId, () => {
         stop();
-        return text;
+        return { text, error };
       });
       return;
     }
     const finish = watching.get(e.sessionId);
     if (!finish) return;
     watching.delete(e.sessionId);
-    const text = finish();
+    const { text, error } = finish();
     const reply = splitReply(text);
     // An IM turn was already delivered to its chat. Read now, not in the
     // timer: this is the state that produced the turn. Every outcome is logged:
@@ -258,8 +261,9 @@ export function registerPushRoutes(app: Hono, deps: PushDeps): void {
       skipped(e.sessionId, `answering ${channel ?? "nothing"}, not the workbench`);
       return;
     }
-    if (text.trim() && isSilentReply(reply)) {
-      skipped(e.sessionId, `the turn stayed silent (${reply.silence ?? "no reason"})`);
+    // Silent, or steps and no words (its chips on the web are the whole of it); a failure still says so.
+    if (!error && isSilentReply(reply)) {
+      skipped(e.sessionId, text.trim() ? `the turn stayed silent (${reply.silence ?? "no reason"})` : "the turn ended with no text");
       return;
     }
     const timer = setTimeout(() => {
@@ -273,7 +277,7 @@ export function registerPushRoutes(app: Hono, deps: PushDeps): void {
         await deliver({
           headline: [host, chain].filter(Boolean).join(" · ") || "Pier",
           title: replyTopic(text) ?? chain ?? sessionLabel(await summary(e.sessionId)),
-          body: preview(text) || "Turn finished.",
+          body: preview(text) || cut(`Failed: ${error}`, MAX_BODY_CHARS),
           url: `/app/#/session/${encodeURIComponent(e.sessionId)}`,
           tag: e.sessionId,
         }, browserOf(e.sessionId));

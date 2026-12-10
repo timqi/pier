@@ -134,8 +134,9 @@ Screen. Composed in `main.ts` as a second consumer of the event stream.
   `focus`, which a return to `visible` does not grant except on iOS (no
   `focus` event comes), and `document.hasFocus()` — and the chat shows that
   session. Sessions answering an IM conversation
-  (`router.conversationOf(id)`) are not, nor is a run all of whose non-empty
-  turns stayed silent; the body is the last spoken turn's `saidText` read as `plainText`
+  (`router.conversationOf(id)`) are not, nor is a run none of whose turns
+  spoke — each silent or with no text — unless one failed, its body then
+  `Failed: <error>`; the body is the last spoken turn's `saidText` read as `plainText`
   (`src/web/plain-text.ts`): Pier's markers and the markdown marks off.
 - The payload is `{headline, title, body, url, tag}`: `headline` is `<host> · <chain>`
   (the short hostname alone outside a chain), `title` the reply's item (`replyTopic`),

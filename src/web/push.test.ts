@@ -498,9 +498,9 @@ describe("the finished-turn trigger", () => {
 
   it("previews the last turn that said something, not the silence after it", async () => {
     // One run can end several turns — Pi drains a message queued mid-turn — and
-    // the phone gets one notification for the run. A silent turn or a failure
-    // after the answer would replace it with "Turn finished.", which reads as
-    // the answer having gone missing.
+    // the phone gets one notification for the run. A silent or empty turn
+    // after the answer must not replace it, which reads as the answer having
+    // gone missing.
     const { app, hub, sent, cookie } = setup(3_000);
     const sub = await subscribe(app, cookie);
     hub.emitWorkspace({ type: "session-state", sessionId: "s1", state: "streaming" });
@@ -565,12 +565,30 @@ describe("the finished-turn trigger", () => {
     expect(payload.title).toBe("fix the parser");
   });
 
-  it("still says something when the turn ended with no text", async () => {
+  it("stays quiet for a turn that ended with no text, and names a failure that did", async () => {
     const { app, hub, sent, cookie } = setup(3_000);
     const sub = await subscribe(app, cookie);
     finishTurn(hub, "");
     await vi.advanceTimersByTimeAsync(3_000);
+    expect(sent).toHaveLength(0);
+    expect(skips()).toEqual(["no push for s1: the turn ended with no text"]);
+    hub.emitWorkspace({ type: "session-state", sessionId: "s1", state: "streaming" });
+    hub.emit("s1", { type: "turn-end", text: "", error: "model overloaded" });
+    hub.emitWorkspace({ type: "session-state", sessionId: "s1", state: "idle" });
+    await vi.advanceTimersByTimeAsync(3_000);
     const payload = JSON.parse(decryptPush(sent[0]!.body, sub)) as PushPayload;
-    expect(payload.body).toBe("Turn finished.");
+    expect(payload.body).toBe("Failed: model overloaded");
+  });
+
+  it("names a failure after a silent turn", async () => {
+    const { app, hub, sent, cookie } = setup(3_000);
+    const sub = await subscribe(app, cookie);
+    hub.emitWorkspace({ type: "session-state", sessionId: "s1", state: "streaming" });
+    hub.emit("s1", { type: "turn-end", text: "<silent>dispatched</silent>" });
+    hub.emit("s1", { type: "turn-end", text: "", error: "model overloaded" });
+    hub.emitWorkspace({ type: "session-state", sessionId: "s1", state: "idle" });
+    await vi.advanceTimersByTimeAsync(3_000);
+    const payload = JSON.parse(decryptPush(sent[0]!.body, sub)) as PushPayload;
+    expect(payload.body).toBe("Failed: model overloaded");
   });
 });
