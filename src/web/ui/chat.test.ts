@@ -1746,6 +1746,47 @@ describe("the turn's bubble", () => {
     expect(pane().children[0]!.querySelector("button")!.textContent).toBe("· 2 background updates");
   });
 
+  describe("a turn that answered a cause and said nothing", () => {
+    const work = (id: string) => {
+      activity.activityToolStart(Date.now(), id, "bash", { command: "pier task run" });
+      activity.activityToolEnd(id, false, "queued");
+    };
+
+    it("folds as a silent reply once its run settled; a user's turn with no body stands", () => {
+      chat.appendTurn("user", "go", false, 1);
+      work("c0");
+      chat.completeTurn("");
+      expect("silent" in bubble().dataset).toBe(false);
+      callback("r1");
+      work("c1");
+      activity.renderBackgroundRun(run("r2"));
+      chat.completeTurn("");
+      const quiet = bubble();
+      expect("silent" in quiet.dataset).toBe(true);
+      expect(quiet.hidden).toBe(false); // its run is in flight
+      activity.renderBackgroundRun(run("r2", { state: "succeeded", finishedAt: 2 }));
+      callback("r2");
+      chat.completeTurn("Verified.");
+      expect(kinds()).toEqual(["time", "user", "assistant", "fold", "assistant", "assistant"]);
+      expect(quiet.hidden).toBe(true);
+      expect(pane().querySelector("[data-kind='fold']")!.querySelector("button")!.textContent).toBe("· 1 background update");
+    });
+
+    it("folds on a reload too, a cut one aside", () => {
+      const cb = (runId: string) => ({ role: "system" as const, text: "done\n\nok", origin: { kind: "task-callback" as const, taskId: "t", runId, sourceSessionId: null, state: "succeeded" as const } });
+      chat.renderSnapshot([
+        cb("r1"),
+        { role: "assistant", text: "", steps, meta: { completedAt: 2, durationMs: 1000, tokens: 1 } },
+        cb("r2"),
+        { role: "assistant", text: "", steps, cut: "restart" },
+        cb("r3"),
+        { role: "assistant", text: "Verified.", meta: { completedAt: 4, durationMs: 1, tokens: 1 } },
+      ], "idle", []);
+      expect(kinds()).toEqual(["fold", "assistant", "assistant", "assistant"]);
+      expect(pane().children.map((r) => r.hidden)).toEqual([false, true, false, false]);
+    });
+  });
+
   it("never groups a reply, streaming or final, with the folded reply above it", () => {
     chat.completeTurn("Started.");
     chat.completeTurn("<silent>quiet</silent>");

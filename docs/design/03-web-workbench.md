@@ -818,7 +818,8 @@ Settings is an overlay route: it opens over its origin, and ✕ or Esc returns t
   `· N background updates` line (`folds.ts` `foldSilence`, recomputed from the
   rows), closed until clicked; a bubble whose chip is failed, interrupted,
   queued or running stays out of the fold until the next recompute finds it
-  settled; missing
+  settled. A turn that answered a cause and ended, not cut, with only its
+  chips is silent too, its chips the whole bubble. Missing
   replies and failures never look like blank content or deliberate silence
   (principle 5).
 - `overflow-hidden` on a card clips any popover inside it. The document never

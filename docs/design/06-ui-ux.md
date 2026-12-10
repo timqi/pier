@@ -143,7 +143,8 @@ updates this document.
   failure: its steps chip reads grey `restarted` with a `RefreshCcw` glyph, the
   grey of cancelled and skipped, and it carries no error row.
 - Consecutive silent replies fold under one grey line, `· N background
-  updates`, no material of its own: closed by default and after the topic's
+  updates`, no material of its own; a turn that answered a cause and ended
+  with only its chips is one: closed by default and after the topic's
   final reply, opened and closed only by its click (`aria-expanded`, a 44px
   touch hit area) or by a jump to a folded reply. A silent reply with a
   failed, interrupted or in-flight chip is not folded.

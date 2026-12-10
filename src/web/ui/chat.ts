@@ -194,13 +194,19 @@ function chipInto(el: HTMLElement, detail: HTMLElement | null, place?: "join" | 
 }
 
 /** A turn that ended without a body leaves its bubble as it stands, its chips
- *  alone; a bubble with nothing in it but the mark was no turn's and goes. */
-function endTurn(): void {
+ *  alone; a bubble with nothing in it but the mark was no turn's and goes.
+ *  `ended`: the turn is over, not cut by a row landing below; one that answered
+ *  a cause and said nothing is a silent reply, folded with them (folds.ts). */
+function endTurn(ended = false): void {
   const bubble = pendingBubble();
   if (!bubble) return;
   delete bubble.dataset.pending;
   dropTyping(bubble);
   if (!bubble.querySelector(".chip-row")) bubble.remove();
+  else if (ended && bubble.querySelector("[data-cause]")) {
+    bubble.dataset.silent = "";
+    if (!bulk) foldSilence(turnsPane);
+  }
 }
 
 /** A turn is running: its bubble, typing, holds the tail until the reply fills it. */
@@ -996,7 +1002,7 @@ export function completeTurn(text: string | undefined, meta?: TurnMeta, error?: 
   finishActivity("done");
   const answer = text ?? pending;
   if (answer) appendAssistant(answer, meta, true);
-  else if (!error) endTurn();
+  else if (!error) endTurn(true);
   replied = false;
 }
 
@@ -1157,7 +1163,7 @@ export function renderSnapshot(
         // Launched during the turn: chips of the bubble the answer fills.
         if (t.meta) placeRuns(queuedBy(t.meta.completedAt), skip);
         // Cut short before it spoke: the steps chip is the bubble's whole content.
-        if (!skip && !live && !t.text && !t.error) endTurn();
+        if (!skip && !live && !t.text && !t.error) endTurn(!t.cut);
       }
       if (t.role === "system" && t.origin && t.text) {
         // Launched elsewhere: the callback is the earliest place it can be shown.
