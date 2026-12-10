@@ -635,6 +635,18 @@ describe("workbench server", () => {
     turn("<silent>dispatched</silent>\n<open>fix the parser — build</open>", "");
     expect(state.unread("head")).toBe(false);
 
+    // A callback answered in steps alone: its chips are the whole of it.
+    turn("");
+    expect(state.unread("head")).toBe(false);
+
+    // A failure is news, even after a quiet turn.
+    head.emit({ type: "state", state: "streaming" });
+    head.emit({ type: "turn-end", text: "" });
+    head.emit({ type: "turn-end", text: "", error: "model overloaded" });
+    head.emit({ type: "state", state: "idle" });
+    expect(state.unread("head")).toBe(true);
+    await app.request("/api/sessions/head/read", { method: "POST" });
+
     turn("<done>fix the parser</done>\nMerged — restart when you like.");
     expect(state.unread("head")).toBe(true);
 

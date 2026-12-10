@@ -71,8 +71,8 @@ surface owns its routes and is mounted beside it.
   session for itself, and only for a turn of the head or
   one the operator sent into (a message, an edit, a queue delivery); a lead's
   dispatch or callback turn finishing reports through the head and marks nothing.
-  A head run all of whose non-empty turns stayed silent (`isSilentReply`)
-  marks nothing unless the operator sent into it.
+  A head run none of whose turns spoke or failed — each silent
+  (`isSilentReply`) or with no text — marks nothing unless the operator sent into it.
   One flag, read by the dot, the badges and Web Push.
 
 Other route owners: `auth.ts` (`/login`, `/login/:token` — the `pier login` link,

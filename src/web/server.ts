@@ -286,25 +286,25 @@ export function createServer(
     operatorSent.add(id);
     state.spokeFrom(id, sessionIdOf(c));
   };
-  const runningNow = new Set<string>();
-  // Whether every turn of the run stayed silent; turn-end precedes the idle state.
-  // A head's silent turn (a dispatch, a stage moved) is traced by the stage, not a mark.
-  const silentLast = new Map<string, boolean>();
-  router.onTurnEnd((id, text) => {
-    if (text.trim()) silentLast.set(id, (silentLast.get(id) ?? true) && isSilentReply(splitReply(text)));
-  });
+  // `quiet`: a turn ended and none spoke or failed; a head's quiet run is traced by its stage and chips, not a mark.
+  const running = new Map<string, { quiet?: boolean; stop: () => void }>();
   hub.subscribeWorkspace((e) => {
     if (e.type !== "session-state") return;
     if (e.state === "streaming") {
-      runningNow.add(e.sessionId);
-      silentLast.delete(e.sessionId);
+      if (running.has(e.sessionId)) return;
+      const stop = hub.subscribe(e.sessionId, (ev) => {
+        const run = running.get(e.sessionId);
+        if (run && ev.type === "turn-end") run.quiet = (run.quiet ?? true) && !ev.error && isSilentReply(splitReply(ev.text));
+      });
+      running.set(e.sessionId, { stop });
       return;
     }
-    const silent = silentLast.get(e.sessionId) ?? false;
-    silentLast.delete(e.sessionId);
-    if (!runningNow.delete(e.sessionId)) return;
+    const run = running.get(e.sessionId);
+    if (!run) return;
+    running.delete(e.sessionId);
+    run.stop();
     const theirs = operatorSent.delete(e.sessionId)
-      || (continuous.chainOf(e.sessionId) !== undefined && !silent);
+      || (continuous.chainOf(e.sessionId) !== undefined && !run.quiet);
     if (!theirs || !workbenchOwn(e.sessionId)) return;
     state.setUnread(e.sessionId, true);
     hub.emitWorkspace({ type: "sessions-changed" });
