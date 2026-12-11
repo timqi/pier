@@ -52,7 +52,7 @@ Sequential workers in this tree, one commit series each; the lead integrates not
 | 2 one sidebar | built | 6bc83228 | before: `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-before-desktop-docked.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-before-desktop-menu.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-before-phone-closed.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-before-phone-open.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-before-phone-menu.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-before-phone-title.png`; after: `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-after-desktop-docked.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-after-desktop-menu.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-after-phone-closed.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-after-phone-open.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-after-phone-menu.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-after-phone-title.png` |
 | fixes: sub-row, lead, snapshot, tree counts | built, review clean at 5bb69dc6 (run 7cp9bweyt4a87z7f) | 844f3fec 81e254c6 76c1d55e 2bcddf6f 5bb69dc6 | `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-fix-*.png` |
 | 3 the bar's lead | built | 6950ff5c 2657612e 16e9588d 0242fe07 | before: `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step3-before-desktop-docked.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step3-before-desktop-hidden.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step3-before-800.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step3-before-phone.png`; after: `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step3-after-desktop-docked.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step3-after-desktop-hidden.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step3-after-800.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step3-after-phone.png` |
-| review goal | clean at b8015c7d after 2 reviews (run b8x8wkscjh9k07hy) | | |
+| review goal | clean: b8015c7d (run b8x8wkscjh9k07hy), 5bb69dc6 (run 7cp9bweyt4a87z7f), 1a73f1a8 (run was2gxyvyv053zjk; fix 87767978, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-review3-lead-shrink-*.png`) | | |
 
 ## Report
 
@@ -68,3 +68,6 @@ Left open by the review, none blocking:
 - On a coarse pointer the `● N` mark and the ⋯ take two 44px columns for the row's whole height: at 390px the text column is 198px.
 - The item view's total counts a named session-less run twice once its launcher's tree passes 200 runs and the run is not among the newest: `itemRunTree` looks for it in the capped list (`tasks/open-items.ts`).
 - Unverified: Safari and iOS, real safe-area insets, a screen reader.
+- No test covers `main.ts` setting and clearing `listFailed`; any failed read of `refreshSessions` sets it.
+- A disabled lead shows no `title` on hover in desktop browsers: its loading or failed reason reaches only the `aria-label`.
+- `stagePhrase` (`open-items.ts`) is exported for `drawer.test.ts` alone.
