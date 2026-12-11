@@ -437,7 +437,7 @@ other thread it is prose. `chatCommand` returns `{ command, args }`.
   carrying `sessions`, run id → session id, and optional `statusSnapshot` with fixed display text and targets; replay validates the snapshot, ignoring keys it does not read, and logs a malformed one, retaining original text and a visible fallback notice. Old commands keep their text and uniquely resolvable run links; any
   other text, `/tmp is full` included, is a message.
 - Surfaces: the `/status` card, and the web sidebar's Items and Sessions, which the bar's
-  lead item opens — the same statuses as rows, `waiting on you` first in one list (`GET /api/continuous/open`),
+  lead opens — the same statuses as rows, `waiting on you` first in one list (`GET /api/continuous/open`),
   [03 §Bar and rows](03-web-workbench.md#bar-and-rows-session-headerts-drawerts).
 
 ## Chat commands

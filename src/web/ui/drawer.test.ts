@@ -1,4 +1,4 @@
-// The sidebar's rows, the bar's lead item and retained row controls; layout and navigation run in the browser fixture.
+// The sidebar's rows, the bar's lead and retained row controls; layout and navigation run in the browser fixture.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { NOT_IN_LEDGER, type ChainMember } from "../../core/types.js";
 import { fake, installPage, type FakeDocument } from "./dom.testkit.js";
