@@ -306,7 +306,7 @@ export function openSidebar(opener: Element | null, to = (): HTMLElement | null 
     rail.setAttribute("role", "dialog");
     rail.setAttribute("aria-modal", "true");
     scrim.hidden = false;
-    if (opener?.hasAttribute("aria-haspopup")) opener.setAttribute("aria-expanded", "true");
+    if (opener?.getAttribute("aria-controls") === rail.id) opener.setAttribute("aria-expanded", "true");
   }
   (to() ?? rail.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true });
 }
@@ -321,7 +321,7 @@ export function closeSidebar(): void {
   rail.removeAttribute("role");
   rail.removeAttribute("aria-modal");
   scrim.hidden = true;
-  if (opener?.hasAttribute("aria-haspopup")) opener.removeAttribute("aria-expanded");
+  if (opener?.getAttribute("aria-controls") === rail.id) opener.removeAttribute("aria-expanded");
   // Picked or dismissed, the focus left in the drawer goes back; the title may have been redrawn meanwhile.
   if (rail.contains(document.activeElement) || document.activeElement === document.body)
     (opener?.isConnected ? opener : deps.anchor()).focus({ preventScroll: true });

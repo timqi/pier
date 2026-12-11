@@ -167,8 +167,9 @@ export function renderHeader(): void {
   if (chatTitle.localName === "button") (chatTitle as HTMLButtonElement).disabled = !s && !list;
   chatTitle.classList.toggle("cursor-pointer", !plain && (!!s || list));
   chatTitle.title = list ? "Bots and items" : s && !plain ? "Session info" : "";
-  if (list) chatTitle.setAttribute("aria-haspopup", "dialog");
-  else chatTitle.removeAttribute("aria-haspopup");
+  // What it opens is a dialog only below 64rem, so it names the sidebar and chains.ts says when the drawer is open.
+  if (list) chatTitle.setAttribute("aria-controls", "chain-rail");
+  else chatTitle.removeAttribute("aria-controls");
   const anchor = chatTitle;
   chatTitle.onclick = list ? () => openSidebar(anchor) : s && !plain ? () => sessionInfo(anchor, s) : null;
   back.classList.toggle("hidden", conversation && !item);

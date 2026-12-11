@@ -162,7 +162,7 @@ it("titles the conversation by its chain, the title opening the sidebar", async 
   chain = { id: "c1", name: "Design", createdAt: 1, unread: false, waiting: 0, accent: "indigo" };
   header.renderHeader();
   expect(title().textContent).toBe("Design");
-  expect(title().getAttribute("aria-haspopup")).toBe("dialog");
+  expect(title().getAttribute("aria-controls")).toBe("chain-rail");
   title().onclick?.();
   expect(chains.openSidebar).toHaveBeenCalledWith(title());
   // With the sidebar docked the list is already on screen: a plain heading — an <h1>, not a disabled button.
@@ -174,7 +174,7 @@ it("titles the conversation by its chain, the title opening the sidebar", async 
   expect(document.activeElement).toBe(title());
   expect(title().localName).toBe("h1");
   expect(title().textContent).toBe("Design");
-  expect(title().hasAttribute("aria-haspopup")).toBe(false);
+  expect(title().hasAttribute("aria-controls")).toBe(false);
   expect(title().onclick).toBeNull();
   chain = { ...chain, archivedAt: 2 };
   header.renderHeader();
@@ -185,7 +185,7 @@ it("titles the conversation by its chain, the title opening the sidebar", async 
   expect(title().localName).toBe("button");
   expect(title().getAttribute("type")).toBe("button");
   expect(title().className).toBe(button.className);
-  expect(title().getAttribute("aria-haspopup")).toBe("dialog");
+  expect(title().getAttribute("aria-controls")).toBe("chain-rail");
   expect(showBot).toHaveBeenLastCalledWith(chain);
   // The item view keeps its problem, and its bot's colour; a child its own title, and no bot.
   viewing = "auth";
@@ -195,7 +195,7 @@ it("titles the conversation by its chain, the title opening the sidebar", async 
   viewing = null;
   conversation = false;
   header.renderHeader();
-  expect(title().hasAttribute("aria-haspopup")).toBe(false);
+  expect(title().hasAttribute("aria-controls")).toBe(false);
   expect(showBot).toHaveBeenLastCalledWith(undefined);
   chain = undefined;
   conversation = true;
