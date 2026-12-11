@@ -42,7 +42,7 @@ Sequential workers in this tree, one commit series each; the lead integrates not
 
 | Step | State | Commits | Screenshots |
 | --- | --- | --- | --- |
-| 1 running runs under an item | not started | | |
+| 1 running runs under an item | built | 5c01f033 | before: `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step1-before-desktop-folded.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step1-before-phone-folded.png`; after: `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step1-after-desktop-folded.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step1-after-desktop-open.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step1-after-phone-folded.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step1-after-phone-open.png` |
 | 2 one sidebar | not started | | |
 | review goal | not started | | |
 
