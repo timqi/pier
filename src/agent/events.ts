@@ -86,6 +86,13 @@ export const saidBeside = (text: string): { said: string; work: string } => ({
   work: text.replace(SAY, "").trim(),
 });
 
+/** A reply that dispatched nothing is all said: its `<say>` tags are dropped, their text kept. */
+const unsay = (text: string): string => text.replace(/<\/?say>/gi, "");
+
+/** The text a tool-calling message wrote beside its calls: a dispatch's work, any other's all of it. */
+export const besideCalls = (m: PiMessage, results: readonly PiMessage[] | undefined): string =>
+  endsOnDispatch(m, results) ? saidBeside(textOf(m.content)).work : unsay(textOf(m.content));
+
 const resultsAfter = (messages: PiMessage[], index: number): PiMessage[] => {
   const out: PiMessage[] = [];
   for (let i = index + 1; messages[i]?.role === "toolResult"; i++) out.push(messages[i]!);
@@ -315,7 +322,7 @@ export function toChatTurns(messages: PiMessage[]): ChatTurn[] {
     }
     // Only the attempt that ended the turn: one Pi retried past is no failure.
     if (m.role === "assistant" && m.stopReason === "error" && messages[i + 1]?.role !== "assistant") {
-      flush("assistant", hasTools ? "" : text, turnMetaAt(messages, i), undefined, m.timestamp);
+      flush("assistant", hasTools ? "" : unsay(text), turnMetaAt(messages, i), undefined, m.timestamp);
       // Pier's stop aborts the run as an error; the restart input picking it
       // back up says it was a cut, not a failure. A provider error the stop
       // landed on while Pi waited to retry is still the error.
@@ -326,7 +333,7 @@ export function toChatTurns(messages: PiMessage[]): ChatTurn[] {
     }
     // Tool-bearing messages are intermediate work, even when they include text.
     if (!text || hasTools) continue;
-    flush(m.role, text, m.role === "assistant" ? turnMetaAt(messages, i) : undefined, undefined, m.timestamp);
+    flush(m.role, m.role === "assistant" ? unsay(text) : text, m.role === "assistant" ? turnMetaAt(messages, i) : undefined, undefined, m.timestamp);
     if (m.role === "assistant") candidate = turns[turns.length - 1];
   }
   // Activity with no answer after it (aborted run) still belongs on the page.
@@ -356,7 +363,7 @@ export function toSessionEvents(e: PiEvent, streaming: boolean): SessionEventPay
     // inside the run and emits a single agent_end for all of it.
     case "turn_end":
       if (endsOnDispatch(e.message, e.toolResults)) return [{ type: "turn-end", text: saidBeside(textOf(e.message?.content)).said }];
-      return isAnswer(e.message) ? [{ type: "turn-end", text: textOf(e.message?.content) }] : [];
+      return isAnswer(e.message) ? [{ type: "turn-end", text: unsay(textOf(e.message?.content)) }] : [];
     case "agent_end": {
       // Pi emits one agent_end per retry attempt; only the last ends the turn.
       if (e.willRetry) return [];
@@ -376,7 +383,7 @@ export function toSessionEvents(e: PiEvent, streaming: boolean): SessionEventPay
         : undefined;
       const partial = !hasToolCalls(final) && (final?.stopReason === "aborted" || final?.stopReason === "length");
       const out: SessionEventPayload[] = [
-        { type: "turn-end", text: hasToolCalls(final) ? "" : textOf(final?.content), ...(failure ? { error: failure } : {}), ...(partial ? { partial: true } : {}) },
+        { type: "turn-end", text: hasToolCalls(final) ? "" : unsay(textOf(final?.content)), ...(failure ? { error: failure } : {}), ...(partial ? { partial: true } : {}) },
       ];
       if (failure) out.push({ type: "error", message: failure });
       return out;
@@ -408,6 +415,7 @@ export function toSessionEvents(e: PiEvent, streaming: boolean): SessionEventPay
     case "message_update": {
       const ame = e.assistantMessageEvent;
       if (ame?.type === "text_delta" && ame.delta) {
+        // Raw: a tag may split across deltas; the web drops `<say>` tags from the whole block (web/ui/chat.ts `takeStreaming`).
         return [{ type: "text-delta", text: ame.delta }];
       }
       if (ame?.type === "thinking_delta" && ame.delta) {

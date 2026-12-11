@@ -54,10 +54,9 @@ import { DISPATCHER, lead, toolCalls, WORKER } from "./roles.js";
 import {
   DISPATCH,
   DISPATCH_RECEIPT,
-  endsOnDispatch,
+  besideCalls,
   hasToolCalls,
   lastAssistant,
-  saidBeside,
   textOf,
   toChatTurns,
   toSessionEvents,
@@ -551,7 +550,7 @@ export class PiSession implements AgentSession {
       const m = piEvent.message;
       if (piEvent.type === "turn_end" && m?.role === "assistant" && hasToolCalls(m) && m.stopReason !== "error" && m.stopReason !== "aborted") {
         // A dispatch's `<say>` lines are its answer, not its work.
-        const text = endsOnDispatch(m, piEvent.toolResults) ? saidBeside(textOf(m.content)).work : textOf(m.content);
+        const text = besideCalls(m, piEvent.toolResults);
         if (text.trim()) earlier.push(text);
       }
       if (piEvent.type === "agent_end") {

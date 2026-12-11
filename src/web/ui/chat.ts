@@ -985,9 +985,10 @@ export function finalizeStreaming(): void {
   if (raw !== undefined) activityProgress(Date.now(), raw);
 }
 
-/** The block's text once the turn's outcome is known. */
+/** The block's text once the turn's outcome is known, its `<say>` tags dropped whole-buffer so a
+ *  tag split across deltas goes too (agent/events.ts `unsay` does the same for turn-end). */
 function takeStreaming(): string | undefined {
-  const raw = streamRaw ?? undefined;
+  const raw = streamRaw?.replace(/<\/?say>/gi, "");
   streamRaw = null;
   return raw;
 }

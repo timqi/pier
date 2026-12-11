@@ -542,6 +542,16 @@ describe("a turn's text before its answer", () => {
     expect(turnEnds(seen)[1]).not.toHaveProperty("earlier");
   });
 
+  it("carries a non-dispatch call's text without its `<say>` tags", () => {
+    const fake = fakePi();
+    const s = new PiSession(fake.pi as never);
+    const seen: SessionEventPayload[] = [];
+    s.subscribe((event) => seen.push(event));
+    fake.emit({ type: "turn_end", message: working("Checking.\n<say>On it.</say>"), toolResults: [{ role: "toolResult", toolCallId: "t1", content: "ok" }] });
+    fake.emit({ type: "turn_end", message: answer("Done.") });
+    expect(turnEnds(seen)).toMatchObject([{ text: "Done.", earlier: "Checking.\nOn it." }]);
+  });
+
   it("is the reply only in its `<say>` when Pi ended the turn on a dispatch's receipt", () => {
     const fake = fakePi();
     const s = new PiSession(fake.pi as never);

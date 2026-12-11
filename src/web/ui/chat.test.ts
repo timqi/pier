@@ -173,6 +173,15 @@ it("draws a seed its own divider, in the divider's words, where none opened its 
   expect(card().hidden).toBe(true);
 });
 
+it("paints a streamed block without its `<say>` tags, one split across deltas too", () => {
+  chat.appendDelta("Merged.\n<sa");
+  chat.appendDelta("y>Tests green.</s");
+  chat.appendDelta("ay>");
+  chat.interruptTurn();
+  expect(bubble().textContent).toContain("Merged.\nTests green.");
+  expect(bubble().textContent).not.toContain("say>");
+});
+
 it("trims a seed's card with the divider that opens it", () => {
   chat.appendDivider("idle", 5);
   chat.appendSystemInput("Memory", { kind: "session-seed", reason: "idle", previousSessionId: null });

@@ -349,6 +349,14 @@ describe("toSessionEvents", () => {
     });
   });
 
+  it("drops a reply's `<say>` tags, keeping their text, when it dispatched nothing", () => {
+    const reply: PiMessage = { role: "assistant", stopReason: "stop", timestamp: 1, content: [{ type: "text", text: "Run r1 done.\n<say>Merged, tests green.</say>" }] };
+    expect(toSessionEvents({ type: "turn_end", message: reply }, true)).toEqual([{ type: "turn-end", text: "Run r1 done.\nMerged, tests green." }]);
+    expect(toChatTurns([{ role: "user", content: "callback" }, reply]).at(-1)).toMatchObject({ role: "assistant", text: "Run r1 done.\nMerged, tests green." });
+    const cut: PiMessage = { ...reply, stopReason: "length" };
+    expect(toSessionEvents({ type: "agent_end", messages: [cut] }, true)).toEqual([{ type: "turn-end", text: "Run r1 done.\nMerged, tests green.", partial: true }]);
+  });
+
   it("does not promote tool commentary to a final answer when a call is interrupted", () => {
     const messages: PiMessage[] = [
       { role: "user", content: "review" },
