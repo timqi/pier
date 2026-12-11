@@ -209,7 +209,8 @@ function liveRunsFold(li: HTMLElement, more: HTMLElement): { paint: (item: OpenI
       const row = rows.get(r.runId) ?? subRow();
       rows.set(r.runId, row);
       if (list.children[i] !== row.li) list.insertBefore(row.li, list.children[i] ?? null);
-      row.name.textContent = row.open.title = r.name;
+      row.name.textContent = r.name;
+      row.open.title = r.targetSessionId ? r.name : `${r.name}\nNo session to open`;
       row.open.toggleAttribute("disabled", !r.targetSessionId);
       row.open.onclick = () => a.openItem(runTarget(r));
       row.age.textContent = since(r.startedAt, Date.now());

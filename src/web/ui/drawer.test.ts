@@ -544,7 +544,9 @@ it("folds an item's running runs under a mark that opens each run's session and 
   expect(item("item:auth").querySelectorAll(".item-run").map((b) => [b.querySelector(".item-run-name")!.textContent, b.querySelector(".item-run-age")!.textContent]))
     .toEqual([["auth lead", "10m"], ["a shell run", "1m"]]);
   const sub = item("item:auth").querySelector(".item-run")!;
-  expect(item("item:auth").querySelectorAll(".item-run")[1]!.disabled).toBe(true);
+  // A run with no session opens nothing, and its tooltip says so.
+  const none = item("item:auth").querySelectorAll(".item-run")[1]!;
+  expect([none.disabled, none.title, sub.title]).toEqual([true, "a shell run\nNo session to open", "auth lead"]);
   // A refresh moves neither the mark nor a sub-row: one taken out and put back loses the focus, and the click a press began.
   for (const held of [mark, sub]) {
     held.focus();
