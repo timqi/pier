@@ -590,6 +590,21 @@ it("stops the elapsed timer when an unfolded item's row leaves the document", as
   vi.useRealTimers();
 });
 
+// The kept folds are the browser's to break: anything but a list of keys is every item folded, and the next toggle writes a list.
+it.each(["{", "7", '{"item:auth":true}', "[7,null]"])("folds every item over a malformed kept fold (%s)", (kept) => {
+  vi.useFakeTimers();
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  stored.set("pier.itemRuns", kept);
+  open = { items: [{ problem: "auth", stage: "", status: "running", runs: [],
+    tree: { runs: 1, running: 1, queued: 0, live: [{ runId: "r", name: "r", targetSessionId: "s", startedAt: Date.now() }] } }], unlisted: [] };
+  drawer.renderDrawer();
+  expect(doc.querySelector(".item-run")).toBeNull();
+  item("item:auth").querySelector(".item-runs-mark")!.onclick?.();
+  expect(doc.querySelectorAll(".item-run")).toHaveLength(1);
+  expect(stored.get("pier.itemRuns")).toBe(JSON.stringify(["item:auth"]));
+  vi.useRealTimers();
+});
+
 // The sidebar's Items section (§侧边栏): its own head and empty line, chips and tooltips, nodes kept across a refresh,
 // a Close's Undo in place and a refusal said atop its list.
 it("fills the rail's Items section, closes behind Undo and says a refusal atop its list", async () => {

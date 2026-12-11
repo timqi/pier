@@ -82,6 +82,11 @@ it("replays fixed status rows as one control each, titled by the problem, the ru
   expect(card().querySelector(".open-item-title")!.textContent).toBe("original problem");
   expect(card().querySelector(".session-open")!.title).toBe("Stable title\nelapsed 2m\nOpens its session");
   expect(isOpenItemsSnapshot({ version: 1, items: [{ ...p, runName: 7 }] })).toBe(false);
+  // A snapshot's running runs are checked as its other facts are: a run with no session yet is valid, a malformed one costs the card.
+  const live = { runId: "r", name: "build", targetSessionId: null, startedAt: 1 };
+  expect(isOpenItemsSnapshot({ version: 1, items: [{ ...p, tree: { runs: 1, running: 1, live: [live] } }] })).toBe(true);
+  expect(isOpenItemsSnapshot({ version: 1, items: [{ ...p, tree: { runs: 1, running: 1, live: [{ ...live, startedAt: "1" }] } }] })).toBe(false);
+  expect(isOpenItemsSnapshot({ version: 1, items: [{ ...p, tree: { runs: 1, running: 1, live: {} } }] })).toBe(false);
   card().querySelector(".session-open")!.onclick?.();
   expect(openItem).toHaveBeenCalledWith(p);
   chat.appendSystemInput("run shared12… failed", { kind: "chat-command", command: "status", sessions: { "shared12-first": "one", "shared12-second": "two" } });
