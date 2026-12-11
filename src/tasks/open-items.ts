@@ -129,9 +129,8 @@ export function openItems<C extends { id: string; members: string[] }>(store: Op
     items: items.map((i) => {
       const rated = { ...i, runs: i.runs.map(joined) };
       const title = i.runs.map((r) => titles.get(r.targetSessionId ?? "")).find(Boolean);
-      const designSessionId = i.runs.find((r) => r.targetSessionId && awaiting.has(r.targetSessionId))?.targetSessionId;
       const tree = { ...trees.get(i)!, ...(i.runs.some(leadOf) ? { lead: true as const } : {}) };
-      return { ...rated, ...openStatus(rated, session), ...(title ? { title } : {}), ...(designSessionId ? { designSessionId } : {}), ...(tree.runs ? { tree } : {}) };
+      return { ...rated, ...openStatus(rated, session), ...(title ? { title } : {}), ...(tree.runs ? { tree } : {}) };
     }),
     unlisted: unlisted.map(joined),
   }));

@@ -21,7 +21,6 @@ interface Item {
   stage: string;
   status: OpenItemPresentation["status"];
   runs: Run[];
-  designSessionId?: string;
   waitsIn?: string;
   openedAt?: number;
   tree?: OpenItemPresentation["tree"];
@@ -104,16 +103,14 @@ export function openItemPresentation(i: Item, now: number, key = `item:${i.probl
   return { key, problem: i.problem, title, ...(item && named !== i.problem ? { runName: named } : {}), status: i.status, statusLabel: LABELS[i.status], stage, metadata,
     ...(i.openedAt === undefined ? {} : { age: `open ${since(i.openedAt, now)}` }), ...(expected ? { expected } : {}), ...(i.tree ? { tree: { ...i.tree } } : {}),
     runs: runs.map(({ runId, targetSessionId }) => ({ runId, targetSessionId })),
-    ...(i.designSessionId ? { designSessionId: i.designSessionId } : {}), ...(i.waitsIn ? { waitsIn: i.waitsIn } : {}) };
+    ...(i.waitsIn ? { waitsIn: i.waitsIn } : {}) };
 }
 
-/** Where a row's main click lands, the place the item happened: `topic` is tried in the
- *  conversation first, then `session`; neither is the conversation's tail. */
+/** Where a row's main click lands: an item's topic in the conversation, else its tail; an
+ *  unlisted run or independent session (`direct`) its own session. */
 export function openItemDestination(t: OpenItemTarget): { session: string | null; topic: string | null } {
-  const run = t.runs.find((r) => r.targetSessionId)?.targetSessionId ?? null;
-  const own = t.designSessionId ?? t.waitsIn;
-  if (own) return { session: own, topic: null };
-  return { session: run, topic: !t.direct && waitsOnYou(t.status) ? t.problem : null };
+  if (t.direct) return { session: t.runs.find((r) => r.targetSessionId)?.targetSessionId ?? null, topic: null };
+  return { session: null, topic: t.problem };
 }
 
 const inProgress = (status: string): boolean => status === "running" || status === "queued";
@@ -149,7 +146,7 @@ export function isOpenItemsSnapshot(value: unknown): value is OpenItemsSnapshot 
   return record(value) && value.version === 1 && (value.unmatched === undefined || strings(value.unmatched)) && optional(value, "chain") && Array.isArray(value.items) && value.items.every((i: unknown) =>
     record(i) && ["key", "problem", "title", "statusLabel", "stage"].every((k) => typeof i[k] === "string")
     && typeof i.status === "string" && Object.hasOwn(LABELS, i.status) && strings(i.metadata)
-    && optional(i, "designSessionId") && optional(i, "waitsIn") && optional(i, "age") && optional(i, "expected") && optional(i, "runName") && (i.direct === undefined || typeof i.direct === "boolean")
+    && optional(i, "waitsIn") && optional(i, "age") && optional(i, "expected") && optional(i, "runName") && (i.direct === undefined || typeof i.direct === "boolean")
     && (i.tree === undefined || (record(i.tree) && Number.isInteger(i.tree.runs) && Number.isInteger(i.tree.running)
       && (i.tree.queued === undefined || Number.isInteger(i.tree.queued)) && (i.tree.lead === undefined || i.tree.lead === true)))
     && Array.isArray(i.runs) && i.runs.every((r: unknown) => record(r) && typeof r.runId === "string" && (r.targetSessionId === null || typeof r.targetSessionId === "string")));

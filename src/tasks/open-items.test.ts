@@ -493,10 +493,10 @@ describe("the open items", () => {
     r.item("goal wait", "worker building", ["w-goal"], 2);
     r.item("rail", "lead proposed two layouts", ["d1"], 3);
     const open = r.list();
-    expect(open.items.map((i) => [i.problem, i.status, i.waitsIn, i.designSessionId])).toEqual([
-      ["stage wait", "waiting on you", undefined, undefined],
-      ["goal wait", "waiting on you", undefined, undefined],
-      ["rail", "waiting on you", "s-d1", "s-d1"],
+    expect(open.items.map((i) => [i.problem, i.status, i.waitsIn])).toEqual([
+      ["stage wait", "waiting on you", undefined],
+      ["goal wait", "waiting on you", undefined],
+      ["rail", "waiting on you", "s-d1"],
     ]);
     expect(openItemsStatus(open, now).text).toBe([
       "Waiting on you · 3", "",
@@ -518,7 +518,7 @@ describe("the open items", () => {
     expect(r.list()).toEqual({ items: [], unlisted: [] });
     r.item("held", "", ["d-held"], 1);
     const [item] = r.list().items;
-    expect(item).toMatchObject({ problem: "held", status: "stopped", designSessionId: "s-held" });
+    expect(item).toMatchObject({ problem: "held", status: "stopped" });
     expect(item!.waitsIn).toBeUndefined();
     expect(openItemsStatus(r.list(), now).text).toBe("Other open · 1\n\nheld · Stopped\nfailed 1m ago");
   });
@@ -972,12 +972,12 @@ describe("the open items", () => {
     );
     r.item(original, "waiting on you: 是否合并？授权只限当前分支。", [design.runId, "created-worker-full"], 1);
     const open = r.list();
-    expect(open.items[0]).toMatchObject({ title: "Open items", status: "running", designSessionId: "design-session-full" });
+    expect(open.items[0]).toMatchObject({ title: "Open items", status: "running" });
     expect(open.items[0]!.waitsIn).toBeUndefined();
     expect(r.titleReads).toEqual([["worker-session-full"]]);
     expect(open.items[0]!.runs.map((v) => v.title)).toEqual(["Open items", "Worker title"]);
     const status = openItemsStatus(open, r.now);
-    expect(status.snapshot.items[0]).toMatchObject({ key: `item:${original}`, title: original, runName: "Open items", problem: original, designSessionId: "design-session-full" });
+    expect(status.snapshot.items[0]).toMatchObject({ key: `item:${original}`, title: original, runName: "Open items", problem: original });
     expect(status.text).toContain("是否合并？授权只限当前分支。");
     expect(status.text).not.toContain("steering-design-full");
     for (const full of [original, "steering-design-full", "steering-worker-full", "design-session-full", "worker-session-full"]) expect(status.seed).toContain(full);

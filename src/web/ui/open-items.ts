@@ -38,8 +38,7 @@ export const stageLine = (item: OpenItemPresentation): string =>
   [STATUS[item.status].label, item.stage].filter(Boolean).join(" · ");
 
 /** The stage as one short phrase beside the status mark: a wait's place and age leave
- *  (the click goes there, the tooltip keeps them) and the first clause stays, a question
- *  with its mark. */
+ *  (the tooltip keeps them) and the first clause stays, a question with its mark. */
 export function stagePhrase(item: OpenItemPresentation): string {
   const parts = item.stage.split(" · ");
   while (waitsOnYou(item.status) && /^(?:in the design session|<1m|\d+[mhd])$/.test(parts[0] ?? "")) parts.shift();
@@ -105,7 +104,7 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
     title.textContent = item.title;
     phrase.textContent = stagePhrase(item);
     const to = openItemDestination(item);
-    const leaves = !to.topic && !!to.session && to.session !== a.currentId;
+    const leaves = !!to.session && to.session !== a.currentId;
     // Title and phrase are short; the head's full wording, the age and the whole run tree stay one hover away.
     const full = [item.title !== item.problem ? item.problem : item.runName ?? "", phrase.textContent !== item.stage ? stageLine(item) : "",
       [item.age, ...item.metadata, item.tree && treeWords(item.tree)].filter(Boolean).join(" · "), leaves ? OPENS_SESSION : ""];
@@ -127,7 +126,7 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
     metadata.classList.toggle("hidden", !metadata.textContent);
     paintDot(dot, item);
     main.setAttribute("aria-label", `${item.title} · ${STATUS[item.status].label}${expected.textContent ? ` · ${expected.textContent}` : ""}${leaves ? ` · ${OPENS_SESSION.toLowerCase()}` : ""}`);
-    if (!to.topic && to.session && to.session === a.currentId) main.setAttribute("aria-current", "page");
+    if (to.session && to.session === a.currentId) main.setAttribute("aria-current", "page");
     else main.removeAttribute("aria-current");
     main.onclick = () => a.openItem(item);
     if (more) {
@@ -231,7 +230,7 @@ function subRow(): { li: HTMLElement; open: HTMLElement; name: HTMLElement; age:
 
 /** A sub-row's click: its run's session, opened directly as an unlisted run's is. */
 const runTarget = (r: LiveRun): OpenItemTarget =>
-  ({ problem: r.name, status: "running", runs: [{ runId: r.runId, targetSessionId: r.targetSessionId }], direct: true });
+  ({ problem: r.name, runs: [{ runId: r.runId, targetSessionId: r.targetSessionId }], direct: true });
 
 /** What an item's Stop cancels: its tree's running and queued runs. */
 export const liveRuns = (item: OpenItemPresentation): number => (item.tree?.running ?? 0) + (item.tree?.queued ?? 0);

@@ -207,13 +207,10 @@ export type SystemInputOrigin = {
   statusSnapshotError?: string;
 };
 
-/** A status row's navigation facts; a design entrance is independent of waiting. */
+/** A status row's navigation facts. */
 export interface OpenItemTarget {
   problem: string;
-  status: "running" | "queued" | "waiting on you" | "wrapping up" | "stopped";
-  designSessionId?: string;
-  waitsIn?: string;
-  /** Newest first, by queue time: the first with a session is where the item last happened. */
+  /** Newest first, by queue time: a direct row opens the first with a session. */
   runs: { runId: string; targetSessionId: string | null }[];
   /** Unlisted runs and independent sessions open directly, with no topic lookup. */
   direct?: boolean;
@@ -222,6 +219,8 @@ export interface OpenItemTarget {
 /** Browser-safe, already worded content shared by IM, live rows and command history. */
 export interface OpenItemPresentation extends OpenItemTarget {
   key: string;
+  status: "running" | "queued" | "waiting on you" | "wrapping up" | "stopped";
+  waitsIn?: string;
   /** An item's problem; a run's or a session's own name. */
   title: string;
   /** An item's runs' name (the task layer's creation name, else a run's) where it differs from the problem: a tooltip, never a heading. */

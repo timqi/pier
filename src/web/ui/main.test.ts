@@ -948,7 +948,7 @@ describe("the continuous conversation", () => {
     h.history.mockImplementation((url: string) => url.includes("/h1/") ? long("head") : Promise.resolve(snapshot("child")));
     h.views.select("other");
     await settled();
-    await h.drawer.openItem({ problem: "auth", runs: [], status: "waiting on you" as const });
+    await h.drawer.openItem({ problem: "auth", runs: [] });
     expect(h.header.continuousOpen()).toBe(true);
     expect(historyCalls().at(-1)).toBe("/api/sessions/h1/history");
     expect(h.revealTopic).toHaveBeenLastCalledWith("auth");
@@ -956,13 +956,14 @@ describe("the continuous conversation", () => {
     const { scrollBottom } = await import("./chat.js");
     vi.mocked(scrollBottom).mockClear();
     h.revealTopic.mockReturnValueOnce(false);
-    await h.drawer.openItem({ problem: "gone", runs: [], status: "waiting on you" as const });
+    await h.drawer.openItem({ problem: "gone", runs: [] });
     expect(scrollBottom).toHaveBeenCalledWith(true);
-    // A row about to open its run's session skips the tail it would leave at once.
+    // An item with a run's session lands on the tail too: the run has its own entrance.
     vi.mocked(scrollBottom).mockClear();
     h.revealTopic.mockReturnValueOnce(false);
-    await h.drawer.openItem({ problem: "gone", runs: [{ runId: "r", targetSessionId: "child" }], status: "waiting on you" as const });
-    expect(scrollBottom).not.toHaveBeenCalled();
+    await h.drawer.openItem({ problem: "gone", runs: [{ runId: "r", targetSessionId: "child" }] });
+    expect(scrollBottom).toHaveBeenCalledWith(true);
+    expect(h.header.currentId()).toBe("h1");
   });
 
   // The reveal waits for the rows a load already on its way brings, and a reader who left is left alone.
@@ -974,7 +975,7 @@ describe("the continuous conversation", () => {
     await settled();
     void h.views.select("h1");
     h.revealTopic.mockClear();
-    const shown = h.drawer.openItem({ problem: "auth", runs: [], status: "waiting on you" as const });
+    const shown = h.drawer.openItem({ problem: "auth", runs: [] });
     await settled();
     expect(h.revealTopic).not.toHaveBeenCalled();
     head.resolve(snapshot("head"));
@@ -985,7 +986,7 @@ describe("the continuous conversation", () => {
     await settled();
     head = deferred();
     h.revealTopic.mockClear();
-    const left = h.drawer.openItem({ problem: "auth", runs: [], status: "waiting on you" as const });
+    const left = h.drawer.openItem({ problem: "auth", runs: [] });
     await settled();
     h.views.select("other");
     head.resolve(snapshot("head"));
@@ -994,33 +995,30 @@ describe("the continuous conversation", () => {
     expect(h.header.continuousOpen()).toBe(false);
   });
 
-  it("opens where an item happened: its design, its wait, its topic when answered in the chat, its newest run, else the tail", async () => {
+  it("opens every item in the conversation, at its topic else the tail, whatever its runs; a direct row its own session", async () => {
     await boot([member("h1")]);
     h.history.mockImplementation(() => Promise.resolve(snapshot("loaded")));
     const { scrollBottom } = await import("./chat.js");
+    const items = [
+      { problem: "feature", runs: [{ runId: "newest", targetSessionId: null }, { runId: "full-run", targetSessionId: "worker" }] },
+      { problem: "running", runs: [{ runId: "b", targetSessionId: "newer" }] },
+      { problem: "no run", runs: [] },
+    ];
+    for (const item of items) {
+      h.views.select("other");
+      await settled();
+      h.revealTopic.mockReturnValueOnce(true);
+      await h.drawer.openItem(item);
+      expect([h.header.continuousOpen(), h.header.currentId()]).toEqual([true, "h1"]);
+      expect(h.revealTopic).toHaveBeenLastCalledWith(item.problem);
+      vi.mocked(scrollBottom).mockClear();
+      h.revealTopic.mockReturnValueOnce(false);
+      await h.drawer.openItem(item);
+      expect([h.header.continuousOpen(), h.header.currentId()]).toEqual([true, "h1"]);
+      expect(scrollBottom).toHaveBeenLastCalledWith(true);
+    }
     h.revealTopic.mockClear();
-    const target = { problem: "feature", status: "waiting on you" as const, runs: [{ runId: "newest", targetSessionId: null }, { runId: "full-run", targetSessionId: "worker" }] };
-    await h.drawer.openItem({ ...target, designSessionId: "design", waitsIn: "answer" });
-    expect(h.header.currentId()).toBe("design");
-    expect(h.revealTopic).not.toHaveBeenCalled();
-    await h.drawer.openItem({ ...target, waitsIn: "answer" });
-    expect(h.header.currentId()).toBe("answer");
-    h.revealTopic.mockReturnValueOnce(true);
-    await h.drawer.openItem(target);
-    expect(h.header.continuousOpen()).toBe(true);
-    expect(h.revealTopic).toHaveBeenLastCalledWith("feature");
-    h.revealTopic.mockReturnValueOnce(false);
-    await h.drawer.openItem(target);
-    expect(h.header.currentId()).toBe("worker");
-    // Not answered in the chat: the newest run's session at once, no topic lookup.
-    h.revealTopic.mockClear();
-    await h.drawer.openItem({ problem: "running", status: "running", runs: [{ runId: "b", targetSessionId: "newer" }, { runId: "a", targetSessionId: "older" }] });
-    expect(h.header.currentId()).toBe("newer");
-    vi.mocked(scrollBottom).mockClear();
-    await h.drawer.openItem({ problem: "no run", status: "wrapping up", runs: [] });
-    expect(h.header.continuousOpen()).toBe(true);
-    expect(scrollBottom).toHaveBeenLastCalledWith(true);
-    await h.drawer.openItem({ problem: "free", status: "waiting on you", direct: true, runs: [{ runId: "s", targetSessionId: "own" }] });
+    await h.drawer.openItem({ problem: "free", direct: true, runs: [{ runId: "s", targetSessionId: "own" }] });
     expect(h.header.currentId()).toBe("own");
     expect(h.revealTopic).not.toHaveBeenCalled();
   });
@@ -1034,7 +1032,7 @@ describe("the continuous conversation", () => {
     h.history.mockReset();
     h.history.mockImplementation(() => failure === "network" ? Promise.reject(new Error("offline"))
       : Promise.resolve(Response.json({ error: "head history unavailable" }, { status: failure })));
-    await h.drawer.openItem({ problem: "feature", runs: [{ runId: "full-run", targetSessionId: "worker" }], status: "waiting on you" as const });
+    await h.drawer.openItem({ problem: "feature", runs: [{ runId: "full-run", targetSessionId: "worker" }] });
     expect(h.header.continuousOpen()).toBe(true);
     expect(h.revealTopic).not.toHaveBeenCalled();
     expect(historyCalls()).toEqual(["/api/sessions/h1/history"]);
@@ -1049,15 +1047,15 @@ describe("the continuous conversation", () => {
     h.history.mockImplementation((url: string) => url.includes("/h1/") ? head.promise : Promise.resolve(snapshot("child")));
     h.revealTopic.mockClear();
     h.revealTopic.mockReturnValue(false);
-    const older = h.drawer.openItem({ problem: "older", runs: [{ runId: "old-run", targetSessionId: "old-worker" }], status: "waiting on you" as const });
+    const older = h.drawer.openItem({ problem: "older", runs: [{ runId: "old-run", targetSessionId: "old-worker" }] });
     await settled();
-    const newer = next === "newer item" ? h.drawer.openItem({ problem: "newer", runs: [{ runId: "new-run", targetSessionId: "new-worker" }], status: "waiting on you" as const }) : undefined;
+    const newer = next === "newer item" ? h.drawer.openItem({ problem: "newer", runs: [{ runId: "new-run", targetSessionId: "new-worker" }] }) : undefined;
     if (next !== "newer item") h.views.cancelNavigation();
     head.resolve(snapshot("head"));
     await older; await newer;
     expect(h.revealTopic).not.toHaveBeenCalledWith("older");
     expect(historyCalls()).not.toContain("/api/sessions/old-worker/history");
-    if (next === "newer item") expect(h.header.currentId()).toBe("new-worker");
+    if (next === "newer item") expect(h.revealTopic).toHaveBeenLastCalledWith("newer");
   });
 
   it("keeps the pane as it is while a page's head snapshot is on its way", async () => {
@@ -1356,7 +1354,7 @@ describe("the continuous conversation", () => {
     expect(historyCalls().slice(1)).toEqual(pending === "earlier"
       ? ["/api/sessions/h1/history"]
       : ["/api/sessions/h1/history", "/api/sessions/h2/history"]);
-    const shown = h.drawer.openItem({ problem: "newer topic", runs: [], status: "waiting on you" as const });
+    const shown = h.drawer.openItem({ problem: "newer topic", runs: [] });
     await settled();
     expect(h.revealTopic).toHaveBeenLastCalledWith("newer topic");
     const stream = latest();
@@ -1706,7 +1704,7 @@ describe("chains", () => {
     vi.mocked(views.isChatVisible).mockReturnValue(false);
     vi.mocked(views.showChat).mockClear();
     try {
-      await h.drawer.openItem({ problem: "auth", runs: [], status: "running" as const }, "c2");
+      await h.drawer.openItem({ problem: "auth", runs: [] }, "c2");
       await settled();
       expect(h.views.chainId()).toBe("c2");
       expect(views.showChat).toHaveBeenCalled();

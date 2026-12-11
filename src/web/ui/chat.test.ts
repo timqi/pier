@@ -71,7 +71,7 @@ it("draws the same links from a reloaded transcript, and none for an answer with
 
 it("replays fixed status rows as one control each, titled by the problem, the run name its tooltip, without guessing ambiguous old links", () => {
   const p = openItemPresentation({ problem: "original problem", title: "Stable title", stage: "waiting on you: merge only this branch?",
-    status: "waiting on you", designSessionId: "full-design-session", runs: [{ runId: "full-run", name: "a later prompt", state: "running", targetSessionId: "full-design-session", queuedAt: 0, finishedAt: null, cwd: "/repo" }] }, 120_000);
+    status: "waiting on you", runs: [{ runId: "full-run", name: "a later prompt", state: "running", targetSessionId: "full-design-session", queuedAt: 0, finishedAt: null, cwd: "/repo" }] }, 120_000);
   const origin: SystemInputOrigin = { kind: "chat-command", command: "status", statusSnapshot: { version: 1, items: [p] } };
   vi.spyOn(Date, "now").mockReturnValue(600_000);
   chat.renderSnapshot([{ role: "system", text: "compact original text", origin }], "idle", []);
@@ -80,7 +80,7 @@ it("replays fixed status rows as one control each, titled by the problem, the ru
   expect(card().querySelector(".open-item-meta")!.textContent).toBe("elapsed 2m");
   expect(card().querySelector(".open-item")!.querySelectorAll("button").length).toBe(1);
   expect(card().querySelector(".open-item-title")!.textContent).toBe("original problem");
-  expect(card().querySelector(".session-open")!.title).toBe("Stable title\nelapsed 2m\nOpens its session");
+  expect(card().querySelector(".session-open")!.title).toBe("Stable title\nelapsed 2m");
   expect(isOpenItemsSnapshot({ version: 1, items: [{ ...p, runName: 7 }] })).toBe(false);
   card().querySelector(".session-open")!.onclick?.();
   expect(openItem).toHaveBeenCalledWith(p);

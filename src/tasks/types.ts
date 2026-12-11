@@ -333,8 +333,6 @@ export interface OpenItem {
   status: OpenStatus;
   /** The session's creating run name, resolved from the ledger in one batch. */
   title?: string;
-  /** The first associated design that has not reported Design final, independent of status. */
-  designSessionId?: string;
   waitsIn?: string;
   /** When its first `<open>` was written, kept across stage updates and renames, started again by a reopen; absent on an item older than the record. */
   openedAt?: number;

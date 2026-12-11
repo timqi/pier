@@ -317,9 +317,9 @@ describe("a feature lead", () => {
     router.attach({ channelId: "web", conversationId: "lead" }, lead);
     store.markOpenItems([{ op: "open", problem: "Keep the original design question", stage: "waiting on you: finalize this scope?", runIds: ["missing-first-run", "lead-run"] }], Date.now(), "h1", "main");
     const item = () => service.openItems().items.find((i) => i.problem === "Keep the original design question")!;
-    expect(item()).toMatchObject({ status: "waiting on you", designSessionId: "lead" });
+    expect(item()).toMatchObject({ status: "waiting on you" });
     lead.setState("streaming");
-    expect(item()).toMatchObject({ status: "running", designSessionId: "lead" });
+    expect(item()).toMatchObject({ status: "running" });
     expect(item().waitsIn).toBeUndefined();
     lead.setState("idle");
     lead.emit({ type: "turn-end", text: "Shall I finalize?" });
@@ -334,7 +334,6 @@ describe("a feature lead", () => {
     });
     expect(store.leads().get("lead")?.designOpen).toBe(false);
     expect(item().problem).toBe("Keep the original design question");
-    expect(item().designSessionId).toBeUndefined();
     expect(item().waitsIn).toBeUndefined();
     expect(service.backgroundRuns("main").find((r) => r.runId === store.latestRunForTarget("lead")!.id)?.byPier).toBe(true);
     service.stop();

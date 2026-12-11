@@ -159,7 +159,7 @@ it("lists the items, then the rows no item holds under their own head, short tit
   // An item's row has its menu's ⋯ beside the row's one control; a run's or a session's has nothing else.
   expect(sections().querySelectorAll(".open-item").map((li) => li.querySelectorAll("button").length)).toEqual([2, 2, 2, 2, 1, 1, 1]);
   expect(item("item:原始完整问题").querySelector(".session-open")!.title).toBe("稳定标题\nwaiting on you · 10m · 是否合并？授权只限本分支。");
-  expect(item("item:auth").querySelector(".session-open")!.title).toBe("auth review\nopen 10m \u00b7 elapsed 5m \u00b7 7 runs behind this item, 2 running \u2014 its own and the ones they launched\nOpens its session");
+  expect(item("item:auth").querySelector(".session-open")!.title).toBe("auth review\nopen 10m \u00b7 elapsed 5m \u00b7 7 runs behind this item, 2 running \u2014 its own and the ones they launched");
   expect(item("item:merged").querySelector(".session-open")!.hasAttribute("title")).toBe(false);
   item("item:原始完整问题").querySelector(".session-open")!.onclick?.();
   expect(openItem).toHaveBeenCalledWith(expect.objectContaining({ problem: "原始完整问题" }), undefined);
@@ -193,7 +193,7 @@ it("keeps controls and focus on problem identity across title and state refreshe
 it("retains same-titled designs on refresh, focus and navigation", () => {
   const name = "Same design name";
   open = { items: ["held", "first", "second"].map((id) => ({
-    problem: id, title: name, stage: "", status: "waiting on you", designSessionId: id,
+    problem: id, title: name, stage: "", status: "waiting on you",
     runs: [run(`root-${id}`, { name, state: "succeeded", targetSessionId: id })],
   })), unlisted: [] };
   drawer.renderDrawer();
@@ -211,7 +211,7 @@ it("retains same-titled designs on refresh, focus and navigation", () => {
   for (const id of ["first", "second", "held"]) {
     const node = item(`item:${id}`);
     node.querySelector(".session-open")!.onclick?.();
-    expect(openItem).toHaveBeenLastCalledWith(expect.objectContaining({ problem: id, designSessionId: id,
+    expect(openItem).toHaveBeenLastCalledWith(expect.objectContaining({ problem: id,
       runs: [{ runId: id === "first" ? "followup" : `root-${id}`, targetSessionId: id }] }), undefined);
   }
 });
@@ -219,40 +219,34 @@ it("retains same-titled designs on refresh, focus and navigation", () => {
 it("says where a design's wait is answered: the phrase when nothing else is, the tooltip always", () => {
   vi.spyOn(Date, "now").mockReturnValue(2 * 3_600_000);
   open = { items: [
-    { problem: "rail", stage: "two layouts", status: "waiting on you", designSessionId: "d", waitsIn: "d", runs: [run("r", { state: "succeeded", finishedAt: 0, targetSessionId: "d" })] },
-    { problem: "bare", stage: "", status: "waiting on you", designSessionId: "e", waitsIn: "e", runs: [run("q", { state: "succeeded", finishedAt: 0, targetSessionId: "e" })] },
+    { problem: "rail", stage: "two layouts", status: "waiting on you", waitsIn: "d", runs: [run("r", { state: "succeeded", finishedAt: 0, targetSessionId: "d" })] },
+    { problem: "bare", stage: "", status: "waiting on you", waitsIn: "e", runs: [run("q", { state: "succeeded", finishedAt: 0, targetSessionId: "e" })] },
   ], unlisted: [] };
   drawer.renderDrawer();
   const phrase = (key: string) => item(key).querySelector(".open-item-phrase")!.textContent;
   expect(phrase("item:rail")).toBe("two layouts");
   expect(phrase("item:bare")).toBe("in the design session");
-  expect(item("item:rail").querySelector(".session-open")!.title).toBe("r\nwaiting on you · in the design session · 2h · two layouts\nOpens its session");
+  expect(item("item:rail").querySelector(".session-open")!.title).toBe("r\nwaiting on you · in the design session · 2h · two layouts");
 });
 
-it("forwards design and waiting entrances without inferring a current session from a shared run", () => {
-  current = "design";
-  open = { items: [{ problem: "d", stage: "", status: "running", designSessionId: "design", waitsIn: "answer", runs: [run("first")] }], unlisted: [] };
-  drawer.renderDrawer();
-  const button = rows()[0]!;
-  button.onclick?.();
-  expect(openItem).toHaveBeenCalledWith(expect.objectContaining({ designSessionId: "design", waitsIn: "answer" }), undefined);
-  expect(button.getAttribute("aria-current")).toBe("page");
-  expect(lead().title).toBe("1 open — d (first) — in progress");
-});
-
-it("marks a row current where its click lands: the newest run's session, never a run of an item answered in the chat", () => {
-  current = "s-new";
+// An item's click lands in the conversation, so no item row is current, even on its own run's or wait's session.
+it("marks only a session's row current, never an item's", () => {
+  current = "answer";
   open = { items: [
-    { problem: "work", stage: "", status: "running", runs: [run("old", { queuedAt: 1, targetSessionId: "s-old" }), run("new", { queuedAt: 2 })] },
-    { problem: "ask", stage: "waiting on you: which?", status: "waiting on you", runs: [run("new", { queuedAt: 2, state: "succeeded" })] },
+    { problem: "d", stage: "", status: "waiting on you", waitsIn: "answer", runs: [run("first", { state: "succeeded", targetSessionId: "answer" })] },
   ], unlisted: [] };
   drawer.renderDrawer();
-  expect(item("item:work").querySelector(".session-open")!.getAttribute("aria-current")).toBe("page");
-  expect(item("item:ask").querySelector(".session-open")!.getAttribute("aria-current")).toBeNull();
+  item("item:d").querySelector(".session-open")!.onclick?.();
+  expect(openItem).toHaveBeenCalledWith(expect.objectContaining({ problem: "d", waitsIn: "answer" }), undefined);
+  expect(item("item:d").querySelector(".session-open")!.getAttribute("aria-current")).toBeNull();
+  current = "solo";
+  sessions = [row("solo", { state: "streaming" })];
+  drawer.renderDrawer();
+  expect(item("session:solo").querySelector(".session-open")!.getAttribute("aria-current")).toBe("page");
 });
 
 // A row whose click leaves the conversation for a session says so in its label and tooltip; no glyph, so the row's width never changes.
-it("marks a row whose click opens a session, never one answered in the chat, run-less or already shown", () => {
+it("marks a row whose click opens a session, never an item's, which lands in the conversation", () => {
   current = "s-here";
   open = { items: [
     { problem: "work", stage: "", status: "running", runs: [run("w")] },
@@ -263,10 +257,11 @@ it("marks a row whose click opens a session, never one answered in the chat, run
   sessions = [row("solo", { state: "streaming" })];
   drawer.renderDrawer();
   const away = (key: string) => item(key).querySelector(".session-open")!.getAttribute("aria-label")!.endsWith("opens its session");
-  expect(["item:work", "item:ask", "item:bare", "item:here", "session:solo"].map(away)).toEqual([true, false, false, false, true]);
+  expect(["item:work", "item:ask", "item:bare", "item:here", "session:solo"].map(away)).toEqual([false, false, false, false, true]);
   const main = item("item:work").querySelector(".session-open")!;
-  expect(main.getAttribute("aria-label")).toBe("work · in progress · opens its session");
-  expect(main.title.split("\n")).toEqual(["w", expect.stringMatching(/^elapsed /), "Opens its session"]);
+  expect(main.getAttribute("aria-label")).toBe("work · in progress");
+  expect(main.title.split("\n")).toEqual(["w", expect.stringMatching(/^elapsed /)]);
+  expect(item("session:solo").querySelector(".session-open")!.getAttribute("aria-label")).toMatch(/opens its session$/);
   expect(item("item:ask").querySelector(".session-open")!.getAttribute("aria-label")).toBe("ask · waiting on you");
   main.onclick?.();
   expect(openItem).toHaveBeenCalledWith(expect.objectContaining({ problem: "work" }), undefined);

@@ -294,13 +294,13 @@ let navigation = 0;
 let snapshotReady = false;
 const cancelNavigation = (): void => { ++navigation; };
 
-/** One click owns topic lookup and fallback; only a successfully loaded, missing topic may fall back.
+/** One click owns topic lookup and fallback; only a successfully loaded, missing topic falls back to the tail.
  *  `chain`: the item's, read first when the pane shows another. */
 async function openItem(target: OpenItemTarget, chain?: string): Promise<void> {
   const intent = ++navigation;
   const current = (): boolean => intent === navigation && isChatVisible();
   const { session, topic } = openItemDestination(target);
-  if (session && !topic) return select(session, false);
+  if (session) return select(session, false);
   // From Settings (a sidebar row) the chat is not shown until `select`: the switch answers to the intent alone.
   if (chain && chain !== chainId && (!(await switchChain(chain)) || intent !== navigation)) return;
   const head = headId();
@@ -312,10 +312,7 @@ async function openItem(target: OpenItemTarget, chain?: string): Promise<void> {
     if (!current()) return;
   }
   if (!snapshotReady || !continuousOpen()) return;
-  if (topic && revealTopic(topic)) return;
-  if (!current()) return;
-  if (session) await select(session, false);
-  else scrollBottom(true);
+  if (!topic || !revealTopic(topic)) scrollBottom(true);
 }
 
 function openContinuous(user = true): void {

@@ -13,7 +13,7 @@ import { CHAIN_FULL_TOKENS as FULL, CHAIN_IDLE_MS as IDLE_MS } from "./types.js"
 import { EventHub } from "./hub.js";
 import { Router } from "./router.js";
 import { fakeSession, type FakeSession, type FakeSessionOptions } from "./session.testkit.js";
-import type { AgentFactory, AgentLaunchOptions, Channel, ConversationKey, LedgerRun, NoteOrigin, OpenItemTarget } from "./types.js";
+import type { AgentFactory, AgentLaunchOptions, Channel, ConversationKey, LedgerRun, NoteOrigin, OpenItemPresentation } from "./types.js";
 
 const day = (d: Date): string =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -67,7 +67,7 @@ function rig({
   // The open items' text is tasks/open-items.ts's; the chain only places it.
   const status = { text: "Nothing open.", seed: undefined as string | undefined, sessions: {} as Record<string, string>, asked: [] as number[],
     // Per chain, the items `/chain` and `## Chains` count.
-    items: {} as Record<string, OpenItemTarget["status"][]> };
+    items: {} as Record<string, OpenItemPresentation["status"][]> };
   const chains = new Chains(db, (id) => status.items[id]?.length ?? 0);
   const deps: ConstructorParameters<typeof MainChain>[1] = {
     factory, router, home, chains,
