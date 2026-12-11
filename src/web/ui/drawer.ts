@@ -344,10 +344,10 @@ function fillRail(): void {
   const items = ordered.filter((p) => !p.direct).length;
   railHead.textContent = items ? `Items \u00b7 ${items}` : "Items";
   fill(railList, [...(railError ? [railError] : []), ...railRows]);
-  railItems.replaceChildren(railHead, railRows.length || railError ? railList : railEmpty);
+  fill(railItems, [railHead, railRows.length || railError ? railList : railEmpty]);
   railSessionsHead.textContent = `Sessions \u00b7 ${railLooseRows.length}`;
   fill(railLoose, railLooseRows);
-  railSessions.replaceChildren(...(railLooseRows.length ? [railSessionsHead, railLoose] : []));
+  fill(railSessions, railLooseRows.length ? [railSessionsHead, railLoose] : []);
   railSessions.classList.toggle("hidden", !railLooseRows.length);
 }
 
@@ -377,7 +377,7 @@ function cycleLead(): void {
   paintLead();
 }
 
-/** Refill keeping the focused control focused: Escape has to find its way back. */
+/** Refill moving only what is out of place: a node taken out and put back loses the focus and the click a press on it began. */
 function fill(into: HTMLElement, shown: HTMLElement[]): void {
   const focused = into.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
   const top = into.scrollTop;

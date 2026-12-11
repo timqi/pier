@@ -545,9 +545,13 @@ it("folds an item's running runs under a mark that opens each run's session and 
     .toEqual([["auth lead", "10m"], ["a shell run", "1m"]]);
   const sub = item("item:auth").querySelector(".item-run")!;
   expect(item("item:auth").querySelectorAll(".item-run")[1]!.disabled).toBe(true);
-  // A refresh keeps the sub-row's node, so a click begun before it still lands.
-  drawer.renderDrawer();
-  expect(item("item:auth").querySelector(".item-run")).toBe(sub);
+  // A refresh moves neither the mark nor a sub-row: one taken out and put back loses the focus, and the click a press began.
+  for (const held of [mark, sub]) {
+    held.focus();
+    open = { items: [{ ...open.items[0]!, stage: `${open.items[0]!.stage}.` }], unlisted: [] };
+    drawer.renderDrawer();
+    expect(doc.activeElement).toBe(held);
+  }
   sub.onclick?.();
   expect(openItem).toHaveBeenCalledWith(expect.objectContaining({ runs: [{ runId: "lead", targetSessionId: "s-lead" }], direct: true }), undefined);
   expect(sidebar.closeSidebar).toHaveBeenCalledOnce();
@@ -564,6 +568,24 @@ it("folds an item's running runs under a mark that opens each run's session and 
   expect(stored.has("pier.itemRuns")).toBe(false);
   // Nothing unfolded, no timer past its next beat.
   await vi.advanceTimersByTimeAsync(30_000);
+  expect(vi.getTimerCount()).toBe(0);
+  vi.useRealTimers();
+});
+
+// A row out of the document while its item stays listed and unfolded — its Close sent, not yet answered — holds no timer.
+it("stops the elapsed timer when an unfolded item's row leaves the document", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  chainId = "a";
+  stored.set("pier.itemRuns", JSON.stringify(["item:a/auth"]));
+  open = { items: [{ problem: "auth", stage: "", status: "running", runs: [], chain: { id: "a", name: "Main", archived: false },
+    tree: { runs: 1, running: 1, queued: 0, live: [{ runId: "r", name: "r", targetSessionId: "s", startedAt: 0 }] } }], unlisted: [] };
+  drawer.renderDrawer();
+  expect(vi.getTimerCount()).toBe(1);
+  choose(item("item:a/auth"), "Mark done");
+  // Undo lapses and the Close is sent; the next beat finds the sub-row gone.
+  await vi.advanceTimersByTimeAsync(35_000);
+  expect(doc.querySelector(".item-run")).toBeNull();
   expect(vi.getTimerCount()).toBe(0);
   vi.useRealTimers();
 });

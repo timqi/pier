@@ -118,8 +118,8 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
     else delete tag.dataset.accent;
     tag.classList.toggle("hidden", !a.tag);
     // In the row only when it has somewhere to go: a row is one control otherwise.
-    if (a.reopen) column.append(reopen);
-    else reopen.remove();
+    if (!a.reopen) reopen.remove();
+    else if (reopen.parentElement !== column) column.append(reopen);
     reopen.onclick = a.reopen ?? null;
     expected.textContent = item.expected ?? "";
     expected.classList.toggle("hidden", !expected.textContent);
@@ -164,20 +164,20 @@ export function forgetUnfolded(listed: ReadonlySet<string>): void {
   if (left.length) saveUnfolded(keys);
 }
 
-/** The unfolded sub-rows' elapsed times, by start and item; one timer moves them while any item is unfolded — a shut
- *  drawer's rows too, which open without a repaint. */
-const clocks = new Map<HTMLElement, { at: number; key: string }>();
+/** The unfolded sub-rows' elapsed times, by start; one timer moves them while any is in the document — a shut
+ *  drawer's rows too, which open without a repaint — and forgets one whose row left it. */
+const clocks = new Map<HTMLElement, number>();
 let ticker: ReturnType<typeof setInterval> | undefined;
 function tick(): void {
-  for (const [age, { at, key }] of clocks) if (unfoldedKeys().has(key)) age.textContent = since(at, Date.now()); else clocks.delete(age);
+  for (const [age, at] of clocks) if (age.isConnected) age.textContent = since(at, Date.now()); else clocks.delete(age);
   if (clocks.size) return;
   clearInterval(ticker);
   ticker = undefined;
 }
 
 /** An item row's running runs: the `● N` mark before its ⋯, its own control, and folded under the row one sub-row per run
- *  — dot, name, elapsed — that opens the run's session. Each is out of the row while absent; each sub-row node is
- *  reused, so a refresh between pointerdown and click still clicks. */
+ *  — dot, name, elapsed — that opens the run's session. Each is out of the row while absent, and no node in place is
+ *  moved: one taken out and put back loses the focus and the click a press on it began. */
 function liveRunsFold(li: HTMLElement, more: HTMLElement): { paint: (item: OpenItemPresentation, a: Actions) => void } {
   const count = h("span", "");
   const mark = h("button", "item-runs-mark", h("span", "item-runs-pill", runningDot(), count));
@@ -197,12 +197,12 @@ function liveRunsFold(li: HTMLElement, more: HTMLElement): { paint: (item: OpenI
     const live = item.tree?.live ?? [];
     const open = live.length > 0 && unfoldedKeys().has(item.key);
     count.textContent = String(live.length);
-    if (live.length) more.before(mark);
-    else mark.remove();
+    if (!live.length) mark.remove();
+    else if (mark.nextElementSibling !== more) more.before(mark);
     mark.setAttribute("aria-expanded", String(open));
     mark.setAttribute("aria-label", `${live.length} running run${live.length === 1 ? "" : "s"}`);
-    if (open) li.append(list);
-    else list.remove();
+    if (!open) list.remove();
+    else if (list.parentElement !== li) li.append(list);
     const shown = open ? live : [];
     for (const [id, row] of rows) if (!shown.some((r) => r.runId === id)) { row.li.remove(); clocks.delete(row.age); rows.delete(id); }
     shown.forEach((r, i) => {
@@ -213,7 +213,7 @@ function liveRunsFold(li: HTMLElement, more: HTMLElement): { paint: (item: OpenI
       row.open.toggleAttribute("disabled", !r.targetSessionId);
       row.open.onclick = () => a.openItem(runTarget(r));
       row.age.textContent = since(r.startedAt, Date.now());
-      clocks.set(row.age, { at: r.startedAt, key: item.key });
+      clocks.set(row.age, r.startedAt);
     });
     if (clocks.size) ticker ??= setInterval(tick, 30_000);
   };

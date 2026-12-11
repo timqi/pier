@@ -282,6 +282,12 @@ export class FakeElement extends EventTarget {
     const siblings = this.parentNode!.#nodes;
     return siblings.slice(siblings.indexOf(this) + 1).find((n) => !nodes.includes(n)) ?? null;
   }
+  /** A node taken out takes the focus inside it with it, as the browser does: put back, it is not focused again. */
+  #unfocus(node: Child): void {
+    const doc = this.#document();
+    const held = doc && focused.get(doc);
+    if (held && node instanceof FakeElement && node.contains(held)) focused.delete(doc);
+  }
   append(...nodes: (Child | string)[]): void { this.#insert(nodes, null); }
   prepend(...nodes: (Child | string)[]): void { this.#insert(nodes, this.#nodes[0] ?? null); }
   appendChild<T extends Child>(node: T): T { this.#insert([node], null); return node; }
@@ -289,13 +295,14 @@ export class FakeElement extends EventTarget {
   removeChild<T extends Child>(node: T): T {
     const i = this.#nodes.indexOf(node);
     if (i < 0) throw new Error("fake DOM: NotFoundError");
+    this.#unfocus(node);
     this.#nodes.splice(i, 1);
     node.parentNode = null;
     this.#resetSelect();
     return node;
   }
   replaceChildren(...nodes: (Child | string)[]): void {
-    for (const n of this.#nodes) n.parentNode = null;
+    for (const n of this.#nodes) { this.#unfocus(n); n.parentNode = null; }
     this.#nodes = [];
     this.#insert(nodes, null);
   }
