@@ -426,13 +426,18 @@ export function initChains(d: ChainsDeps): void {
   deps = d;
   // The rail walks by the arrows as a menu does in menu.ts, within the
   // section the focus is in: Bots or Items (drawer.ts), Tab between them.
+  const escape = (ev: KeyboardEvent): void => {
+    if (ev.key !== "Escape" || !opened || ev.isComposing) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    closeSidebar();
+  };
+  // The focus falls to the page when the row holding it leaves or the drawer's blank is clicked. On body, so an open
+  // menu's Esc (document, capturing) is taken before it and the page's (shortcut.ts `escapeKey`, document) is not reached.
+  document.body.addEventListener("keydown", (ev) => { if (ev.target === document.body && !modalOpen()) escape(ev); });
   rail.addEventListener("keydown", (ev) => {
     // Bubbling: an open menu's Esc and Rename's are taken before it, and it is taken before the page's.
-    if (ev.key === "Escape" && opened && !ev.isComposing) {
-      ev.preventDefault();
-      ev.stopPropagation();
-      return closeSidebar();
-    }
+    if (ev.key === "Escape") return escape(ev);
     const focused = document.activeElement;
     const section = (rail.contains(focused) ? focused?.closest<HTMLElement>("section") : null) ?? rail;
     const list = section.querySelector<HTMLElement>("[data-list]");

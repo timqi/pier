@@ -517,6 +517,16 @@ it("opens the drawer over a scrim, the page inert and the focus in it, and close
   expect(document.activeElement).toBe(lead);
   // Escape while shut is the page's.
   expect(escape(rail)).toBe(false);
+  // The focus fell to the page, its row gone or the drawer's blank clicked: Escape there is still the drawer's.
+  const onPage = (): boolean => {
+    const ev = Object.assign(new Event("keydown", { cancelable: true }), { key: "Escape", isComposing: false });
+    document.body.dispatchEvent(ev);
+    return ev.defaultPrevented;
+  };
+  chains.openSidebar(title as unknown as HTMLElement);
+  expect(onPage()).toBe(true);
+  expect([rail.hasAttribute("data-open"), page().some((el) => el.inert)]).toEqual([false, false]);
+  expect(onPage()).toBe(false);
   // A route taken from outside it — Back, a notification — is not shown behind the scrim.
   chains.openSidebar(title as unknown as HTMLElement);
   routed();
