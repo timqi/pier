@@ -1,12 +1,11 @@
-// The status panel: what needs you and what is running, led in the bar by its
-// most urgent row and listed in the panel that row opens — the open items, then
-// the live sessions no item holds under their own head, one row each — and, from
-// 64rem, the same rows as the sidebar's Items and Sessions sections.
+// What needs you and what is running: the sidebar's Items and Sessions sections —
+// the open items, then the live sessions no item holds, one row each — led in the
+// bar by the most urgent row, which opens the sidebar on it.
 
 import { refused } from "./api.js";
-import { botFace } from "./chains.js";
+import { botFace, closeSidebar, openSidebar } from "./chains.js";
 import { $, agoLabel, h } from "./dom.js";
-import { closeMenu, openPanel } from "./menu.js";
+import { closeMenu } from "./menu.js";
 import { setUnreadBadge } from "./notifications.js";
 import { chord, modalOpen } from "./shortcut.js";
 import { openItemPresentation } from "../../core/open-items.js";
@@ -42,12 +41,12 @@ export interface SessionInfo {
   runLive?: true;
 }
 
-/** Everything the drawer needs from the orchestrator (main.ts). */
+/** Everything the sidebar's rows need from the orchestrator (main.ts). */
 interface DrawerDeps {
   /** Newest first, by birth (main.ts `commitSessions`). */
   sessions: () => SessionInfo[];
   currentId: () => string | null;
-  /** The current chain's sessions, newest first; its row is the bar's title, not a drawer row. */
+  /** The current chain's sessions, newest first; its row is the bar's title, not a sidebar row. */
   chain: () => ChainMember[];
   /** Every chain, `GET /api/chains`: their heads are their rows in the chain list, not here. */
   chains: () => ChainInfo[];
@@ -85,7 +84,7 @@ const lastActive = (s: SessionInfo): number => s.modified ?? s.createdAt;
 const waitingForYou = (s: SessionInfo): boolean => s.unread;
 
 /** A session with something going on in it: running, waiting for a look,
- *  subagents in flight or a lead's run queued — what the dot marks, and what the drawer lists. */
+ *  subagents in flight or a lead's run queued — what the dot marks, and what the sidebar lists. */
 export const isLive = (s: SessionInfo): boolean =>
   s.state === "streaming" || waitingForYou(s) || s.activeRuns > 0 || s.runLive === true;
 
@@ -193,24 +192,20 @@ function unlistedRow(r: OpenRun, now: number): OpenItemPresentation {
   return { ...openItemPresentation({ problem: r.name, title: r.title, stage: "", runs: [r], status: r.state === "queued" ? "queued" : "running" }, now, `run:${r.runId}`), direct: true };
 }
 
-/** The two surfaces a row is drawn on; a Close or a Stop says which asked, so its refusal lands there. */
-type Surface = "panel" | "rail";
-/** Row nodes by key, one map per surface: a node has one parent, and a row
- *  is reused across renders so a refresh between mousedown and mouseup keeps the click. */
-const rowNodes: Record<Surface, Map<string, HTMLElement>> = { panel: new Map(), rail: new Map() };
-/** Items a Close took off the list, until the stream's re-read drops them too. Shared: a row closed on one surface leaves both. */
+/** Row nodes by key, reused across renders so a refresh between mousedown and mouseup keeps the click. */
+const rowNodes = new Map<string, HTMLElement>();
+/** Items a Close took off the list, until the stream's re-read drops them too. */
 const closing = new Set<string>();
-/** Closes not yet sent, by item key: each row reads `Closed — Undo` on both surfaces until its own timer sends it. */
-const pending = new Map<string, { problem: string; chain: string; from: Surface; timer: ReturnType<typeof setTimeout> }>();
+/** Closes not yet sent, by item key: each row reads `Closed — Undo` until its own timer sends it. */
+const pending = new Map<string, { problem: string; chain: string; timer: ReturnType<typeof setTimeout> }>();
 const UNDO_MS = 5000;
 /** In place of a row whose Close waits: Undo is the only control, the row's key kept so focus and search find it. */
-const undoNodes: Record<Surface, Map<string, HTMLElement>> = { panel: new Map(), rail: new Map() };
+const undoNodes = new Map<string, HTMLElement>();
 /** A render's rows in order, and the chain of each item row by key. */
 interface Listed { ordered: OpenItemPresentation[]; chainOf: Map<string, OpenItem["chain"]> }
-const listOf = (surface: Surface): HTMLElement | null => (surface === "rail" ? railList : list);
-/** Where `key`'s row stands in a surface's list while the focus is inside it, else -1. */
-const focusedRow = (key: string, surface: Surface): number =>
-  [...(listOf(surface)?.children ?? [])].findIndex((li) => (li as HTMLElement).dataset.rowKey === key && li.contains(document.activeElement));
+/** Where `key`'s row stands in the Items list while the focus is inside it, else -1. */
+const focusedRow = (key: string): number =>
+  [...railList.children].findIndex((li) => (li as HTMLElement).dataset.rowKey === key && li.contains(document.activeElement));
 
 /** Items keep their own identity even when they hold the same session; only independent sessions deduplicate.
  *  Waiting on you first, every chain's; then the current chain's rest, then the other chains' (§状态面板). */
@@ -237,58 +232,50 @@ function listed(now: number): Listed & { sessions: SessionInfo[]; dropped: strin
   return { ordered: [...all.filter(waits), ...rest.filter((r) => !other(r)), ...rest.filter(other)], chainOf, sessions, dropped };
 }
 
-/** One surface's row nodes for `ordered`, reused by key; a node whose row left is dropped. Item rows first,
+/** The row nodes for `ordered`, reused by key; a node whose row left is dropped. Item rows first,
  *  then `loose`, the rows no item holds — unlisted runs and independent sessions — under their own head. */
-function rowsOn(surface: Surface, { ordered, chainOf }: Listed): { items: HTMLElement[]; loose: HTMLElement[] } {
-  const nodes = rowNodes[surface];
+function rowsOf({ ordered, chainOf }: Listed): { items: HTMLElement[]; loose: HTMLElement[] } {
   const keys = new Set(ordered.map((p) => p.key));
-  for (const [key, node] of nodes) if (!keys.has(key)) { node.remove(); nodes.delete(key); }
-  for (const [key, node] of undoNodes[surface]) if (!pending.has(key)) { node.remove(); undoNodes[surface].delete(key); }
+  for (const [key, node] of rowNodes) if (!keys.has(key)) { node.remove(); rowNodes.delete(key); }
+  for (const [key, node] of undoNodes) if (!pending.has(key)) { node.remove(); undoNodes.delete(key); }
   const drawn = (p: OpenItemPresentation): HTMLElement => {
-    if (pending.has(p.key)) return undoRow(surface, p);
+    if (pending.has(p.key)) return undoRow(p);
     const chain = chainOf.get(p.key);
     const node = openItemRow(p, {
       currentId: deps.currentId(),
-      openItem: (target) => { closeMenu(); deps.openItem(target, chain?.id); },
+      openItem: (target) => { leave(); deps.openItem(target, chain?.id); },
       menu: { view: (problem) => toView(problem, chain?.id),
-        ...(chain ? { markDone: (problem: string) => void closeItem(problem, chain.id, surface),
-          stop: (item: OpenItemPresentation) => void stopItem(item, chain.id, surface) } : {}) },
+        ...(chain ? { markDone: (problem: string) => void closeItem(problem, chain.id),
+          stop: (item: OpenItemPresentation) => void stopItem(item, chain.id) } : {}) },
       tag: chainTag(chain),
-      ...(chain?.archived ? { reopen: () => { closeMenu(); deps.reopen(chain.id, p.problem); } } : {}),
-    }, nodes.get(p.key));
-    nodes.set(p.key, node);
+      ...(chain?.archived ? { reopen: () => { leave(); deps.reopen(chain.id, p.problem); } } : {}),
+    }, rowNodes.get(p.key));
+    rowNodes.set(p.key, node);
     return node;
   };
   return { items: ordered.filter((p) => !p.direct).map(drawn), loose: ordered.filter((p) => p.direct).map(drawn) };
 }
 
-function undoRow(surface: Surface, p: OpenItemPresentation): HTMLElement {
-  const known = undoNodes[surface].get(p.key);
+function undoRow(p: OpenItemPresentation): HTMLElement {
+  const known = undoNodes.get(p.key);
   if (known) return known;
   const undo = h("button", "item-undo cursor-pointer rounded px-1 text-sm text-indigo-700 hover:underline", "Undo");
   undo.setAttribute("type", "button");
   undo.setAttribute("aria-label", `Undo closing ${p.title}`);
-  undo.onclick = () => undoClose(p.key, surface);
+  undo.onclick = () => undoClose(p.key);
   const li = h("li", "open-item flex items-center gap-1.5 px-1.5 py-2 text-sm text-neutral-500", h("span", "", "Closed \u2014"), undo);
   li.dataset.rowKey = p.key;
   // As tall as the row it stands in for, so the rows under it hold still.
-  const was = rowNodes[surface].get(p.key)?.offsetHeight;
+  const was = rowNodes.get(p.key)?.offsetHeight;
   if (was) li.style.minHeight = `${was}px`;
-  undoNodes[surface].set(p.key, li);
+  undoNodes.set(p.key, li);
   return li;
 }
 
-// --- the lead and the panel -------------------------------------------------------------
+// --- the lead and the sections ------------------------------------------------------------
 
-/** The panel's list while it is open; a render fills it in place. */
-let list: HTMLElement | null = null;
-/** The panel's rows, items then loose ones; `looseHead` stands between the two in its list. */
-let rows: HTMLElement[] = [];
-let looseAt = 0;
-const looseHead = h("li", "open-items-head px-1.5 pt-3 pb-1 text-xs font-medium text-neutral-500", "Sessions");
 let ordered: OpenItemPresentation[] = [];
-/** The sidebar's Items section (index.html): its head, its list and its own copy of the rows,
- *  filled by every render — hidden below 64rem, where the fill is harmless. */
+/** The sidebar's Items section (index.html): its head and its list, filled by every render, on screen or not. */
 const railItems = $("#rail-items");
 const railHead = h("p", "rail-head", "Items");
 railHead.id = "rail-items-head"; // the section's `aria-labelledby`
@@ -323,17 +310,13 @@ export function renderDrawer(): void {
   drawn = key;
   const got = listed(Date.now());
   if (deps.open()) forgetUnfolded(new Set(got.chainOf.keys()));
-  // A dropped Close's Undo that holds the focus, on either surface: read before its row goes.
-  const left = (["panel", "rail"] as const).flatMap((on) => got.dropped.map((key) => ({ on, at: focusedRow(key, on) }))).find((l) => l.at >= 0);
+  // A dropped Close's Undo that holds the focus: read before its row goes.
+  const left = got.dropped.map(focusedRow).find((at) => at >= 0);
   // A row waiting on its Close is no longer what the bar leads with or counts.
   ordered = got.ordered.filter((p) => !pending.has(p.key));
   const sessions = got.sessions;
-  const panel = rowsOn("panel", got);
-  rows = [...panel.items, ...panel.loose];
-  looseAt = panel.loose.length ? panel.items.length : -1;
-  ({ items: railRows, loose: railLooseRows } = rowsOn("rail", got));
+  ({ items: railRows, loose: railLooseRows } = rowsOf(got));
   // A refusal stands while its row does: an item closed another way takes its sentence with it.
-  closeError = standing(closeError);
   railError = standing(railError);
   // The app icon counts a turn to look at — an unread one —
   // plus each chain's unread head reply, which the bar and the chain list stand for instead of a row.
@@ -341,21 +324,15 @@ export function renderDrawer(): void {
   setUnreadBadge(sessions.filter((s) => needsYou(markOf(s))).length + heads);
   paintLead();
   fillRail();
-  if (list?.isConnected && !list.closest("[inert]")) {
-    if (!rows.length) closeMenu();
-    else fillPanel();
-  }
-  if (left) focusRow(left.on, left.at);
+  if (left !== undefined) focusRow(left);
 }
 
-/** Focus stays in the list for the keys' walk: on the row now at `at`, where one left. The rail's
- *  last row leaves its list for `Nothing open`, so the current chain's row above takes it. A heading there, the
- *  panel's `Sessions` past the last item, has no control: the row above takes it, else the one below. */
-function focusRow(surface: Surface, at: number): void {
-  const root = listOf(surface);
-  const row = root?.children[at] ?? root?.lastElementChild;
-  const to = root?.isConnected ? [row, row?.previousElementSibling, row?.nextElementSibling].map((r) => r?.querySelector("button")).find(Boolean)
-    : surface === "rail" ? $("#rail-chains").querySelector<HTMLElement>("[aria-current]") ?? $("#rail-chains").querySelector("button") : null;
+/** Focus stays in the list for the keys' walk: on the row now at `at`, where one left. The last
+ *  row leaves its list for `Nothing open`, so the current chain's row above takes it. */
+function focusRow(at: number): void {
+  const row = railList.children[at] ?? railList.lastElementChild;
+  const to = railList.isConnected ? [row, row?.previousElementSibling, row?.nextElementSibling].map((r) => r?.querySelector("button")).find(Boolean)
+    : $("#rail-chains").querySelector<HTMLElement>("[aria-current]") ?? $("#rail-chains").querySelector("button");
   to?.focus({ preventScroll: true });
 }
 
@@ -373,9 +350,6 @@ function fillRail(): void {
   railSessions.replaceChildren(...(railLooseRows.length ? [railSessionsHead, railLoose] : []));
   railSessions.classList.toggle("hidden", !railLooseRows.length);
 }
-
-const panelRows = (): HTMLElement[] => (looseAt < 0 ? rows : [...rows.slice(0, looseAt), looseHead, ...rows.slice(looseAt)]);
-const fillPanel = (): void => { if (list) fill(list, [...(closeError ? [closeError] : []), ...panelRows()]); };
 
 /** Dot, title, status mark and phrase of the shown row; below md and docked the status glyph and the row count only (index.html, style.css). */
 function paintLead(): void {
@@ -413,80 +387,72 @@ function fill(into: HTMLElement, shown: HTMLElement[]): void {
   into.scrollTop = top;
 }
 
-const toView = (problem: string, chain?: string): void => { closeMenu(); deps.itemView(problem, chain); };
-
-/** The last panel Close's or Stop's refusal, atop the list until the next Close, Stop or opening. */
-let closeError: HTMLElement | null = null;
+/** A pick navigates: the drawer it was made in closes behind it. */
+const leave = (): void => { closeMenu(); closeSidebar(); };
+const toView = (problem: string, chain?: string): void => { leave(); deps.itemView(problem, chain); };
 
 /** Says a Close and its Undo to a screen reader; the row's own change is not announced. */
 const announcer = h("p", "sr-only");
 announcer.setAttribute("role", "status");
 
-/** Deferred: the row reads `Closed — Undo` on both surfaces and nothing is sent until its timer ends, or the page hides. */
-function closeItem(problem: string, chain: string, from: Surface): void {
+/** Deferred: the row reads `Closed — Undo` and nothing is sent until its timer ends, or the page hides. */
+function closeItem(problem: string, chain: string): void {
   const key = itemKey(problem, chain);
   if (pending.has(key)) return;
-  const focused = focusedRow(key, from) >= 0;
-  pending.set(key, { problem, chain, from, timer: setTimeout(() => void sendClose(key), UNDO_MS) });
-  closeError = railError = null;
+  const focused = focusedRow(key) >= 0;
+  pending.set(key, { problem, chain, timer: setTimeout(() => void sendClose(key), UNDO_MS) });
+  railError = null;
   renderDrawer();
-  if (focused) undoNodes[from].get(key)?.querySelector("button")?.focus({ preventScroll: true });
+  if (focused) undoNodes.get(key)?.querySelector("button")?.focus({ preventScroll: true });
   if (!announcer.isConnected) document.body.append(announcer);
   announcer.textContent = `${problem} closed \u2014 Undo for ${UNDO_MS / 1000} seconds.`;
 }
 
-function undoClose(key: string, from: Surface): void {
+function undoClose(key: string): void {
   const close = pending.get(key);
   if (!close) return;
   clearTimeout(close.timer);
   pending.delete(key);
   renderDrawer();
-  rowNodes[from].get(key)?.querySelector("button")?.focus({ preventScroll: true });
+  rowNodes.get(key)?.querySelector("button")?.focus({ preventScroll: true });
   announcer.textContent = `${close.problem} kept open.`;
 }
 
 /** A page leaving sends every waiting Close now: `keepalive` outlives the page. */
 const sendAll = (): void => { for (const key of pending.keys()) void sendClose(key); };
 
-/** Optimistic from here: the row leaves both surfaces at once and `open-items-changed` reconciles; a refusal puts it back
- *  under its sentence on the surface that asked — the panel reopened if its last row's leaving closed it. */
+/** Optimistic from here: the row leaves at once and `open-items-changed` reconciles; a refusal puts it back
+ *  under its sentence atop the list. */
 async function sendClose(key: string): Promise<void> {
   const close = pending.get(key);
   if (!close) return;
-  const { problem, chain, from, timer } = close;
+  const { problem, chain, timer } = close;
   clearTimeout(timer);
   pending.delete(key);
-  const row = focusedRow(key, from);
+  const row = focusedRow(key);
   // The previous refusal atop the list leaves with this Close: the rows below it move up one.
-  const error = from === "rail" ? railError : closeError;
-  const at = error && error.parentElement === listOf(from) ? row - 1 : row;
+  const at = railError?.parentElement === railList ? row - 1 : row;
   closing.add(key);
-  closeError = railError = null;
+  railError = null;
   renderDrawer();
-  if (row >= 0) focusRow(from, at);
+  if (row >= 0) focusRow(at);
   const refusal = await refused(`/api/continuous/items/${encodeURIComponent(chain)}/${encodeURIComponent(problem)}/close`, "POST", "Could not close the item", true);
   if (refusal === undefined) return;
   closing.delete(key);
   renderDrawer();
-  refusedOn(from, key, refusal);
+  refusedOn(key, refusal);
 }
 
-/** A refusal under its row's surface: the panel reopened if its last row's leaving closed it. */
-function refusedOn(from: Surface, key: string, refusal: string): void {
-  const said = h("li", "px-1.5 py-2 text-xs text-red-600", refusal);
-  said.dataset.refused = key;
-  if (from === "rail") {
-    railError = said;
-    return fillRail();
-  }
-  if (!list?.isConnected) openDrawer();
-  closeError = said;
-  fillPanel();
+/** A refusal atop the Items list, until the next Close or Stop, or its row leaves. */
+function refusedOn(key: string, refusal: string): void {
+  railError = h("li", "px-1.5 py-2 text-xs text-red-600", refusal);
+  railError.dataset.refused = key;
+  fillRail();
 }
 
 /** Asked first: every queued or running run of the item's tree is cancelled, a lead's workers with it. The row's
  *  status follows from `task-run-changed`; only a refusal is said here. */
-async function stopItem(item: OpenItemPresentation, chain: string, from: Surface): Promise<void> {
+async function stopItem(item: OpenItemPresentation, chain: string): Promise<void> {
   const live = liveRuns(item);
   const runs = live === 1 ? "1 run" : `${live} runs`;
   const asked = item.tree?.lead
@@ -494,33 +460,22 @@ async function stopItem(item: OpenItemPresentation, chain: string, from: Surface
     : `Stop ${item.title}? Its ${live === 1 ? "run" : runs} will be cancelled.`;
   if (!window.confirm(asked)) return;
   // Filled directly: the render is keyed on the rows, which a Stop does not change.
-  closeError = railError = null;
+  railError = null;
   fillRail();
-  fillPanel();
   const refusal = await refused(`/api/continuous/items/${encodeURIComponent(chain)}/${encodeURIComponent(item.problem)}/stop`, "POST", "Could not stop the item");
-  if (refusal !== undefined) refusedOn(from, item.key, refusal);
+  if (refusal !== undefined) refusedOn(item.key, refusal);
 }
 
-/** Nothing to show is the lead's absence, not an empty panel. */
-export function openDrawer(): void {
-  if (lead.getAttribute("aria-expanded") === "true") return closeMenu();
-  if (!rows.length) return;
-  closeError = null;
-  list = h("ul", "");
-  list.dataset.list = ""; // the arrows' walk (menu.ts listIn)
-  fillPanel();
-  const panel = openPanel(lead, h("div", "w-[min(32rem,calc(100vw-2rem))] max-sm:w-full font-sans text-sm", list), "Status");
-  panel.setAttribute("aria-label", "Status");
-  // A row's menu opens over the panel, so Escape or a pick returns to the list (menu.ts).
-  panel.dataset.holdsMenus = "";
-}
+/** The lead and ⌘⇧P: the sidebar with the focus on its first row. */
+const showRows = (opener: Element | null): void =>
+  openSidebar(opener, () => [railList, railLoose].map((l) => l.querySelector<HTMLElement>(".session-open")).find(Boolean) ?? null);
 
 export function initDrawer(d: DrawerDeps): void {
   deps = d;
-  lead.onclick = openDrawer;
+  lead.onclick = () => showRows(lead);
   next.onclick = cycleLead;
-  // Stands down under a modal: it is in the top layer, so this panel would open behind it.
-  chord("shift+p", openDrawer, modalOpen);
+  // Stands down under a modal: it is in the top layer, so the sidebar would open behind it.
+  chord("shift+p", () => showRows(document.activeElement), modalOpen);
   window.addEventListener("pagehide", sendAll);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") sendAll(); });
 }

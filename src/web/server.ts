@@ -171,9 +171,9 @@ interface WebDeps {
   itemHistory?: (problem: string, chainId: string) => ItemRecord | undefined;
   /** `itemRunTree`: every run behind an item holding `runIds`, the item view's list. */
   runTree?: (runIds: string[]) => RunTree;
-  /** `TaskService.closeItem` of exactly `problem`: an item row menu's Mark done, on the status panel and the sidebar. */
+  /** `TaskService.closeItem` of exactly `problem`: an item row menu's Mark done in the sidebar. */
   closeItem?: (chainId: string, problem: string) => string;
-  /** `TaskService.stopItem`: an item row menu's Stop, on the status panel and the sidebar, how many runs it asked to stop. */
+  /** `TaskService.stopItem`: an item row menu's Stop in the sidebar, how many runs it asked to stop. */
   stopItem?: (chainId: string, problem: string) => number;
   /** The session a task run's own session was launched from, for the chain its `‹` returns to. */
   invokedBy?: (sessionId: string) => string | undefined;
@@ -639,7 +639,7 @@ export function createServer(
     return c.json({ chainId: id, chain: continuous.members(id), rotateAt: CHAIN_FULL_TOKENS });
   });
 
-  // The status panel's rows, every chain's.
+  // The sidebar's rows, every chain's.
   app.get("/api/continuous/open", (c) => c.json(openItems?.() ?? { items: [], unlisted: [] }));
 
   // One item's rows (docs/design/15-item-view.md \u00a7Rows), its sessions oldest first; the head's
@@ -684,7 +684,7 @@ export function createServer(
     return c.json({ error: "Session changed while loading history; retry loading the session" }, 503);
   });
 
-  // An item row menu's Mark done, on the status panel and the sidebar: the item as the head's `<done>` closes it, the head told.
+  // An item row menu's Mark done in the sidebar: the item as the head's `<done>` closes it, the head told.
   guarded(app, "POST", "/api/continuous/items/:chain/:problem/close", 400, async (c) => {
     const chainId = c.req.param("chain");
     const problem = c.req.param("problem");
@@ -699,7 +699,7 @@ export function createServer(
     }
   });
 
-  // An item row menu's Stop, on the status panel and the sidebar: every queued or running run of the item's tree, as the user's cancel.
+  // An item row menu's Stop in the sidebar: every queued or running run of the item's tree, as the user's cancel.
   guarded(app, "POST", "/api/continuous/items/:chain/:problem/stop", 400, async (c) => {
     const chainId = c.req.param("chain");
     const problem = c.req.param("problem");

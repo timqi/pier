@@ -348,7 +348,7 @@ export function scrollBottom(force = false): void {
  *  too because reduced motion draws the mark without an animation to end. */
 const REVEAL_MS = 1200;
 
-/** How a status panel row lands (ui/drawer.ts): the topic's newest reply on screen. `false` when there is none. */
+/** How a sidebar row lands (ui/drawer.ts): the topic's newest reply on screen. `false` when there is none. */
 export function revealTopic(problem: string): boolean {
   const row = ([...turnsPane.children] as HTMLElement[]).reverse().find((r) => r.dataset.kind === "assistant" && !("dispatchFolded" in r.dataset) && r.dataset.topic === problem);
   if (row) reveal(row);
@@ -626,7 +626,7 @@ function splitMetaBlock(text: string): [meta: string | null, body: string] {
 }
 
 /** An open-items note is written for the head — `[Pier: …]`, markers as tags, keys as a dash list —
- *  and is read here without its brackets, the tags as code, and the keys as the status panel's
+ *  and is read here without its brackets, the tags as code, and the keys as the sidebar's
  *  rows when the snapshot carries them, its lists and their headings gone; without it they stay as text. */
 function openItemsNote(text: string, snapshot?: OpenItemsSnapshot): HTMLElement {
   const lines = text.replace(/^\[Pier: /gm, "").replace(/\]$/gm, "").split("\n").filter((l) => !(snapshot && (!l || l.startsWith("- ") || l.startsWith(RUNS_IN_NO_ITEM))));

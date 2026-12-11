@@ -942,7 +942,7 @@ describe("the continuous conversation", () => {
     vi.useRealTimers();
   });
 
-  // A status panel row lands on its topic in the conversation, from wherever the reader is.
+  // A sidebar row lands on its topic in the conversation, from wherever the reader is.
   it("opens the conversation at a topic's latest reply, and says when none is on screen", async () => {
     await boot([member("h1"), member("h0", "first")]);
     h.history.mockImplementation((url: string) => url.includes("/h1/") ? long("head") : Promise.resolve(snapshot("child")));
@@ -1693,7 +1693,7 @@ describe("chains", () => {
   });
 
   // The panel's rows of another chain navigate there first.
-  it("opens another chain's item view from the status panel", async () => {
+  it("opens another chain's item view from the sidebar", async () => {
     h.drawer.itemView("auth", "c2");
     await settled();
     expect(h.views.chainId()).toBe("c2");

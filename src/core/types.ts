@@ -189,7 +189,7 @@ export type SystemInputOrigin = {
   kind: "open-items";
   /** Sent as a follow-up that opens a head turn of its own (tasks/service.ts). */
   turn?: true;
-  /** The chain's items as the note listed their keys; the web card draws them as the status panel's rows. */
+  /** The chain's items as the note listed their keys; the web card draws them as the sidebar's rows. */
   statusSnapshot?: OpenItemsSnapshot;
   /** A malformed optional snapshot leaves the original text readable. */
   statusSnapshotError?: string;

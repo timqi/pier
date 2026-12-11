@@ -1,4 +1,4 @@
-// The status panel beside the continuous conversation, drawn on index.html: the
+// The sidebar's rows beside the continuous conversation, drawn on index.html: the
 // conversation's own sessions are the bar, not rows; what is in progress is,
 // and so is every open item, once.
 import { beforeEach, expect, it, vi } from "vitest";
@@ -6,14 +6,8 @@ import { NOT_IN_LEDGER, type ChainMember } from "../../core/types.js";
 import type { OpenItems, OpenRun } from "../../tasks/types.js";
 import { installPage, type FakeDocument } from "./dom.testkit.js";
 
-vi.mock("./menu.js", () => ({
-  closeMenu: vi.fn(),
-  openPanel: (anchor: HTMLElement, content: HTMLElement) => {
-    anchor.setAttribute("aria-expanded", "true");
-    document.body.append(content);
-    return content;
-  },
-}));
+vi.mock("./menu.js", () => ({ closeMenu: vi.fn() }));
+vi.mock("./chains.js", () => ({ openSidebar: vi.fn(), closeSidebar: vi.fn() }));
 vi.mock("./notifications.js", () => ({ setUnreadBadge: vi.fn() }));
 vi.mock("./shortcut.js", () => ({ chord: vi.fn(), modalOpen: vi.fn() }));
 
@@ -42,11 +36,7 @@ beforeEach(async () => {
   });
 });
 
-/** Rendered, then opened: the panel is the rows. */
-const open = () => {
-  drawer.renderDrawer();
-  drawer.openDrawer();
-};
+const open = () => drawer.renderDrawer();
 
 it("leaves the conversation's own sessions out of In progress", () => {
   expect(drawer.inProgress([row("h0", { state: "streaming" }), row("c", { unread: true }), row("i")], [member("h0")]).map((s) => s.id))
@@ -86,8 +76,7 @@ it("lists each open item once, what waits on you first, with who runs it and whe
     unlisted: [ledgerRun("q1", { name: "Queued one", state: "queued", targetSessionId: null })],
   };
   open();
-  // The panel's rows; the sidebar's Items and Sessions sections hold a second copy (drawer.test.ts).
-  const rows = () => doc.querySelectorAll("[data-row-key]").filter((el) => !el.closest("#rail-items") && !el.closest("#rail-sessions"));
+  const rows = () => doc.querySelectorAll("[data-row-key]");
   const ids = rows().map((el) => el.dataset.rowKey);
   expect(ids).toEqual(["item:model menu", "item:open items 视图", "item:auth review", "run:q1"]);
   const byId = (id: string) => rows().find((el) => el.dataset.rowKey === id)!;
@@ -100,7 +89,7 @@ it("lists each open item once, what waits on you first, with who runs it and whe
   expect(openItem).toHaveBeenLastCalledWith(expect.objectContaining({ direct: true, runs: [{ runId: "q1", targetSessionId: null }] }), undefined);
 });
 
-it("adds no row when nothing is open, and does not open with nothing to list", () => {
+it("adds no row when nothing is open, and hides the lead with nothing to list", () => {
   state.chain = [member("h1")];
   sessions = [row("h1", { state: "streaming" })];
   state.items = { items: [], unlisted: [] };

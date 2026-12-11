@@ -59,8 +59,8 @@
         class="icon-btn text-[13px]"></button>
     </section>
     <!-- The one bar, at every width: the way back, the title (Session info) or
-         the item view's problem and its ×, the phase tag, then the open-item counter and the lead item (the status
-         panel, drawer.ts), the meta chips and ⋯ (session-header.ts). Flat
+         the item view's problem and its ×, the phase tag, then the open-item counter and the lead item (the
+         sidebar's first row, drawer.ts), the meta chips and ⋯ (session-header.ts). Flat
          children, so below md the urgent meta row can wrap to a line of its own
          (style.css). -->
     <header id="bar" class="flex flex-none items-center gap-1.5 px-1.5 md:px-3">
@@ -90,9 +90,9 @@
         class="icon-btn"><span data-icon="Ellipsis" class="h-3.5 w-3.5"></span></button>
     </header>
     <!-- The sidebar, docked from 64rem as the shell's first
-         column, the window's full height: its head is the instance's name
-         (server.ts patches it), level with the bar; under it the chain list
-         (chains.ts) over the open items (drawer.ts), the panel's rows. -->
+         column, the window's full height, and a drawer over the scrim below it
+         (chains.ts): its head is the instance's name (server.ts patches it),
+         level with the bar; under it the bot grid over the open items (drawer.ts). -->
     <nav id="chain-rail" aria-label="Bots and items">
       <h1 id="rail-title" class="rail-title">Pier</h1>
       <div id="rail-body">
@@ -101,6 +101,7 @@
         <section id="rail-sessions" class="hidden" aria-labelledby="rail-sessions-head"></section>
       </div>
     </nav>
+    <div id="rail-scrim" hidden></div>
     <!-- The transcript's own type scale, inherited by rows, chips and markdown. -->
     <!-- data-gallery: the lightbox pages within the container it was opened
          from (see attachments.ts), so transcript and pending strip stay apart. -->

@@ -1,4 +1,4 @@
-// The status panel's projection, the bar's lead item and retained row controls; layout and navigation run in the browser fixture.
+// The sidebar's rows, the bar's lead item and retained row controls; layout and navigation run in the browser fixture.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { NOT_IN_LEDGER, type ChainMember } from "../../core/types.js";
 import { fake, installPage, type FakeDocument } from "./dom.testkit.js";
@@ -17,6 +17,8 @@ const menu = vi.hoisted(() => ({
   openMenu: vi.fn(),
 }));
 vi.mock("./menu.js", async (actual) => ({ ...(await actual<typeof import("./menu.js")>()), ...menu }));
+const sidebar = vi.hoisted(() => ({ openSidebar: vi.fn(), closeSidebar: vi.fn() }));
+vi.mock("./chains.js", async (actual) => ({ ...(await actual<typeof import("./chains.js")>()), ...sidebar }));
 const badge = vi.hoisted(() => vi.fn());
 vi.mock("./notifications.js", () => ({ setUnreadBadge: badge }));
 const chords = vi.hoisted(() => new Map<string, [() => void, (() => boolean) | undefined]>());
@@ -59,8 +61,8 @@ afterEach(() => vi.restoreAllMocks());
 const lead = () => doc.querySelector("#status-item")!;
 const next = () => doc.querySelector("#status-next")!;
 const shown = (sel: string) => doc.querySelector(sel)!.textContent;
-/** The panel's own rows: the rail's Items section holds a second copy of each (`railRows` below). */
-const panel = () => fake(menu.panel);
+/** The sidebar's Items and Sessions sections, in order. */
+const panel = () => doc.querySelector("#rail-body")!;
 const panelRows = () => panel().querySelectorAll(".session-open");
 const labels = () => panelRows().map((b) => b.querySelector(".open-item-title")!.textContent);
 const item = (key: string) => panel().querySelector(`[data-row-key='${key}']`)!;
@@ -83,7 +85,7 @@ it("keeps independent session marks and phase tags", () => {
 });
 
 it("leads with the most urgent row, cycles with the counter, and is absent with no rows", () => {
-  drawer.renderDrawer(); drawer.openDrawer();
+  drawer.renderDrawer();
   expect(lead().classList.contains("hidden")).toBe(true);
   expect(next().classList.contains("hidden")).toBe(true);
   expect(menu.openPanel).not.toHaveBeenCalled();
@@ -121,13 +123,8 @@ it("leads with the most urgent row, cycles with the counter, and is absent with 
   expect(doc.querySelector("#status-item-state")!.className).toContain("text-[12px]");
   expect(doc.querySelector("#status-item-state")!.className).not.toContain("text-amber-700");
   expect(next().classList.contains("hidden")).toBe(true);
-  lead().onclick?.(); expect(panelRows()).toHaveLength(1);
-  expect(menu.openPanel).toHaveBeenLastCalledWith(lead(), expect.anything(), "Status");
-  lead().onclick?.(); expect(menu.closeMenu).toHaveBeenCalledOnce();
-  drawer.openDrawer();
   open = { items: [], unlisted: [] }; drawer.renderDrawer();
   expect(lead().classList.contains("hidden")).toBe(true);
-  expect(menu.closeMenu).toHaveBeenCalledTimes(2);
 });
 
 it("leaves the chain off the list and counts the head's unread on the app badge", () => {
@@ -149,13 +146,12 @@ it("lists the items, then the rows no item holds under their own head, short tit
     { problem: "gone", stage: "", status: "stopped", runs: [run("missing", { state: NOT_IN_LEDGER, targetSessionId: null })] },
     { problem: "auth", stage: "实现中", status: "running", runs: [run("work", { name: "auth review", queuedAt: 5 * 60_000, usual: 8 * 60_000 })], openedAt: 0, tree: { runs: 7, running: 2, queued: 0, live: [] } },
   ], unlisted: [run("q", { name: "Queued one", state: "queued", targetSessionId: null })] };
-  drawer.renderDrawer(); drawer.openDrawer();
+  drawer.renderDrawer();
   // The bar leads with what waits on you, a session's too; the panel and the rail keep the items apart from it.
   expect(labels()).toEqual(["原始完整问题", "merged", "gone", "auth", "free", "Queued one", "queued"]);
   expect([shown("#status-item-title"), next().textContent]).toEqual(["原始完整问题", "1/7"]);
-  const panelList = panel().querySelector("[data-list]")!;
-  expect(panelList.children.map((li) => li.dataset.rowKey ?? li.textContent)).toEqual(
-    ["item:原始完整问题", "item:merged", "item:gone", "item:auth", "Sessions", "session:free", "run:q", "session:queued"]);
+  expect(panel().querySelectorAll("[data-list]").map((list) => list.children.map((li) => li.dataset.rowKey))).toEqual(
+    [["item:原始完整问题", "item:merged", "item:gone", "item:auth"], ["session:free", "run:q", "session:queued"]]);
   expect([shown("#rail-items-head"), shown("#rail-sessions-head")]).toEqual(["Items \u00b7 4", "Sessions \u00b7 3"]);
   expect(railRows()).toEqual(["原始完整问题", "merged", "gone", "auth"]);
   expect(railLoose()).toEqual(["free", "Queued one", "queued"]);
@@ -189,12 +185,13 @@ it("lists the items, then the rows no item holds under their own head, short tit
   // An item's row has its menu's ⋯ beside the row's one control; a run's or a session's has nothing else.
   expect(panel().querySelectorAll(".open-item").map((li) => li.querySelectorAll("button").length)).toEqual([2, 2, 2, 2, 1, 1, 1]);
   expect(item("item:原始完整问题").querySelector(".session-open")!.title).toBe("稳定标题\nwaiting on you · 10m · 是否合并？授权只限本分支。");
-  expect(item("item:auth").querySelector(".session-open")!.title).toBe("auth review\nopen 10m \u00b7 7 runs behind this item, 2 running \u2014 its own and the ones they launched\nOpens its session");
+  expect(item("item:auth").querySelector(".session-open")!.title).toBe("auth review\nopen 10m \u00b7 elapsed 5m \u00b7 7 runs behind this item, 2 running \u2014 its own and the ones they launched\nOpens its session");
   expect(item("item:merged").querySelector(".session-open")!.hasAttribute("title")).toBe(false);
   item("item:原始完整问题").querySelector(".session-open")!.onclick?.();
   expect(openItem).toHaveBeenCalledWith(expect.objectContaining({ problem: "原始完整问题" }), undefined);
+  // A pick closes the drawer it was made in, and any menu over it.
   expect(menu.closeMenu).toHaveBeenCalled();
-  drawer.openDrawer();
+  expect(sidebar.closeSidebar).toHaveBeenCalledOnce();
   expect(item("item:auth").querySelector(".item-more")!.getAttribute("aria-label")).toBe("Actions for auth");
   choose(item("item:auth"), "Item view");
   expect(itemView).toHaveBeenCalledWith("auth", undefined);
@@ -205,7 +202,7 @@ it("keeps controls and focus on problem identity across title and state refreshe
     { problem: "first", title: "short", stage: "", status: "running", runs: [run("r")] },
     { problem: "second", title: "short", stage: "", status: "running", runs: [run("r")] },
   ], unlisted: [] };
-  drawer.renderDrawer(); drawer.openDrawer();
+  drawer.renderDrawer();
   const second = item("item:second");
   const control = second.querySelector(".session-open")!;
   control.focus();
@@ -225,7 +222,7 @@ it("retains same-titled designs on refresh, focus and navigation", () => {
     problem: id, title: name, stage: "", status: "waiting on you", designSessionId: id,
     runs: [run(`root-${id}`, { name, state: "succeeded", targetSessionId: id })],
   })), unlisted: [] };
-  drawer.renderDrawer(); drawer.openDrawer();
+  drawer.renderDrawer();
   expect(next().textContent).toBe("1/3");
   expect(labels()).toEqual(["held", "first", "second"]);
   const first = item("item:first");
@@ -238,7 +235,6 @@ it("retains same-titled designs on refresh, focus and navigation", () => {
   expect(item("item:first")).toBe(first);
   expect(doc.activeElement).toBe(control);
   for (const id of ["first", "second", "held"]) {
-    if (id !== "first") drawer.openDrawer();
     const node = item(`item:${id}`);
     node.querySelector(".session-open")!.onclick?.();
     expect(openItem).toHaveBeenLastCalledWith(expect.objectContaining({ problem: id, designSessionId: id,
@@ -252,7 +248,7 @@ it("says where a design's wait is answered: the phrase when nothing else is, the
     { problem: "rail", stage: "two layouts", status: "waiting on you", designSessionId: "d", waitsIn: "d", runs: [run("r", { state: "succeeded", finishedAt: 0, targetSessionId: "d" })] },
     { problem: "bare", stage: "", status: "waiting on you", designSessionId: "e", waitsIn: "e", runs: [run("q", { state: "succeeded", finishedAt: 0, targetSessionId: "e" })] },
   ], unlisted: [] };
-  drawer.renderDrawer(); drawer.openDrawer();
+  drawer.renderDrawer();
   const phrase = (key: string) => item(key).querySelector(".open-item-phrase")!.textContent;
   expect(phrase("item:rail")).toBe("two layouts");
   expect(phrase("item:bare")).toBe("in the design session");
@@ -262,7 +258,7 @@ it("says where a design's wait is answered: the phrase when nothing else is, the
 it("forwards design and waiting entrances without inferring a current session from a shared run", () => {
   current = "design";
   open = { items: [{ problem: "d", stage: "", status: "running", designSessionId: "design", waitsIn: "answer", runs: [run("first")] }], unlisted: [] };
-  drawer.renderDrawer(); drawer.openDrawer();
+  drawer.renderDrawer();
   const button = panelRows()[0]!;
   button.onclick?.();
   expect(openItem).toHaveBeenCalledWith(expect.objectContaining({ designSessionId: "design", waitsIn: "answer" }), undefined);
@@ -276,7 +272,7 @@ it("marks a row current where its click lands: the newest run's session, never a
     { problem: "work", stage: "", status: "running", runs: [run("old", { queuedAt: 1, targetSessionId: "s-old" }), run("new", { queuedAt: 2 })] },
     { problem: "ask", stage: "waiting on you: which?", status: "waiting on you", runs: [run("new", { queuedAt: 2, state: "succeeded" })] },
   ], unlisted: [] };
-  drawer.renderDrawer(); drawer.openDrawer();
+  drawer.renderDrawer();
   expect(item("item:work").querySelector(".session-open")!.getAttribute("aria-current")).toBe("page");
   expect(item("item:ask").querySelector(".session-open")!.getAttribute("aria-current")).toBeNull();
 });
@@ -291,27 +287,33 @@ it("marks a row whose click opens a session, never one answered in the chat, run
     { problem: "here", stage: "", status: "running", runs: [run("h", { targetSessionId: "s-here" })] },
   ], unlisted: [] };
   sessions = [row("solo", { state: "streaming" })];
-  drawer.renderDrawer(); drawer.openDrawer();
+  drawer.renderDrawer();
   const away = (key: string) => item(key).querySelector(".session-open")!.getAttribute("aria-label")!.endsWith("opens its session");
   expect(["item:work", "item:ask", "item:bare", "item:here", "session:solo"].map(away)).toEqual([true, false, false, false, true]);
   const main = item("item:work").querySelector(".session-open")!;
   expect(main.getAttribute("aria-label")).toBe("work · in progress · opens its session");
-  expect(main.title).toBe("w\nOpens its session");
+  expect(main.title.split("\n")).toEqual(["w", expect.stringMatching(/^elapsed /), "Opens its session"]);
   expect(item("item:ask").querySelector(".session-open")!.getAttribute("aria-label")).toBe("ask · waiting on you");
   main.onclick?.();
   expect(openItem).toHaveBeenCalledWith(expect.objectContaining({ problem: "work" }), undefined);
 });
 
-it("opens the panel from the lead and ⌘⇧P, closing on a second press", () => {
+it("opens the sidebar on its first row from the lead and ⌘⇧P", () => {
   current = "b";
   sessions = [row("a", { state: "streaming" }), row("b", { unread: true })];
   drawer.renderDrawer(); lead().onclick?.();
+  expect(sidebar.openSidebar).toHaveBeenLastCalledWith(lead(), expect.any(Function));
+  // With no item, the first row is the Sessions section's.
+  expect(sidebar.openSidebar.mock.lastCall![1]()).toBe(panelRows()[0]);
   expect(labels()).toEqual(["b", "a"]);
   expect(panelRows().map((b) => b.getAttribute("aria-current"))).toEqual(["page", null]);
-  chords.get("shift+p")![0](); expect(menu.closeMenu).toHaveBeenCalledOnce();
+  panelRows()[1]!.focus();
+  chords.get("shift+p")![0](); expect(sidebar.openSidebar).toHaveBeenLastCalledWith(panelRows()[1], expect.any(Function));
   expect(chords.get("shift+p")![1]).toBeTypeOf("function");
-  chords.get("shift+p")![0](); expect(menu.openPanel).toHaveBeenCalledTimes(2);
-  panelRows()[1]!.onclick?.();
+  open = { items: [{ problem: "i", stage: "", status: "running", runs: [run("r")] }], unlisted: [] };
+  drawer.renderDrawer();
+  expect(sidebar.openSidebar.mock.lastCall![1]()).toBe(item("item:i").querySelector(".session-open"));
+  panelRows()[2]!.onclick?.();
   expect(openItem).toHaveBeenCalledWith(expect.objectContaining({ direct: true, runs: [{ runId: "a", targetSessionId: "a" }] }), undefined);
 });
 
@@ -341,7 +343,7 @@ it("tags other chains' rows, orders this chain's before them, and reopens an arc
     { problem: "asks", stage: "", status: "waiting on you", runs: [], chain: c("b", "Ops") },
     { problem: "old", stage: "", status: "running", runs: [], chain: c("z", "Past", true) },
   ], unlisted: [] };
-  drawer.renderDrawer(); drawer.openDrawer();
+  drawer.renderDrawer();
   expect(labels()).toEqual(["asks", "here", "other", "old"]);
   const tag = (key: string) => item(key).querySelector(".open-item-chain")!;
   expect(tag("item:a/here").classList.contains("hidden")).toBe(true);
@@ -351,10 +353,8 @@ it("tags other chains' rows, orders this chain's before them, and reopens an arc
   expect([chip("item:b/asks"), chip("item:z/old")]).toEqual([["violet", "🛠\uFE0F", "Ops"], ["amber", "P", "Past · archived"]]);
   item("item:b/other").querySelector(".session-open")!.onclick?.();
   expect(openItem).toHaveBeenLastCalledWith(expect.objectContaining({ problem: "other" }), "b");
-  drawer.openDrawer();
   choose(item("item:b/other"), "Item view");
   expect(itemView).toHaveBeenLastCalledWith("other", "b");
-  drawer.openDrawer();
   const reopenButton = (key: string) => item(key).querySelector(".open-item-reopen")!;
   expect(reopenButton("item:b/other")).toBeNull();
   expect(reopenButton("item:z/old").textContent).toBe("Open its bot");
@@ -394,16 +394,10 @@ const menuOf = (li: ReturnType<typeof item>): Entry[] => {
   more.onclick?.();
   return menu.openMenu.mock.lastCall![1] as Entry[];
 };
-/** Its entry `label` chosen. The real closeMenu closes only the menu over the panel; the mock's closes the panel, so it is kept. */
-const choose = (li: ReturnType<typeof item>, label: string): void => {
-  const entry = menuOf(li).find((e) => e.label === label)!;
-  const kept = menu.panel;
-  menu.panel = null;
-  entry.onSelect();
-  menu.panel = kept;
-};
+/** Its entry `label` chosen. */
+const choose = (li: ReturnType<typeof item>, label: string): void => menuOf(li).find((e) => e.label === label)!.onSelect();
 
-// The panel's Close waits out its Undo, then the row leaves before the server answers; the stream's re-read agrees, a refusal brings it back.
+// A row's Close waits out its Undo, then the row leaves before the server answers; the stream's re-read agrees, a refusal brings it back.
 it("defers an item row's Close behind Undo, keeps focus in the list, and restores it with the error on a refusal", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const c = { id: "a", name: "Main", archived: false };
@@ -414,7 +408,7 @@ it("defers an item row's Close behind Undo, keeps focus in the list, and restore
   vi.stubGlobal("fetch", fetcher);
   open = { items: [{ problem: "auth", stage: "", status: "running", runs: [], chain: c }, { problem: "sign in", stage: "", status: "running", runs: [], chain: c }], unlisted: [] };
   sessions = [row("solo", { state: "streaming" })];
-  drawer.renderDrawer(); drawer.openDrawer();
+  drawer.renderDrawer();
   const close = (key: string) => choose(item(key), "Mark done");
   expect(item("session:solo").querySelector(".item-more")).toBeNull();
   Object.defineProperty(item("item:a/auth"), "offsetHeight", { value: 52 });
@@ -468,27 +462,6 @@ it("defers an item row's Close behind Undo, keeps focus in the list, and restore
   vi.useRealTimers();
 });
 
-// The last item row's place goes to the `Sessions` heading, which has no control: the row above keeps the focus, else the one below.
-it("keeps the focus on a row when the last item row closes above the Sessions heading", () => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  const c = { id: "a", name: "Main", archived: false };
-  chainId = "a";
-  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) })));
-  open = { items: [{ problem: "auth", stage: "", status: "running", runs: [], chain: c }, { problem: "deploy", stage: "", status: "running", runs: [], chain: c }], unlisted: [] };
-  sessions = [row("solo", { state: "streaming" })];
-  drawer.renderDrawer(); drawer.openDrawer();
-  const close = (key: string) => choose(item(key), "Mark done");
-  close("item:a/deploy");
-  lapse();
-  expect(labels()).toEqual(["auth", "solo"]);
-  expect(doc.activeElement).toBe(item("item:a/auth").querySelector(".session-open"));
-  close("item:a/auth");
-  lapse();
-  expect(labels()).toEqual(["solo"]);
-  expect(doc.activeElement).toBe(item("session:solo").querySelector(".session-open"));
-  vi.useRealTimers();
-});
-
 // Each Close keeps its own Undo window; a page that hides or leaves sends every waiting one at once.
 it("times each deferred Close on its own and sends the waiting ones when the page hides or leaves", () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -498,7 +471,7 @@ it("times each deferred Close on its own and sends the waiting ones when the pag
   vi.stubGlobal("fetch", vi.fn(async (url: string) => { asked.push(url.split("/")[5]!); return { ok: true, status: 200, json: async () => ({}) }; }));
   const items = ["one", "two", "three", "four"].map((problem) => ({ problem, stage: "", status: "running" as const, runs: [], chain: c }));
   open = { items, unlisted: [] };
-  drawer.renderDrawer(); drawer.openDrawer();
+  drawer.renderDrawer();
   const close = (problem: string) => choose(item(`item:a/${problem}`), "Mark done");
   close("one");
   vi.advanceTimersByTime(2000);
@@ -532,10 +505,10 @@ it("keeps a waiting Close's Undo through a re-read of the items, and sends it on
   vi.stubGlobal("fetch", vi.fn(async (url: string) => { asked.push(url.split("/")[5]!); return { ok: true, status: 200, json: async () => ({}) }; }));
   const of = (problem: string, status: "running" | "waiting on you" = "running") => ({ problem, stage: "", status, runs: [], chain: c });
   open = { items: [of("auth"), of("deploy")], unlisted: [] };
-  drawer.renderDrawer(); drawer.openDrawer();
+  drawer.renderDrawer();
   choose(item("item:a/auth"), "Mark done");
 
-  // Another item arrives and the waiting one changes state: its row is still the Undo, on both surfaces, uncounted.
+  // Another item arrives and the waiting one changes state: its row is still the Undo, uncounted.
   open = { items: [of("auth", "waiting on you"), of("deploy"), of("billing")], unlisted: [] };
   drawer.renderDrawer();
   expect(labels()).toEqual(["deploy", "billing"]);
@@ -547,7 +520,6 @@ it("keeps a waiting Close's Undo through a re-read of the items, and sends it on
   // Closed elsewhere meanwhile: the Undo leaves with the item and its timer, and no Close is sent.
   open = { items: [of("deploy"), of("billing")], unlisted: [] };
   drawer.renderDrawer();
-  expect(panel().querySelector(".item-undo")).toBeNull();
   expect(rail().querySelector(".item-undo")).toBeNull();
   lapse();
   await Promise.resolve();
@@ -559,36 +531,31 @@ it("keeps a waiting Close's Undo through a re-read of the items, and sends it on
 // A run tree with nothing running has no mark; its total stays the tooltip's.
 it("leaves out the running mark of a tree with none running and keeps its total in the tooltip", () => {
   open = { items: [{ problem: "idle", stage: "", status: "wrapping up", runs: [], tree: { runs: 3, running: 0, queued: 0, live: [] } }], unlisted: [] };
-  drawer.renderDrawer(); drawer.openDrawer();
+  drawer.renderDrawer();
   expect(item("item:idle").querySelector(".item-runs-mark")).toBeNull();
   expect(item("item:idle").querySelector(".session-open")!.title).toContain("3 runs behind this item, 0 running");
 });
 
-// An item's running runs: a `● N` mark of its own, folded by default, unfolding one sub-row a run on both surfaces,
+// An item's running runs: a `● N` mark of its own, folded by default, unfolding one sub-row a run,
 // kept per item across reloads and dropped when the item leaves.
 it("folds an item's running runs under a mark that opens each run's session and keeps the fold per item", async () => {
   vi.useFakeTimers({ now: 10 * 60_000 });
   const live = [{ runId: "lead", name: "auth lead", targetSessionId: "s-lead", startedAt: 0 },
     { runId: "bash", name: "a shell run", targetSessionId: null, startedAt: 9 * 60_000 }];
   open = { items: [{ problem: "auth", stage: "", status: "running", runs: [], tree: { runs: 4, running: 2, queued: 1, live } }], unlisted: [] };
-  drawer.renderDrawer(); drawer.openDrawer();
-  const surfaces = () => [item("item:auth"), rail().querySelector("[data-row-key='item:auth']")!];
-  for (const row of surfaces()) {
-    const mark = row.querySelector(".item-runs-mark")!;
-    expect([mark.textContent, mark.getAttribute("aria-expanded"), mark.getAttribute("aria-label")]).toEqual(["2", "false", "2 running runs"]);
-    expect(mark.querySelector(".running-dot")).not.toBeNull();
-    expect(row.querySelector(".item-runs")).toBeNull();
-  }
-  const [inPanel] = surfaces();
-  const mark = inPanel!.querySelector(".item-runs-mark")!;
+  drawer.renderDrawer();
+  const mark = item("item:auth").querySelector(".item-runs-mark")!;
+  expect([mark.textContent, mark.getAttribute("aria-expanded"), mark.getAttribute("aria-label")]).toEqual(["2", "false", "2 running runs"]);
+  expect(mark.querySelector(".running-dot")).not.toBeNull();
+  expect(item("item:auth").querySelector(".item-runs")).toBeNull();
   mark.onclick?.();
   expect(stored.get("pier.itemRuns")).toBe(JSON.stringify(["item:auth"]));
+  // Unfolding is not a pick: the drawer stays open.
+  expect(sidebar.closeSidebar).not.toHaveBeenCalled();
   drawer.renderDrawer();
-  for (const row of surfaces()) {
-    expect(row.querySelector(".item-runs-mark")!.getAttribute("aria-expanded")).toBe("true");
-    expect(row.querySelectorAll(".item-run").map((b) => [b.querySelector(".item-run-name")!.textContent, b.querySelector(".item-run-age")!.textContent]))
-      .toEqual([["auth lead", "10m"], ["a shell run", "1m"]]);
-  }
+  expect(mark.getAttribute("aria-expanded")).toBe("true");
+  expect(item("item:auth").querySelectorAll(".item-run").map((b) => [b.querySelector(".item-run-name")!.textContent, b.querySelector(".item-run-age")!.textContent]))
+    .toEqual([["auth lead", "10m"], ["a shell run", "1m"]]);
   const sub = item("item:auth").querySelector(".item-run")!;
   expect(item("item:auth").querySelectorAll(".item-run")[1]!.disabled).toBe(true);
   // A refresh keeps the sub-row's node, so a click begun before it still lands.
@@ -596,11 +563,11 @@ it("folds an item's running runs under a mark that opens each run's session and 
   expect(item("item:auth").querySelector(".item-run")).toBe(sub);
   sub.onclick?.();
   expect(openItem).toHaveBeenCalledWith(expect.objectContaining({ runs: [{ runId: "lead", targetSessionId: "s-lead" }], direct: true }), undefined);
+  expect(sidebar.closeSidebar).toHaveBeenCalledOnce();
   // One timer moves the shown ages.
   await vi.advanceTimersByTimeAsync(60_000);
   expect(item("item:auth").querySelector(".item-run-age")!.textContent).toBe("11m");
   // Folding again forgets it; an unfolded item that left is dropped.
-  drawer.openDrawer();
   item("item:auth").querySelector(".item-runs-mark")!.onclick?.();
   expect(stored.has("pier.itemRuns")).toBe(false);
   expect(item("item:auth").querySelector(".item-runs")).toBeNull();
@@ -614,9 +581,9 @@ it("folds an item's running runs under a mark that opens each run's session and 
   vi.useRealTimers();
 });
 
-// The sidebar's Items section is the panel's list drawn again (§侧边栏): the same rows in the
-// same order, each surface its own nodes, one Close for both, a refusal said where it was asked.
-it("fills the rail's Items section with the panel's rows, closes on both surfaces from either, and refuses on the asking one", async () => {
+// The sidebar's Items section (§侧边栏): its own head and empty line, chips and tooltips, nodes kept across a refresh,
+// a Close's Undo in place and a refusal said atop its list.
+it("fills the rail's Items section, closes behind Undo and says a refusal atop its list", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const c = { id: "a", name: "Main", archived: false };
   chainId = "a";
@@ -630,69 +597,64 @@ it("fills the rail's Items section with the panel's rows, closes on both surface
   open = { items: [
     { problem: "auth", stage: "", status: "running", runs: [], chain: c, openedAt: Date.now() - 2 * 3_600_000 },
     { problem: "asks", stage: "", status: "waiting on you", runs: [], chain: { id: "b", name: "Ops", archived: false } },
+    { problem: "deploy", stage: "", status: "running", runs: [], chain: c },
   ], unlisted: [] };
   sessions = [row("solo", { state: "streaming" })];
-  drawer.renderDrawer(); drawer.openDrawer();
-  expect(shown("#rail-items-head")).toBe("Items · 2");
-  expect([...railRows(), ...railLoose()]).toEqual(labels());
-  expect(labels()).toEqual(["asks", "auth", "solo"]);
-  expect(rail().querySelector("[data-list]")).not.toBeNull();
-  const railItem = (key: string) => rail().querySelector(`[data-row-key='${key}']`)!;
-  expect(railItem("item:a/auth")).not.toBe(item("item:a/auth"));
-  expect(railItem("item:b/asks").querySelector(".open-item-chain-name")!.textContent).toBe("Ops");
-  expect(railItem("item:a/auth").querySelector("button")!.title).toBe("open 2h");
-  // A refresh keeps each surface's node.
-  const before = [railItem("item:a/auth"), item("item:a/auth")];
-  open = { ...open, items: [{ ...open.items[0]!, stage: "signing in" }, open.items[1]!] };
   drawer.renderDrawer();
-  expect([railItem("item:a/auth"), item("item:a/auth")]).toEqual(before);
-  // Close from the rail: `Closed — Undo` on both, then gone from both at once; focus stays in the rail's list.
-  choose(railItem("item:a/auth"), "Mark done");
-  expect([railItem("item:a/auth").textContent, item("item:a/auth").textContent]).toEqual(["Closed \u2014Undo", "Closed \u2014Undo"]);
-  expect(shown("#rail-items-head")).toBe("Items · 1");
-  expect(doc.activeElement).toBe(undoOf(railItem("item:a/auth")));
+  expect(shown("#rail-items-head")).toBe("Items · 3");
+  expect(labels()).toEqual(["asks", "auth", "deploy", "solo"]);
+  expect(item("item:b/asks").querySelector(".open-item-chain-name")!.textContent).toBe("Ops");
+  expect(item("item:a/auth").querySelector("button")!.title).toBe("open 2h");
+  // A refresh keeps the node.
+  const before = item("item:a/auth");
+  open = { ...open, items: [{ ...open.items[0]!, stage: "signing in" }, ...open.items.slice(1)] };
+  drawer.renderDrawer();
+  expect(item("item:a/auth")).toBe(before);
+  // Mark done: `Closed — Undo` in place, the drawer left open, then gone; focus stays in the Items list.
+  choose(item("item:a/auth"), "Mark done");
+  expect(item("item:a/auth").textContent).toBe("Closed \u2014Undo");
+  expect(sidebar.closeSidebar).not.toHaveBeenCalled();
+  expect(shown("#rail-items-head")).toBe("Items · 2");
+  expect(doc.activeElement).toBe(undoOf(item("item:a/auth")));
   lapse();
-  expect(railRows()).toEqual(["asks"]);
-  expect(labels()).toEqual(["asks", "solo"]);
-  // Focus stays in the Items list: the session sits in its own section.
-  expect(doc.activeElement).toBe(railItem("item:b/asks").querySelector(".session-open"));
+  expect(railRows()).toEqual(["asks", "deploy"]);
+  // The row that took its place takes the focus; the session sits in its own section.
+  expect(doc.activeElement).toBe(item("item:a/deploy").querySelector(".session-open"));
   expect(railLoose()).toEqual(["solo"]);
   await vi.waitFor(() => expect(asked).toEqual(["POST /api/continuous/items/a/auth/close"]));
-  // Refused from the rail: the row is back on both, the sentence atop the rail's list, the panel left as it was.
-  menu.closeMenu();
+  open = { ...open, items: open.items.slice(1) };
+  drawer.renderDrawer();
+  // Refused: the row is back, the sentence atop the Items list.
   answer = { ok: false, status: 409, json: async () => ({ error: "auth is still running" }) };
-  choose(railItem("item:b/asks"), "Mark done");
+  choose(item("item:b/asks"), "Mark done");
   lapse();
-  expect(railRows()).toEqual([]);
-  await vi.waitFor(() => expect(railRows()).toEqual(["asks"]));
+  expect(railRows()).toEqual(["deploy"]);
+  await vi.waitFor(() => expect(railRows()).toEqual(["asks", "deploy"]));
   const list = rail().querySelector("[data-list]")!;
   expect(list.children[0]!.textContent).toBe("auth is still running");
   expect(list.children[0]!.className).toContain("text-red-600");
-  expect(menu.openPanel).toHaveBeenCalledOnce();
   // The refusal stands while its row does: closed another way, the sentence leaves with it.
   const kept = open;
-  open = { ...open, items: [open.items[0]!] };
+  open = { ...open, items: [open.items[1]!] };
   drawer.renderDrawer();
-  expect(railRows()).toEqual([]);
+  expect(railRows()).toEqual(["deploy"]);
   expect(rail().textContent).not.toContain("still running");
   open = kept;
   drawer.renderDrawer();
-  choose(railItem("item:b/asks"), "Mark done");
+  choose(item("item:b/asks"), "Mark done");
   lapse();
   await vi.waitFor(() => expect(rail().querySelector("[data-list]")!.children[0]!.textContent).toBe("auth is still running"));
-  // The panel's next Close takes the rail's refusal down too.
-  drawer.openDrawer();
-  expect(panel().querySelector("[data-list]")!.children[0]!.textContent).not.toContain("still running");
+  // The next Close takes it down.
   answer = { ok: true, status: 200, json: async () => ({ closed: "asks" }) };
   choose(item("item:b/asks"), "Mark done");
   lapse();
-  expect(railRows()).toEqual([]);
+  expect(railRows()).toEqual(["deploy"]);
   expect(rail().textContent).not.toContain("still running");
   vi.useRealTimers();
 });
 
-// An item row has one ⋯ and its context menu, the same menu on both surfaces: the item view, Mark done and Stop.
-it("gives an item row on either surface one menu of its item view, Mark done and Stop", async () => {
+// An item row has one ⋯ and its context menu: the item view, Mark done and Stop.
+it("gives an item row one menu of its item view, Mark done and Stop", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const c = { id: "a", name: "Main", archived: false };
   chainId = "a";
@@ -705,7 +667,7 @@ it("gives an item row on either surface one menu of its item view, Mark done and
     { problem: "idle", stage: "", status: "waiting on you", runs: [], chain: c, tree: { runs: 1, running: 0, queued: 0, live: [] } },
     { problem: "next", stage: "", status: "running", runs: [], chain: c, tree: { runs: 1, running: 0, queued: 1, live: [] } }], unlisted: [] };
   sessions = [row("solo", { state: "streaming" })];
-  drawer.renderDrawer(); drawer.openDrawer();
+  drawer.renderDrawer();
   const railItem = (key: string) => rail().querySelector(`[data-row-key='${key}']`)!;
   expect(railSessions().querySelector("[data-row-key='session:solo']")!.querySelector(".item-more")).toBeNull();
   const more = railItem("item:a/auth").querySelector(".item-more")!;
@@ -715,8 +677,11 @@ it("gives an item row on either surface one menu of its item view, Mark done and
   expect([anchor, title]).toEqual([more, "auth"]);
   expect(entries.map(({ label, hint, disabled }) => [label, hint, disabled])).toEqual([
     ["Item view", "its conversation", undefined], ["Mark done", undefined, undefined], ["Stop\u2026", "4 runs", false]]);
+  // The menu opened over the drawer left it open; Item view is a pick that closes it.
+  expect(sidebar.closeSidebar).not.toHaveBeenCalled();
   entries[0]!.onSelect();
   expect(itemView).toHaveBeenCalledWith("auth", "a");
+  expect(sidebar.closeSidebar).toHaveBeenCalledOnce();
   // A right click opens the same menu on the ⋯, the browser's own kept away.
   const right = new Event("contextmenu", { cancelable: true });
   railItem("item:a/auth").dispatchEvent(right);
@@ -741,18 +706,11 @@ it("gives an item row on either surface one menu of its item view, Mark done and
   answer = { ok: false, status: 409, json: async () => ({ error: 'nothing of "auth" is running or queued' }) };
   choose(railItem("item:a/auth"), "Stop\u2026");
   await vi.waitFor(() => expect(rail().querySelector("[data-list]")!.children[0]!.textContent).toBe('nothing of "auth" is running or queued'));
-  // The panel's row is the same row, its menu the same: a refusal there lands atop the panel's list.
-  drawer.openDrawer();
-  expect(item("item:a/auth").querySelector(".item-more")!.getAttribute("aria-label")).toBe("Actions for auth");
-  expect(menuOf(item("item:a/auth")).map(({ label, hint }) => [label, hint])).toEqual(entries.map(({ label, hint }) => [label, hint]));
-  choose(item("item:a/auth"), "Stop\u2026");
-  await vi.waitFor(() => expect(panel().querySelector("[data-list]")!.children[0]!.textContent).toBe('nothing of "auth" is running or queued'));
-  // The next Stop takes the standing refusals with it, on both surfaces.
+  // The next Stop takes the standing refusal with it.
   answer = { ok: true, status: 200, json: async () => ({ stopped: 1 }) };
-  choose(item("item:a/next"), "Stop\u2026");
+  choose(railItem("item:a/next"), "Stop\u2026");
   expect(rail().querySelector("[data-list]")!.querySelector("[data-refused]")).toBeNull();
-  expect(panel().querySelector("[data-list]")!.querySelector("[data-refused]")).toBeNull();
-  await vi.waitFor(() => expect(asked.filter((a) => a.endsWith("/stop"))).toHaveLength(4));
+  await vi.waitFor(() => expect(asked.filter((a) => a.endsWith("/stop"))).toHaveLength(3));
 
   choose(railItem("item:a/auth"), "Mark done");
   lapse();
@@ -797,14 +755,14 @@ it("keeps the focus in the list when a focused Undo's item closes elsewhere, on 
     expect(doc.activeElement).toBe(undoOf(li()));
   };
   open = { items: [of("auth"), of("deploy"), of("billing")], unlisted: [] };
-  drawer.renderDrawer(); drawer.openDrawer();
+  drawer.renderDrawer();
 
-  // The panel's middle row: the row that takes its place takes the focus.
+  // A middle row: the row that takes its place takes the focus.
   closeFocused(() => item("item:a/deploy"));
   open = { items: [of("auth"), of("billing")], unlisted: [] };
   drawer.renderDrawer();
   expect(doc.activeElement).toBe(item("item:a/billing").querySelector(".session-open"));
-  // The rail's bottom row: the one above it.
+  // The bottom row: the one above it.
   closeFocused(() => railItem("item:a/billing"));
   open = { items: [of("auth")], unlisted: [] };
   drawer.renderDrawer();
@@ -825,26 +783,26 @@ it("leaves the chip of a bot not yet listed without an accent", () => {
   chains = [{ id: "a", name: "Main", createdAt: 1, unread: false, waiting: 0, accent: "indigo" }];
   chainId = "a";
   open = { items: [{ problem: "fresh", stage: "", status: "running", runs: [], chain: { id: "n", name: "New", archived: false } }], unlisted: [] };
-  drawer.renderDrawer(); drawer.openDrawer();
+  drawer.renderDrawer();
   const tag = item("item:n/fresh").querySelector(".open-item-chain")!;
   expect(tag.textContent).toBe("NNew");
   expect([tag.hasAttribute("data-accent"), tag.querySelector(".bot-face")!.hasAttribute("data-accent")]).toEqual([false, false]);
 });
-// Which chain is current tags and orders the rows: switching to another chain with the same members redraws both surfaces.
-it("redraws both surfaces' chain tags when only the current chain changes", () => {
+// Which chain is current tags and orders the rows: switching to another chain with the same members redraws them.
+it("redraws the rows' chain tags when only the current chain changes", () => {
   open = { items: [
     { problem: "auth", stage: "", status: "running", runs: [], chain: { id: "a", name: "Main", archived: false } },
     { problem: "deploy", stage: "", status: "running", runs: [], chain: { id: "b", name: "Ops", archived: false } },
   ], unlisted: [] };
   chainId = "a";
-  drawer.renderDrawer(); drawer.openDrawer();
+  drawer.renderDrawer();
   const tag = (root: ReturnType<typeof rail>, key: string) => root.querySelector(`[data-row-key='${key}']`)!.querySelector(".open-item-chain")!;
   expect(railRows()).toEqual(["auth", "deploy"]);
   chainId = "b";
   drawer.renderDrawer();
   expect(railRows()).toEqual(["deploy", "auth"]);
   expect(labels()).toEqual(["deploy", "auth"]);
-  expect([tag(rail(), "item:a/auth").textContent, tag(panel(), "item:a/auth").textContent]).toEqual(["MMain", "MMain"]);
+  expect(tag(rail(), "item:a/auth").textContent).toBe("MMain");
   expect(tag(rail(), "item:b/deploy").classList.contains("hidden")).toBe(true);
   expect(tag(rail(), "item:b/deploy").hasAttribute("data-accent")).toBe(false);
 });

@@ -105,7 +105,7 @@ describe("closing", () => {
     expect(isOpen()).toBe(false);
   });
 
-  // 06 §Menus: every phone sheet is named and closable — the menus', the chain list's and the status panel's alike.
+  // 06 §Menus: every phone sheet is named and closable — the menus' and Appearance's alike.
   it("heads a sheet with its title and a close control, a popover with neither, and focuses the content", () => {
     const content = (): [FakeElement, FakeElement] => {
       const box = doc.createElement("div");
@@ -135,46 +135,8 @@ describe("closing", () => {
     expect(labelled(sheetMenu, "Close menu")).toBeDefined();
   });
 
-  // The status panel's item rows open their menu over the panel, which stays.
-  it("opens a menu anchored inside a panel that holds menus over it, closing only the menu on a press in the panel or Esc", () => {
-    const plain = open();
-    menu.openMenu(plain.querySelector("button") as never, [{ label: "Rename…", onSelect: vi.fn() }]);
-    expect(plain.dataset.closing).toBe("");
-    menu.closeMenu();
-    const panel = open();
-    panel.dataset.holdsMenus = "";
-    const inner = panel.querySelector("button")!;
-    inner.setAttribute("aria-haspopup", "menu");
-    const nested = (): FakeElement => {
-      menu.openMenu(inner as never, [{ label: "Stop\u2026", onSelect: vi.fn() }]);
-      return fake(doc.querySelectorAll('[data-menu="true"]').find((el) => !("closing" in el.dataset)));
-    };
-    const child = nested();
-    expect([isOpen(), inner.getAttribute("aria-expanded"), panel.dataset.closing]).toEqual([true, "true", undefined]);
-    fire(doc, "pointerdown", panel);
-    expect([isOpen(), inner.hasAttribute("aria-expanded"), child.dataset.closing]).toEqual([true, false, ""]);
-    nested();
-    // Its own trigger toggles it; the panel's trigger closes the menu and leaves the panel to its click.
-    fire(doc, "pointerdown", inner);
-    expect(inner.getAttribute("aria-expanded")).toBe("true");
-    anchor.setAttribute("aria-haspopup", "true");
-    fire(doc, "pointerdown", anchor);
-    expect([isOpen(), inner.hasAttribute("aria-expanded")]).toEqual([true, false]);
-    nested();
-    doc.dispatchEvent(Object.assign(new Event("keydown"), { key: "Escape" }));
-    expect([isOpen(), inner.hasAttribute("aria-expanded")]).toEqual([true, false]);
-    nested();
-    fire(doc, "pointerdown", pane);
-    expect([isOpen(), inner.hasAttribute("aria-expanded"), panel.dataset.closing]).toEqual([false, false, ""]);
-    const again = open();
-    again.dataset.holdsMenus = "";
-    menu.openMenu(again.querySelector("button") as never, [{ label: "Stop\u2026", onSelect: vi.fn() }]);
-    win.dispatchEvent(new Event("resize"));
-    expect([isOpen(), doc.querySelectorAll(".popover").every((el) => "closing" in el.dataset)]).toEqual([false, true]);
-  });
-
-  // An IME's Esc cancels the composition; Rename's field puts its grid back itself.
-  it("leaves Esc to an IME composing and to a field that owns its Esc", () => {
+  // An IME's Esc cancels the composition.
+  it("leaves Esc to an IME composing", () => {
     const panel = open();
     const field = doc.createElement("input");
     panel.append(field);
@@ -184,9 +146,6 @@ describe("closing", () => {
       doc.dispatchEvent(ev);
     };
     esc(field, true);
-    expect(isOpen()).toBe(true);
-    field.dataset.ownEscape = "";
-    esc(field);
     expect(isOpen()).toBe(true);
     esc(panel);
     expect(isOpen()).toBe(false);

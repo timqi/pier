@@ -93,9 +93,8 @@ hand; what it needs from before is one fetch, never a seeded transcript.
 The conversation pane in one item's company: `#/chain/<id>/item/<encodeURIComponent(problem)>`.
 An older `#/conversation/item/<problem>` opens the item in the first active chain.
 
-- **Entry**: a reply's topic tag (`topics.ts` `tagRow`); the status panel's row secondary
-  action, one per row, ≥ 44 px on touch, the row's click itself still the
-  navigation [03 §Bar and status panel](03-web-workbench.md#bar-and-status-panel-session-headerts-drawerts)
+- **Entry**: a reply's topic tag (`topics.ts` `tagRow`); a sidebar row's ⋯ **Item view**, ≥ 44 px on touch, the row's click itself still the
+  navigation [03 §Bar and rows](03-web-workbench.md#bar-and-rows-session-headerts-drawerts)
   gives. An unknown problem in the hash reads `No item "<problem>"` with the
   way back; an alias in it is replaced by the item's key, which the bar and
   the stamp then carry; with no head yet the conversation opens, its hash
@@ -143,7 +142,7 @@ An older `#/conversation/item/<problem>` opens the item in the first active chai
   as today; a chat command is sent unstamped. The IM adapters write no item line.
 - Unread, the dot and the next-step rows are the pane's rules unchanged; the
   item's own tags are the bar's title already, so they show only the waiting dot.
-- The phone: the same materials; the bar's `×` and the panel's row action are
+- The phone: the same materials; the bar's `×` and a row's ⋯ are
   the touch targets, `×` the bar's one way back (‹, ⌂ and the context chip hidden)
   ([06](06-ui-ux.md)).
 

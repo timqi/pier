@@ -34,7 +34,7 @@ truth.
 ## Pier
 
 - Pier is one conversation, on the web and in the home chat (below): the
-  bar's lead item opens the status panel — what is running over the open items;
+  bar's lead item opens the sidebar — the open items and what is running;
   the ⋯ menu holds the rest. Its current session, the head, runs in `$PIER_HOME/home`,
   which holds memory only: global `MEMORY.md` and daily notes in `memory/`.
 - It splits by hand into named chains, each with its own head, open items
@@ -66,8 +66,8 @@ truth.
   on the design's branch with workers — each its own session, taking messages
   directly. Results come back to the head as callbacks.
 - `/status` alone in the composer answers with the open items — each problem,
-  its stage and its runs — with no model call; the web's status panel shows
-  the same list under what is running or queued. `/new` starts
+  its stage and its runs — with no model call; the web's sidebar shows
+  the same list over what is running or queued. `/new` starts
   a fresh session now (`/new <text>` with `<text>` as its first message),
   `/stop` stops the reply in progress.
 

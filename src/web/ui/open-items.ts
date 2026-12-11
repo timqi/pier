@@ -1,4 +1,4 @@
-// The open-item row used by the status panel, the sidebar, its lead in the bar and fixed command cards.
+// The open-item row used by the sidebar, its lead in the bar and fixed command cards.
 
 import { Check, CircleAlert, Clock, Ellipsis, X, type IconNode } from "lucide";
 import { openItemDestination, openItemGroups, since, UNMATCHED_DONE } from "../../core/open-items.js";
@@ -14,10 +14,10 @@ interface Actions {
   openItem: (target: OpenItemTarget) => void;
   currentId?: string | null;
   grouped?: boolean;
-  /** A live row's (the status panel's and the sidebar's), giving an item row its ⋯: the menu's Item view, Mark done,
+  /** A live row's (the sidebar's), giving an item row its ⋯: the menu's Item view, Mark done,
    *  and Stop — the item's queued and running runs, a lead's with its workers. */
   menu?: { view: (problem: string) => void; markDone?: (problem: string) => void; stop?: (item: OpenItemPresentation) => void };
-  /** The status panel's and the sidebar's: the bot a row of another bot belongs to, its chip in the bot's ramp. */
+  /** The sidebar's: the bot a row of another bot belongs to, its chip in the bot's ramp. */
   tag?: { label: string; accent?: string; face: HTMLElement };
   /** An archived chain's row: unarchive it and open the item there. */
   reopen?: () => void;
@@ -108,7 +108,7 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
     const leaves = !to.topic && !!to.session && to.session !== a.currentId;
     // Title and phrase are short; the head's full wording, the age and the whole run tree stay one hover away.
     const full = [item.title !== item.problem ? item.problem : item.runName ?? "", phrase.textContent !== item.stage ? stageLine(item) : "",
-      [item.age, item.tree && treeWords(item.tree)].filter(Boolean).join(" · "), leaves ? OPENS_SESSION : ""];
+      [item.age, ...item.metadata, item.tree && treeWords(item.tree)].filter(Boolean).join(" · "), leaves ? OPENS_SESSION : ""];
     if (full.some(Boolean)) main.title = full.filter(Boolean).join("\n");
     else main.removeAttribute("title");
     // A grouped card's head already says `Waiting on you`.
@@ -140,11 +140,9 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
   return li;
 }
 
-/** Item rows whose running runs are unfolded, by key, kept across reloads, and each key's folds on every surface,
- *  repainted together on a toggle; `forgetUnfolded` drops an item that left. */
+/** Item rows whose running runs are unfolded, by key, kept across reloads; `forgetUnfolded` drops an item that left. */
 const UNFOLDED = "pier.itemRuns";
 let unfolded: Set<string> | null = null;
-const folds = new Map<string, Set<() => void>>();
 function unfoldedKeys(): Set<string> {
   if (unfolded) return unfolded;
   try {
@@ -164,11 +162,10 @@ export function forgetUnfolded(listed: ReadonlySet<string>): void {
   const left = [...keys].filter((k) => !listed.has(k));
   for (const k of left) keys.delete(k);
   if (left.length) saveUnfolded(keys);
-  for (const k of folds.keys()) if (!listed.has(k)) folds.delete(k);
 }
 
-/** The unfolded sub-rows' elapsed times, by start and item; one timer moves them while any item is unfolded — a closed
- *  panel's rows too, which reopen without a repaint. */
+/** The unfolded sub-rows' elapsed times, by start and item; one timer moves them while any item is unfolded — a shut
+ *  drawer's rows too, which open without a repaint. */
 const clocks = new Map<HTMLElement, { at: number; key: string }>();
 let ticker: ReturnType<typeof setInterval> | undefined;
 function tick(): void {
@@ -188,17 +185,15 @@ function liveRunsFold(li: HTMLElement, more: HTMLElement): { paint: (item: OpenI
   const list = h("ul", "item-runs");
   const rows = new Map<string, ReturnType<typeof subRow>>();
   let last: [OpenItemPresentation, Actions] | null = null;
-  const repaint = (): void => { if (last) paint(...last); };
   mark.onclick = () => {
     if (!last) return;
     const { key } = last[0], keys = unfoldedKeys();
     if (!keys.delete(key)) keys.add(key);
     saveUnfolded(keys);
-    for (const fold of folds.get(key) ?? [repaint]) fold();
+    paint(...last);
   };
   const paint = (item: OpenItemPresentation, a: Actions): void => {
     last = [item, a];
-    folds.set(item.key, (folds.get(item.key) ?? new Set()).add(repaint));
     const live = item.tree?.live ?? [];
     const open = live.length > 0 && unfoldedKeys().has(item.key);
     count.textContent = String(live.length);

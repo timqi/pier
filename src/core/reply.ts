@@ -131,7 +131,7 @@ const OPEN_RUN_ID = new RegExp(` · run [\\w-]+(?:…? (?=(?:${TASK_RUN_STATES.j
 export const withoutRunIds = (text: string): string => text.replace(OPEN_RUN_ID, " · ");
 
 /** The one open-item status (tasks/types.ts `OpenStatus`) that asks anything of the user:
- *  what `/status`, the status panel, its chip's `needs you` and the app badge group by. */
+ *  what `/status`, the sidebar, its chip's `needs you` and the app badge group by. */
 export const waitsOnYou = (status: string): boolean => status === "waiting on you";
 
 /** 1200 → "1.2K", 12_000 → "12K" — absolute token counts read badly inline. */

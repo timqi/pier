@@ -63,7 +63,7 @@ export const runBody = (text: string): HTMLElement =>
   h("div", "mt-1.5 whitespace-pre-wrap break-words text-[13px] leading-normal text-neutral-500", text);
 
 /** `/status`'s text names a run as `run <id8>…` (core/reply.ts `openRunText`);
- *  each one whose session `sessions` carries opens it — in the chat card and the Status panel. */
+ *  each one whose session `sessions` carries opens it — in the chat card and the sidebar. */
 export function linkRuns(content: HTMLElement, sessions: Record<string, string>, open: (sessionId: string) => void): void {
   const text = content.textContent ?? "";
   const parts: (Node | string)[] = [];

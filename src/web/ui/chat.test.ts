@@ -80,7 +80,7 @@ it("replays fixed status rows as one control each, titled by the problem, the ru
   expect(card().querySelector(".open-item-meta")!.textContent).toBe("elapsed 2m");
   expect(card().querySelector(".open-item")!.querySelectorAll("button").length).toBe(1);
   expect(card().querySelector(".open-item-title")!.textContent).toBe("original problem");
-  expect(card().querySelector(".session-open")!.title).toBe("Stable title\nOpens its session");
+  expect(card().querySelector(".session-open")!.title).toBe("Stable title\nelapsed 2m\nOpens its session");
   expect(isOpenItemsSnapshot({ version: 1, items: [{ ...p, runName: 7 }] })).toBe(false);
   card().querySelector(".session-open")!.onclick?.();
   expect(openItem).toHaveBeenCalledWith(p);
@@ -113,7 +113,7 @@ it("shows a /status snapshot's unmatched <done> keys, and an open-items note as 
   expect(card().textContent).toContain("<done>x</done> closed no open item.");
   expect(card().textContent).not.toContain("[Pier:");
   expect(card().querySelector("code")!.textContent).toBe("<done>x</done>");
-  // With the snapshot the listed keys are the status panel's rows, the dash list gone.
+  // With the snapshot the listed keys are the sidebar's rows, the dash list gone.
   const note = "[Pier: <done>x</done> closed no open item. Resend <done> with one of these keys exactly:\n- fix parser]";
   chat.appendSystemInput(note, { kind: "open-items" });
   expect(card().textContent).toContain("- fix parser");
@@ -1146,7 +1146,7 @@ describe("the turn's bubble", () => {
     u2!.querySelector(".topic-tag")!.onclick!();
     expect(itemView.mock.calls).toEqual([["auth review"], ["auth review"]]);
     expect(pane().querySelectorAll("[data-reveal]")).toHaveLength(0);
-    // The status panel's landing: the newest reply of the topic, or false.
+    // The sidebar row's landing: the newest reply of the topic, or false.
     expect(chat.revealTopic("auth review")).toBe(true);
     expect("reveal" in a2!.dataset).toBe(true);
     expect(chat.revealTopic("deploy")).toBe(false);

@@ -1,8 +1,7 @@
-// Anchored popover: one open at a time — a menu anchored inside a panel marked
-// `data-holds-menus` (the status panel) opens over it, the only nesting; any
-// other replaces the open one — closed by outside pointerdown, focus or wheel,
-// Esc, a scroll that moves the anchor, or resize. Used by the session context menu,
-// the model picker and the status panel's item menus.
+// Anchored popover: one open at a time, a new one replacing it — closed by
+// outside pointerdown, focus or wheel, Esc, a scroll that moves the anchor, or
+// resize. Used by the session context menu, the model picker and the sidebar's
+// item and bot menus.
 
 import { Check, X } from "lucide";
 import { icon } from "./icons.js";
@@ -23,18 +22,13 @@ export interface MenuItem {
 let panel: HTMLElement | null = null;
 let trigger: HTMLElement | null = null;
 let backdrop: HTMLElement | null = null;
-/** The panels under the open one, each holding the anchor of the one above it. */
-const below: { panel: HTMLElement; trigger: HTMLElement | null; backdrop: HTMLElement | null }[] = [];
 
 function onOutside(ev: Event): void {
   // A trigger that declares its popup toggles it on click; closing here on the
   // press (or the focus it moves) would let that click reopen it.
-  const toggles = (): boolean => ev.type !== "wheel" && !!trigger?.hasAttribute("aria-haspopup") && trigger.contains(ev.target as Node);
-  // A press in a panel below, or on its trigger, closes only the ones above it.
-  while (panel && !toggles() && !panel.contains(ev.target as Node) && ev.target !== backdrop) closeMenu();
+  const toggles = ev.type !== "wheel" && !!trigger?.hasAttribute("aria-haspopup") && trigger.contains(ev.target as Node);
+  if (panel && !toggles && !panel.contains(ev.target as Node) && ev.target !== backdrop) closeMenu();
 }
-
-const closeAll = (): void => { while (panel) closeMenu(); };
 
 // Arrows, readline's ⌃P/⌃N, and ⌃J/⌃K because ⌃N is a reserved chord in
 // Chrome and Firefox (new window, no `preventDefault` can stop it). Bare Ctrl
@@ -103,13 +97,13 @@ function onKey(ev: KeyboardEvent): void {
   if (walk) {
     const end = walk.ends ? (ev.key === "Home" ? "first" : ev.key === "End" ? "last" : undefined) : undefined;
     const to = end ?? listStep(ev);
-    if (walkGrid(walk.rows, ev) || (to !== undefined && walkRows(walk.rows, to))) {
+    if (to !== undefined && walkRows(walk.rows, to)) {
       ev.preventDefault();
       return;
     }
   }
-  // An IME's Esc cancels its composition; a field that owns its Esc (Rename's) answers it itself.
-  if (ev.key !== "Escape" || ev.isComposing || (ev.target as HTMLElement | null)?.dataset?.ownEscape !== undefined) return;
+  // An IME's Esc cancels its composition.
+  if (ev.key !== "Escape" || ev.isComposing) return;
   // The topmost overlay consumes Escape: a panel anchored inside a modal
   // <dialog> must not dismiss the dialog underneath it on the way out.
   ev.preventDefault();
@@ -124,22 +118,17 @@ function onScroll(ev: Event): void {
   if (trigger && (ev.target as Node).contains(trigger)) closeMenu();
 }
 
-/** Closes the open panel, the one under it, if any, open again. */
 export function closeMenu(): void {
   if (!panel) return;
   const [closing, opener] = [panel, trigger];
   backdrop?.remove();
-  const under = below.pop();
-  // Restored before the focus moves: its focusin is judged against the panel left open.
-  ({ panel, trigger, backdrop } = under ?? { panel: null, trigger: null, backdrop: null });
-  if (!under) {
-    document.removeEventListener("pointerdown", onOutside, true);
-    document.removeEventListener("focusin", onOutside, true);
-    document.removeEventListener("wheel", onOutside, true);
-    document.removeEventListener("keydown", onKey, true);
-    window.removeEventListener("scroll", onScroll, true);
-    window.removeEventListener("resize", closeAll);
-  }
+  panel = trigger = backdrop = null;
+  document.removeEventListener("pointerdown", onOutside, true);
+  document.removeEventListener("focusin", onOutside, true);
+  document.removeEventListener("wheel", onOutside, true);
+  document.removeEventListener("keydown", onKey, true);
+  window.removeEventListener("scroll", onScroll, true);
+  window.removeEventListener("resize", closeMenu);
   if (closing.contains(document.activeElement)) opener?.focus({ preventScroll: true });
   opener?.removeAttribute("aria-expanded");
   closing.inert = true;
@@ -180,8 +169,7 @@ function sheetHead(title: string, closeLabel: string): HTMLElement {
  *  the floated panel, for a caller that must know when the pointer leaves it.
  *  `title` heads the panel when it is a sheet, beside its close control. */
 export function openPanel(anchor: HTMLElement, content: HTMLElement, title?: string, closeLabel = `Close ${title}`): HTMLElement {
-  while (panel && !("holdsMenus" in panel.dataset && panel.contains(anchor))) closeMenu();
-  if (panel) below.push({ panel, trigger, backdrop });
+  closeMenu();
   // Replacing a menu is one surface changing content, not stacked exits.
   document.querySelectorAll(".popover[data-closing]").forEach((el) => el.remove());
   const sheet = isSheet();
@@ -228,7 +216,7 @@ export function openPanel(anchor: HTMLElement, content: HTMLElement, title?: str
   document.addEventListener("wheel", onOutside, { capture: true, passive: true });
   document.addEventListener("keydown", onKey, true);
   window.addEventListener("scroll", onScroll, true);
-  window.addEventListener("resize", closeAll);
+  window.addEventListener("resize", closeMenu);
   return panel;
 }
 

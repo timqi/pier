@@ -10,7 +10,7 @@ import { $, agoLabel, copyBtn, h, stampTime, untitled } from "./dom.js";
 import { headSession, phaseTag, stateDot, type SessionInfo } from "./drawer.js";
 import { closeMenu, openMenu, openPanel, type MenuItem } from "./menu.js";
 import { modelPicker } from "./model-picker.js";
-import { botFace, currentBotMenu, openChains, SIDEBAR_KEY, sidebarDocked, toggleSidebar } from "./chains.js";
+import { botFace, currentBotMenu, openSidebar, SIDEBAR_KEY, sidebarDocked, toggleSidebar } from "./chains.js";
 import type { ChainInfo } from "../types.js";
 import { openSystemPrompt } from "./system-prompt.js";
 import { chord, chordLabel, escapeKey, modalOpen } from "./shortcut.js";
@@ -70,14 +70,12 @@ const FILES_KEY = "i"; // no mnemonic — the menu row teaches it; ⌘E/⌘F/⌘
 const back = $("#bar-back");
 /** The same way back, floating within thumb reach above the composer. */
 const toMain = $("#to-main");
-/** A button that opens the chain list or Session info; an `<h1>` while the
+/** A button that opens the sidebar or Session info; an `<h1>` while the
  *  docked sidebar makes it a plain heading, so a reader hears a heading, not a disabled button. */
 let chatTitle = $<HTMLElement>("#chat-title");
 
 function titleAs(tag: "button" | "h1"): void {
   if (chatTitle.localName === tag) return;
-  // The floated chain list hangs off the button: it goes with it, and Esc's focus return lands on the new title.
-  if (chatTitle.hasAttribute("aria-expanded")) closeMenu();
   const held = chatTitle === document.activeElement;
   const next = h(tag, chatTitle.className);
   next.id = chatTitle.id;
@@ -148,9 +146,8 @@ export function renderHeader(): void {
   // own, opened from its run card — is named by its id.
   const chain = conversation ? deps.chain() : undefined;
   deps.showBot(chain);
-  // The title is what the panel is *about*, so it is also the way in: the chain
-  // list — unless the list is already on screen as the docked
-  // sidebar, when the title is a plain heading.
+  // The title is what the panel is *about*, so it is also the way in: the
+  // sidebar — unless it is already on screen docked, when the title is a plain heading.
   const plain = !!chain && !item && sidebarDocked();
   const list = !!chain && !item && !plain;
   titleAs(plain ? "h1" : "button");
@@ -169,11 +166,11 @@ export function renderHeader(): void {
   if (list) chatTitle.append(icon(ChevronDown, "ml-1 inline-block h-3.5 w-3.5 align-middle text-neutral-500"));
   if (chatTitle.localName === "button") (chatTitle as HTMLButtonElement).disabled = !s && !list;
   chatTitle.classList.toggle("cursor-pointer", !plain && (!!s || list));
-  chatTitle.title = list ? "Bots" : s && !plain ? "Session info" : "";
+  chatTitle.title = list ? "Bots and items" : s && !plain ? "Session info" : "";
   if (list) chatTitle.setAttribute("aria-haspopup", "dialog");
   else chatTitle.removeAttribute("aria-haspopup");
   const anchor = chatTitle;
-  chatTitle.onclick = list ? () => openChains() : s && !plain ? () => sessionInfo(anchor, s) : null;
+  chatTitle.onclick = list ? () => openSidebar(anchor) : s && !plain ? () => sessionInfo(anchor, s) : null;
   back.classList.toggle("hidden", conversation && !item);
   back.classList.toggle("flex", !conversation || !!item);
   toMain.toggleAttribute("data-show", !conversation || !!item);
@@ -490,10 +487,7 @@ function barMenu(anchor: HTMLElement): void {
       label: "Sidebar",
       separatorBefore: !chain,
       chord: chordLabel(SIDEBAR_KEY),
-      onSelect: () => {
-        closeMenu();
-        toggleSidebar();
-      },
+      onSelect: toggleSidebar,
     },
     {
       label: "Settings",

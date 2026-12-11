@@ -26,7 +26,7 @@ vi.mock("./drawer.js", () => ({
   // drawer.test.ts owns, rather than spelling its own second copy.
 }));
 const chains = vi.hoisted(() => ({
-  openChains: vi.fn(), toggleSidebar: vi.fn(), SIDEBAR_KEY: "b", sidebarDocked: vi.fn(() => false),
+  openSidebar: vi.fn(), toggleSidebar: vi.fn(), SIDEBAR_KEY: "b", sidebarDocked: vi.fn(() => false),
   botFace: vi.fn(() => Object.assign(document.createElement("span"), { className: "bot-face" })),
   currentBotMenu: vi.fn((_c: unknown, _a: unknown) => ["Rename…", "Appearance…", "Charter…", "Archive"].map((label) => ({ label, onSelect: vi.fn() }))),
 }));
@@ -156,7 +156,7 @@ const title = () => fake(document.querySelector("#chat-title"));
 const back = () => fake(document.querySelector("#bar-back"));
 
 // The title names the chain and opens the list; before the list is read it is Pier and opens Session info.
-it("titles the conversation by its chain, the title opening the chain list", async () => {
+it("titles the conversation by its chain, the title opening the sidebar", async () => {
   conversation = true;
   current = session(0);
   chain = { id: "c1", name: "Design", createdAt: 1, unread: false, waiting: 0, accent: "indigo" };
@@ -164,17 +164,13 @@ it("titles the conversation by its chain, the title opening the chain list", asy
   expect(title().textContent).toBe("Design");
   expect(title().getAttribute("aria-haspopup")).toBe("dialog");
   title().onclick?.();
-  expect(chains.openChains).toHaveBeenCalledOnce();
+  expect(chains.openSidebar).toHaveBeenCalledWith(title());
   // With the sidebar docked the list is already on screen: a plain heading — an <h1>, not a disabled button.
+  // Docked by crossing 64rem with the focus on the title: the focus moves to the heading.
   const button = title();
-  // Docked by crossing 64rem with the floated list open from it: the list closes, the focus moves to the heading.
-  const { closeMenu } = await import("./menu.js");
-  vi.mocked(closeMenu).mockClear();
-  button.setAttribute("aria-expanded", "true");
   button.focus();
   chains.sidebarDocked.mockReturnValue(true);
   header.renderHeader();
-  expect(closeMenu).toHaveBeenCalledOnce();
   expect(document.activeElement).toBe(title());
   expect(title().localName).toBe("h1");
   expect(title().textContent).toBe("Design");
@@ -352,7 +348,7 @@ it("shows the floating ⌂ button on a run or another session, and it opens the 
   expect(toMain.hasAttribute("data-show")).toBe(false);
 });
 
-// Subagents are the status panel's rows (drawer.ts): the meta row is model,
+// Subagents are the sidebar's rows (drawer.ts): the meta row is model,
 // reasoning and context only, and a phone shows it just for a context near full.
 it("keeps the meta row to model, reasoning and context, urgent only under context pressure", () => {
   current = session(2);

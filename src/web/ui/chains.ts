@@ -1,5 +1,5 @@
-// The bot grid (docs/plans/40-ui-refresh.md §1): one set of slots, floated
-// from the bar's title and docked as the wide screen's left rail.
+// The sidebar: the bot grid (docs/plans/40-ui-refresh.md §1) over the open items,
+// docked as the wide screen's left rail and a drawer over a scrim below it.
 
 import { failure, sendJson } from "./api.js";
 import { $, h, onHold } from "./dom.js";
@@ -20,7 +20,7 @@ interface ChainsDeps {
   go: (id: string) => void;
   /** Re-read the list now rather than on the `chains-changed` that follows. */
   refresh: () => void;
-  /** The bar's title, which the list floats from. */
+  /** The bar's title, the sidebar's way in while it is not docked. */
   anchor: () => HTMLElement;
   /** The docked sidebar came on or went off screen: the bar's title changes shape (session-header.ts). */
   docked: () => void;
@@ -31,8 +31,9 @@ interface ChainsDeps {
 let deps: ChainsDeps;
 
 const rail = $("#chain-rail");
-/** The rail's bot section; its items section is the drawer's (`renderDrawer`). */
+/** The rail's bot section; its items sections are drawer.ts's (`renderDrawer`). */
 const railChains = $("#rail-chains");
+const scrim = $("#rail-scrim");
 /** ⌘B, the sidebar's key; the ⋯ menu's Sidebar row teaches it (session-header.ts). */
 export const SIDEBAR_KEY = "b";
 /** `off` while ⌘B has hidden the docked rail; absent is shown, the default. */
@@ -41,10 +42,10 @@ const RAIL = "pier.rail";
  *  `--col-pad` of 1rem + the 16rem rail. A media query reads no custom property,
  *  so style.css carries the same number; change the three together. */
 const DOCKED = "(width >= 64rem)";
-/** The floated list's root while it is open. */
-let floated: HTMLElement | null = null;
+/** While the drawer is open: what opened it, which the focus returns to, and what it made inert. */
+let opened: { opener: HTMLElement | null; held: HTMLElement[] } | null = null;
 
-// One state for both surfaces; a surface with a focused field is not redrawn under it.
+// A grid with a focused field is not redrawn under it.
 let renaming: { id: string; value: string; error?: string } | null = null;
 let archivedOpen = false;
 /** A refused archive or unarchive, said where it was asked. */
@@ -56,7 +57,7 @@ const active = (): ChainInfo[] => deps.list()?.chains.filter((c) => c.archivedAt
 const archived = (): ChainInfo[] => deps.list()?.chains.filter((c) => c.archivedAt !== undefined) ?? [];
 const byId = (id: string | undefined): ChainInfo | undefined => deps.list()?.chains.find((c) => c.id === id);
 
-const SMALL = "cursor-pointer rounded-md px-2 py-1 text-[0.8125rem] text-neutral-600 hover:bg-(--row-hover)";
+const SMALL = "cursor-pointer rounded-md px-2 py-1 text-[0.8125rem] text-neutral-600 hover:bg-(--row-hover) pointer-coarse:min-h-11";
 
 const segmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
 /** The name's first grapheme, capitalised: `Pier dev` → `P`, `审计` → `审`. */
@@ -126,28 +127,26 @@ function paintSlot(slot: HTMLElement, c: ChainInfo): void {
 }
 
 /** A slot kept across redraws by its bot: an open menu stays anchored to it, a hold in flight keeps its timer. */
-const slots = new WeakMap<HTMLElement, Map<string, HTMLElement>>();
+const slots = new Map<string, HTMLElement>();
 
-function slotOf(c: ChainInfo, root: HTMLElement): HTMLElement {
-  let mine = slots.get(root);
-  if (!mine) slots.set(root, (mine = new Map()));
-  let slot = mine.get(c.id);
+function slotOf(c: ChainInfo): HTMLElement {
+  let slot = slots.get(c.id);
   if (!slot) {
     slot = h("button", "bot-slot");
     slot.setAttribute("type", "button");
     slot.dataset.chain = c.id;
-    wireSlot(slot, root);
-    mine.set(c.id, slot);
+    wireSlot(slot);
+    slots.set(c.id, slot);
   }
   paintSlot(slot, c);
   return slot;
 }
 
 /** Click picks; right click, the keyboard's menu key and a held finger open its menu. */
-function wireSlot(slot: HTMLElement, root: HTMLElement): void {
+function wireSlot(slot: HTMLElement): void {
   const menu = (): void => {
     const c = byId(slot.dataset.chain);
-    if (c) openMenu(slot, botMenu(c, slot, root), c.name);
+    if (c) openMenu(slot, botMenu(c, slot), c.name);
   };
   const hold = (): void => {
     eatNextClick();
@@ -164,43 +163,34 @@ function wireSlot(slot: HTMLElement, root: HTMLElement): void {
   });
 }
 
-/** A bot's menu, on its slot and, for the current one, in the bar's ⋯ (session-header.ts).
- *  `root` is the surface it was asked from: the rail, else the floated list. */
-function botMenu(c: ChainInfo, anchor: HTMLElement, root: HTMLElement | null): MenuItem[] {
+/** A bot's menu, on its slot and, for the current one, in the bar's ⋯ (session-header.ts). */
+function botMenu(c: ChainInfo, anchor: HTMLElement): MenuItem[] {
   return [
-    { label: "Rename…", onSelect: () => { closeMenu(); renaming = { id: c.id, value: c.name }; reopen(root); focusField(); } },
+    { label: "Rename…", onSelect: () => { closeMenu(); renaming = { id: c.id, value: c.name }; draw(true); focusField(); } },
     { label: "Appearance…", onSelect: () => openAppearance(c, anchor) },
     { label: "Charter…", onSelect: () => { closeMenu(); openCharter(c); } },
-    { label: "Archive", onSelect: () => { closeMenu(); void archive(c, root); } },
+    { label: "Archive", onSelect: () => { closeMenu(); void archive(c); } },
   ];
 }
 
-/** The bar's ⋯ for the current bot: what a slot's menu offers, said on the rail when it is on screen. */
-export const currentBotMenu = (c: ChainInfo, anchor: HTMLElement): MenuItem[] => botMenu(c, anchor, shown(rail) ? rail : null);
+/** The bar's ⋯ for the current bot: what a slot's menu offers. */
+export const currentBotMenu = botMenu;
 
 /** Rename's field under the grid: ↵ saves, Esc puts the grid back as it was. */
 function nameField(value: string, label: string, save: (v: string) => void, edit: (v: string) => void, cancel: () => void): HTMLElement {
   const input = textInput(value, "Name", edit);
   input.maxLength = 40;
   input.setAttribute("aria-label", label);
-  input.dataset.ownEscape = ""; // not the floated list's: it stays open (menu.ts)
   input.onkeydown = (ev) => {
     if (ev.isComposing) return;
     if (ev.key === "Enter" && input.value.trim()) { ev.preventDefault(); save(input.value.trim()); }
-    // The field's own Esc: the list stays open, the grid goes back to what it was.
+    // The field's own Esc: the sidebar stays open, the grid goes back to what it was.
     if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); cancel(); }
   };
   return labelled("Name", input);
 }
 
 const error = (text: string): HTMLElement => h("p", "px-2 pt-1 text-xs text-red-600", text);
-
-/** What the menu led to, shown on the surface that asked: the floated list
- *  still under the menu, or opened again when the bar's ⋯ asked. */
-function reopen(root: HTMLElement | null): void {
-  if (root === rail || shown(floated)) draw(true);
-  else openChains();
-}
 
 function archivedRow(c: ChainInfo): HTMLElement {
   const back = h("button", SMALL, "Unarchive");
@@ -209,10 +199,10 @@ function archivedRow(c: ChainInfo): HTMLElement {
   return h("li", "flex items-center gap-2 py-1 pl-2 pr-2", h("span", "chain-name min-w-0 flex-1 text-sm text-neutral-500", c.name), back);
 }
 
-/** The grid into `root`: active bots by creation, Rename's field under them, then the archived, folded. */
-function fill(root: HTMLElement): void {
-  const grid = h("div", "bot-grid", ...active().map((c) => slotOf(c, root)));
-  grid.dataset.list = ""; // the arrows' walk (menu.ts listIn), two ways (walkGrid)
+/** The grid: active bots by creation, Rename's field under them, then the archived, folded. */
+function fill(): void {
+  const grid = h("div", "bot-grid", ...active().map(slotOf));
+  grid.dataset.list = ""; // the arrows' walk (`initChains`), two ways (menu.ts `walkGrid`)
   grid.dataset.grid = "";
   const parts: HTMLElement[] = [grid];
   const r = renaming;
@@ -229,26 +219,20 @@ function fill(root: HTMLElement): void {
     const fold = h("button", `${SMALL} w-full text-left text-xs`, `Archived · ${old.length}`);
     fold.setAttribute("aria-expanded", String(archivedOpen));
     fold.onclick = () => { archivedOpen = !archivedOpen; draw(true); };
-    // The rail's Items section opens on a line of its own, so the fold is the list's plain tail there.
-    parts.push(...(root === rail ? [] : [h("hr", "my-1 border-neutral-200")]), fold, ...(archivedOpen ? [h("ul", "", ...old.map(archivedRow))] : []));
+    // The Items section under it opens on a line of its own, so the fold is the grid's plain tail.
+    parts.push(fold, ...(archivedOpen ? [h("ul", "", ...old.map(archivedRow))] : []));
   }
-  (root === rail ? railChains : root).replaceChildren(...parts);
+  railChains.replaceChildren(...parts);
 }
 
-/** Laid out and not fading: the rail is display:none below 64rem and off before the list is read. */
-const shown = (root: HTMLElement | null): root is HTMLElement =>
-  !!root?.isConnected && !root.closest("[inert]") && root.getClientRects().length > 0;
-const typing = (root: HTMLElement): boolean => root.contains(document.activeElement) && document.activeElement?.localName === "input";
+const typing = (): boolean => railChains.contains(document.activeElement) && document.activeElement?.localName === "input";
 
-/** Both surfaces; `force` redraws one holding a field too, keeping the focus where it was by row. */
+/** `force` redraws a grid holding a field too, keeping the focus where it was by slot. */
 function draw(force = false): void {
-  for (const root of [rail, floated]) {
-    if (!shown(root) || (!force && typing(root))) continue;
-    const focused = root.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
-    const at = focused?.dataset.chain;
-    fill(root);
-    if (at) root.querySelector<HTMLElement>(`[data-chain="${at}"]`)?.focus({ preventScroll: true });
-  }
+  if (!force && typing()) return;
+  const at = railChains.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.chain : undefined;
+  fill();
+  if (at) slots.get(at)?.focus({ preventScroll: true });
 }
 
 /** The list changed, or which chain is current did; the rail coming on or going off
@@ -269,11 +253,12 @@ export function renderChains(): void {
 export const sidebarDocked = (): boolean => rail.hasAttribute("data-on") && window.matchMedia(DOCKED).matches;
 
 /** ⌘B and the ⋯ menu's Sidebar: one key for "the sidebar" — the docked rail
- *  where it is laid out (its choice kept in `pier.rail`), the floated list below
+ *  where it is laid out (its choice kept in `pier.rail`), the drawer below
  *  64rem. Nothing before the list is read. */
 export function toggleSidebar(): void {
+  closeMenu(); // a slot's is anchored in what this hides
   if (!deps.list()) return;
-  if (!window.matchMedia(DOCKED).matches) return openChains();
+  if (!window.matchMedia(DOCKED).matches) return opened ? closeSidebar() : openSidebar(document.activeElement);
   // Focus on the surface this takes away goes to the list's other way in: the title, or the rail's current row.
   const held = rail.contains(document.activeElement) || deps.anchor() === document.activeElement;
   if (localStorage.getItem(RAIL) === "off") localStorage.removeItem(RAIL);
@@ -282,34 +267,64 @@ export function toggleSidebar(): void {
   if (held) (sidebarDocked() ? rail.querySelector<HTMLElement>("[aria-current]") : deps.anchor())?.focus();
 }
 
-const focusField = (): void => (shown(floated) ? floated : rail).querySelector<HTMLInputElement>("input")?.focus();
+/** Rename's field, opened from a slot or the bar's ⋯: the sidebar comes on screen to hold it. */
+const focusField = (): void => openSidebar(null, () => railChains.querySelector("input"));
 
 /** Rename's field gone, saved or cancelled: the focus it held goes back to its bot's slot, not to the page. */
 function closeField(id: string): void {
   renaming = null;
   draw(true);
-  (shown(floated) ? floated : rail).querySelector<HTMLElement>(`[data-chain="${id}"]`)?.focus({ preventScroll: true });
+  slots.get(id)?.focus({ preventScroll: true });
 }
 
 /** The current bot too: from Settings or an item view, its slot is the way back to the conversation. */
 function choose(id: string): void {
   closeMenu();
+  closeSidebar();
   deps.go(id);
 }
 
-/** The floated list under the bar's title: a popover, or a sheet on a phone (menu.ts). */
-export function openChains(): void {
-  const anchor = deps.anchor();
-  if (anchor.getAttribute("aria-expanded") === "true") return closeMenu();
-  notice = null;
-  const root = h("div", "chain-list w-[min(20rem,calc(100vw-2rem))] max-sm:w-full font-sans");
-  floated = root;
-  fill(root);
-  const panel = openPanel(anchor, root, "Bots");
-  panel.setAttribute("aria-label", "Bots");
-  // A slot's menu and Appearance open over the grid, anchored to the slot, which Escape or a pick returns to (menu.ts).
-  panel.dataset.holdsMenus = "";
-  root.querySelector<HTMLElement>("[aria-current]")?.focus({ preventScroll: true });
+/** The sidebar on screen with the focus on `to` (the current slot by default): from 64rem the docked rail,
+ *  shown again if ⌘B hid it; below, the drawer over its scrim, a modal until it closes — the rest of `main` inert.
+ *  Nothing before the list is read. */
+export function openSidebar(opener: Element | null, to = (): HTMLElement | null => railChains.querySelector("[aria-current]")): void {
+  if (!deps.list()) return;
+  if (window.matchMedia(DOCKED).matches) {
+    if (localStorage.getItem(RAIL) === "off") {
+      localStorage.removeItem(RAIL);
+      renderChains();
+    }
+    return to()?.focus({ preventScroll: true });
+  }
+  if (!opened) {
+    const held = [...rail.parentElement!.children].filter((el): el is HTMLElement => el !== rail && el !== scrim && !(el as HTMLElement).inert);
+    for (const el of held) el.inert = true;
+    // Nothing to go back to when the focus was nowhere, or in the rail this hides once it closes.
+    opened = { opener: opener === document.body || rail.contains(opener) ? null : (opener as HTMLElement | null), held };
+    notice = null;
+    rail.setAttribute("data-open", "");
+    rail.setAttribute("role", "dialog");
+    rail.setAttribute("aria-modal", "true");
+    scrim.hidden = false;
+    if (opener?.hasAttribute("aria-haspopup")) opener.setAttribute("aria-expanded", "true");
+  }
+  (to() ?? rail.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true });
+}
+
+/** The drawer closed, the page live again and the focus back on what opened it; nothing while it is shut. */
+export function closeSidebar(): void {
+  if (!opened) return;
+  const { opener, held } = opened;
+  opened = null;
+  for (const el of held) el.inert = false;
+  rail.removeAttribute("data-open");
+  rail.removeAttribute("role");
+  rail.removeAttribute("aria-modal");
+  scrim.hidden = true;
+  if (opener?.hasAttribute("aria-haspopup")) opener.removeAttribute("aria-expanded");
+  // Picked or dismissed, the focus left in the drawer goes back; the title may have been redrawn meanwhile.
+  if (rail.contains(document.activeElement) || document.activeElement === document.body)
+    (opener?.isConnected ? opener : deps.anchor()).focus({ preventScroll: true });
 }
 
 /** Appearance…: the face, its letter or emoji and its colour, each change written at
@@ -360,17 +375,17 @@ async function rename(c: ChainInfo, name: string): Promise<void> {
 }
 
 /** Open items ask first (§归档): the server says how many, the confirm repeats it.
- *  A refusal is said on the surface that asked, the floated list reopened for it. */
-async function archive(c: ChainInfo, root: HTMLElement | null): Promise<void> {
+ *  A refusal is said under the grid, the sidebar brought on screen for it. */
+async function archive(c: ChainInfo): Promise<void> {
   notice = null;
   let res = await sendJson(`/api/chains/${c.id}`, { archived: true }, "PATCH");
   if (res.status === 409) {
     const { error: why, open } = (await res.json()) as { error: string; open?: number };
-    if (open === undefined) return say(why, root);
-    if (!window.confirm(`Archive ${c.name}? It has ${open} open item${open === 1 ? "" : "s"}; they stay in the status panel, tagged archived.`)) return;
+    if (open === undefined) return say(why);
+    if (!window.confirm(`Archive ${c.name}? It has ${open} open item${open === 1 ? "" : "s"}; they stay in the sidebar, tagged archived.`)) return;
     res = await sendJson(`/api/chains/${c.id}`, { archived: true, force: true }, "PATCH");
   }
-  if (!res.ok) return say(await failure(res, "Could not archive the bot"), root);
+  if (!res.ok) return say(await failure(res, "Could not archive the bot"));
   deps.refresh();
   // The pane leaves an archived chain for the first one, as `/chain archive` does.
   const next = active().find((x) => x.id !== c.id);
@@ -391,8 +406,9 @@ async function unarchiveRow(c: ChainInfo): Promise<void> {
   if (why) say(why);
 }
 
-function say(text: string, root: HTMLElement | null = rail): void {
-  if (root !== rail && !shown(floated)) openChains();
+function say(text: string): void {
+  // Laid out: display:none below 64rem until the drawer opens, and while ⌘B hides it.
+  if (!rail.getClientRects().length) openSidebar(null);
   notice = text;
   draw(true);
 }
@@ -408,18 +424,27 @@ function cycle(step: 1 | -1): void {
 
 export function initChains(d: ChainsDeps): void {
   deps = d;
-  // The rail walks by the arrows as the floated list does in menu.ts, within the
+  // The rail walks by the arrows as a menu does in menu.ts, within the
   // section the focus is in: Bots or Items (drawer.ts), Tab between them.
   rail.addEventListener("keydown", (ev) => {
+    // Bubbling: an open menu's Esc and Rename's are taken before it, and it is taken before the page's.
+    if (ev.key === "Escape" && opened && !ev.isComposing) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      return closeSidebar();
+    }
     const focused = document.activeElement;
     const section = (rail.contains(focused) ? focused?.closest<HTMLElement>("section") : null) ?? rail;
     const list = section.querySelector<HTMLElement>("[data-list]");
     const to = listStep(ev);
-    if (list && !typing(rail) && (walkGrid(list, ev) || (to !== undefined && walkRows(list, to)))) ev.preventDefault();
+    if (list && !typing() && (walkGrid(list, ev) || (to !== undefined && walkRows(list, to)))) ev.preventDefault();
   });
+  scrim.onclick = closeSidebar;
   chord("shift+[", () => cycle(-1), modalOpen);
   chord("shift+]", () => cycle(1), modalOpen);
   chord(SIDEBAR_KEY, toggleSidebar, modalOpen);
-  // A window resized across 64rem docks or floats the list; the title follows.
-  window.matchMedia(DOCKED).addEventListener("change", () => { draw(); deps.docked(); });
+  // A window resized across 64rem docks the sidebar or takes it away, an open drawer with it; the title follows.
+  window.matchMedia(DOCKED).addEventListener("change", () => { closeSidebar(); deps.docked(); });
+  // A route taken from outside it — Back, a notification — is not shown behind its scrim.
+  window.addEventListener("hashchange", closeSidebar);
 }
