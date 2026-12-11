@@ -5,7 +5,7 @@ import { fake, installPage, type FakeDocument } from "./dom.testkit.js";
 
 const menu = vi.hoisted(() => ({ closeMenu: vi.fn(), openMenu: vi.fn() }));
 vi.mock("./menu.js", async (actual) => ({ ...(await actual<typeof import("./menu.js")>()), ...menu }));
-const sidebar = vi.hoisted(() => ({ openSidebar: vi.fn(), closeSidebar: vi.fn() }));
+const sidebar = vi.hoisted(() => ({ openSidebar: vi.fn(), closeSidebar: vi.fn(), sidebarDocked: vi.fn(() => false) }));
 vi.mock("./chains.js", async (actual) => ({ ...(await actual<typeof import("./chains.js")>()), ...sidebar }));
 const badge = vi.hoisted(() => vi.fn());
 vi.mock("./notifications.js", () => ({ setUnreadBadge: badge }));
@@ -642,6 +642,13 @@ it("fills the rail's Items section, closes behind Undo and says a refusal atop i
   const list = rail().querySelector("[data-list]")!;
   expect(list.children[0]!.textContent).toBe("auth is still running");
   expect(list.children[0]!.className).toContain("text-red-600");
+  // Said where it is read: the drawer was shut, so the sidebar comes on screen, the drawer's focus on the sentence;
+  // a rail ⌘B hid is shown without taking the focus from where the user is typing.
+  expect(sidebar.openSidebar).toHaveBeenCalledOnce();
+  const to = (sidebar.openSidebar.mock.calls[0] as unknown as [unknown, () => unknown])[1];
+  expect([to(), list.children[0]!.tabIndex]).toEqual([list.children[0], -1]);
+  sidebar.sidebarDocked.mockReturnValueOnce(true);
+  expect(to()).toBeNull();
   // The refusal stands while its row does: closed another way, the sentence leaves with it.
   const kept = open;
   open = { ...open, items: [open.items[1]!] };
@@ -650,9 +657,12 @@ it("fills the rail's Items section, closes behind Undo and says a refusal atop i
   expect(rail().textContent).not.toContain("still running");
   open = kept;
   drawer.renderDrawer();
+  // On screen already, the docked rail or the open drawer: nothing opens and the focus stays where it is.
+  vi.spyOn(Object.getPrototypeOf(rail()) as { getClientRects: () => object[] }, "getClientRects").mockReturnValue([{}]);
   choose(item("item:b/asks"), "Mark done");
   lapse();
   await vi.waitFor(() => expect(rail().querySelector("[data-list]")!.children[0]!.textContent).toBe("auth is still running"));
+  expect(sidebar.openSidebar).toHaveBeenCalledOnce();
   // The next Close takes it down.
   answer = { ok: true, status: 200, json: async () => ({ closed: "asks" }) };
   choose(item("item:b/asks"), "Mark done");

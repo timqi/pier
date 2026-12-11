@@ -3,7 +3,7 @@
 // bar by the most urgent row, which opens the sidebar on it.
 
 import { refused } from "./api.js";
-import { botFace, closeSidebar, openSidebar } from "./chains.js";
+import { botFace, closeSidebar, openSidebar, sidebarDocked } from "./chains.js";
 import { $, agoLabel, h } from "./dom.js";
 import { closeMenu } from "./menu.js";
 import { setUnreadBadge } from "./notifications.js";
@@ -445,9 +445,13 @@ async function sendClose(key: string): Promise<void> {
 
 /** A refusal atop the Items list, until the next Close or Stop, or its row leaves. */
 function refusedOn(key: string, refusal: string): void {
-  railError = h("li", "px-1.5 py-2 text-xs text-red-600", refusal);
-  railError.dataset.refused = key;
+  const said = railError = h("li", "px-1.5 py-2 text-xs text-red-600", refusal);
+  said.dataset.refused = key;
+  said.tabIndex = -1;
   fillRail();
+  // Not laid out in a shut drawer or a rail ⌘B hid: the sidebar comes on screen to say it. The drawer's focus goes to
+  // the sentence itself, where a key typed as it arrives picks nothing; the docked rail takes none from the composer.
+  if (!said.getClientRects().length) openSidebar(document.activeElement, () => (sidebarDocked() ? null : said));
 }
 
 /** Asked first: every queued or running run of the item's tree is cancelled, a lead's workers with it. The row's
