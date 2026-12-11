@@ -54,10 +54,9 @@ export const liveRuns = (item: OpenItemPresentation): number => (item.tree?.runn
 const stateWords = (item: OpenItemPresentation): string =>
   [STATUS[item.status], liveRuns(item) ? `${liveRuns(item)} active` : ""].filter(Boolean).join(" · ");
 
-/** A row's topic dot, the bar's lead's too, carrying the item's state in its shape, never its colour: it breathes while
- *  a run is in flight, rings amber while it waits on you, wears a red badge once its run failed with none left, holds
- *  still otherwise. A snapshot's (`/status`) runs are not live, so its active dot is the still ring reduced motion shows. */
-export function paintDot(dot: HTMLElement, item: OpenItemPresentation, snapshot = false): void {
+/** A row's topic dot, the bar's lead's too: filled in the topic's colour, its state a still ring in the status colours —
+ *  sky while a run is in flight, amber while it waits on you, red once its run failed with none left, none otherwise. */
+export function paintDot(dot: HTMLElement, item: OpenItemPresentation): void {
   const state = waitsOnYou(item.status) ? "waiting"
     : liveRuns(item) || item.status === "running" || item.status === "queued" ? "active"
     : item.status === "stopped" ? "failed" : null;
@@ -65,7 +64,6 @@ export function paintDot(dot: HTMLElement, item: OpenItemPresentation, snapshot 
   dot.style.background = item.key.startsWith("item:") ? topicColour(item.problem) : "var(--color-neutral-400)";
   if (state) dot.dataset.state = state;
   else delete dot.dataset.state;
-  dot.toggleAttribute("data-still", snapshot);
 }
 
 const OPENS_SESSION = "Opens its session";
@@ -118,7 +116,7 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
     if (!a.reopen) reopen.remove();
     else if (reopen.parentElement !== column) column.append(reopen);
     reopen.onclick = a.reopen ?? null;
-    paintDot(dot, item, a.grouped);
+    paintDot(dot, item);
     dot.title = a.grouped ? STATUS[item.status] : stateWords(item);
     main.setAttribute("aria-label", [item.title, stateWords(item), item.expected ?? "", leaves ? OPENS_SESSION.toLowerCase() : ""].filter(Boolean).join(" · "));
     if (to.session && to.session === a.currentId) main.setAttribute("aria-current", "page");

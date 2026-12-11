@@ -140,7 +140,7 @@ it("lists the items, then the rows no item holds under their own head, short tit
   const phrase = (key: string) => item(key).querySelector(".open-item-phrase")!.textContent;
   expect(phrase("item:原始完整问题")).toBe("是否合并？");
   expect(phrase("item:auth")).toBe("实现中");
-  // The state is the topic dot's shape, no mark of its own and no count: active, waiting on you, failed, or plain.
+  // The state is the topic dot's ring, no mark of its own and no count: active, waiting on you, failed, or plain.
   expect(["item:原始完整问题", "item:merged", "item:gone", "item:auth", "session:free", "run:q", "session:queued"].map((k) => dot(k).dataset.state))
     .toEqual(["waiting", undefined, "failed", "active", "waiting", "active", "active"]);
   expect([dot("item:merged").title, dot("item:gone").title]).toEqual(["wrapping up", "failed"]);
@@ -528,8 +528,6 @@ it("says an item's runs in flight in its dot's tooltip and shape, no count on it
   expect(["item:idle", "item:retried", "item:one", "item:lined", "item:asks"].map((k) => [dot(k).dataset.state, dot(k).textContent, dot(k).getAttribute("title")]))
     .toEqual([[undefined, "", "wrapping up"], ["active", "", "failed · 1 active"], ["active", "", "in progress · 1 active"], ["active", "", "in progress · 2 active"],
       ["waiting", "", "waiting on you · 2 active"]]);
-  // A live row's dot breathes; only a snapshot's holds still.
-  expect(["item:idle", "item:retried", "item:one"].map((k) => dot(k).hasAttribute("data-still"))).toEqual([false, false, false]);
   expect(item("item:idle").querySelector(".session-open")!.title).toContain("3 runs behind this item, 0 active");
   // The dot is part of the row's one control; nothing under the row.
   expect(dot("item:lined").parentElement).toBe(item("item:lined").querySelector(".session-open"));

@@ -411,20 +411,15 @@ main:has(#queue-panel:not(.hidden)) #fabs { margin-bottom: 10px; }
 .open-item-dot { margin-top: 0.34375rem; }
 .open-item-phrase { margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .open-item-phrase:empty { display: none; }
-/* A topic dot's state is its shape, its colour the topic's (open-items.ts `paintDot`), the bar's lead's too: active
-   breathes — the one thing that moves while work runs — or, under reduced motion and in a snapshot, holds a still
-   ring; waiting rings amber; failed wears a red corner badge; anything else is the plain dot. */
-.topic-dot { position: relative; }
-.topic-dot[data-state="waiting"] { outline: 1.5px solid var(--color-amber-500); outline-offset: 1.5px; }
-.topic-dot[data-state="failed"]::after {
-  content: ""; position: absolute; top: -2px; right: -3px; width: 5px; height: 5px; border-radius: 9999px; background: var(--color-red-500);
-}
-/* A running dot holds still: an endless pulse repaints the page for as long as the work runs. */
-.running-dot, .topic-dot[data-state="active"] { outline: 1px solid var(--color-neutral-500); outline-offset: 2px; }
-@media (prefers-reduced-motion: no-preference) {
-  .topic-dot[data-state="active"]:not([data-still]) { outline: none; animation: dot-breathe 2.4s ease-in-out infinite; }
-}
-@keyframes dot-breathe { 50% { opacity: 0.35; } }
+/* A topic dot's fill is its topic (open-items.ts `paintDot`), the bar's lead's too; its state one still ring in the
+   status colours: sky active, amber waiting on you, red failed, none otherwise. The offset is the gap between fill and
+   ring, transparent so it is whatever surface the dot sits on (row plate, hover, current, card) and a same-hue fill
+   stays apart from its ring. */
+.topic-dot[data-state] { outline: 1.5px solid var(--dot-ring); outline-offset: 1.5px; }
+.topic-dot[data-state="active"] { --dot-ring: var(--color-sky-500); }
+.topic-dot[data-state="waiting"] { --dot-ring: var(--color-amber-500); }
+.topic-dot[data-state="failed"] { --dot-ring: var(--color-red-500); }
+.running-dot { outline: 1px solid var(--color-neutral-500); outline-offset: 2px; }
 /* With a mouse the ⋯ floats over the row's right end on hover or focus, and while its menu is open, the text under it
    fading out rather than reflowing, so the title neither moves nor loses width otherwise. */
 @media (hover: hover) and (pointer: fine) {

@@ -77,7 +77,7 @@ it("replays fixed status rows as one control each, titled by the problem, the ru
   chat.renderSnapshot([{ role: "system", text: "compact original text", origin }], "idle", []);
   expect(card().textContent).toContain("Waiting on you · 1");
   expect(card().querySelector(".open-item-phrase")!.textContent).toBe("merge only this branch?");
-  // The state is the topic dot's shape, as in the sidebar; the metadata is the tooltip's.
+  // The state is the topic dot's ring, as in the sidebar; the metadata is the tooltip's.
   expect(card().querySelector(".open-item-dot")!.dataset.state).toBe("waiting");
   expect(card().querySelector(".open-item")!.querySelectorAll("button").length).toBe(1);
   expect(card().querySelector(".open-item-title")!.textContent).toBe("original problem");
@@ -96,12 +96,12 @@ it("replays fixed status rows as one control each, titled by the problem, the ru
   expect(isOpenItemsSnapshot(stored)).toBe(true);
   chat.appendSystemInput("stored status", { kind: "chat-command", command: "status", statusSnapshot: stored });
   expect(card().querySelector(".open-item")!.querySelectorAll("button").length).toBe(1);
-  // Every row's dot has its shape, a snapshot's active one still, no count, its word the tooltip.
+  // Every row's dot has its state's ring, no count, its word the tooltip.
   const others = (["running", "queued", "wrapping up", "stopped"] as const).map((status) =>
     openItemPresentation({ problem: status, title: status, stage: "", runs: [], status, ...(status === "running" ? { tree: { runs: 3, running: 2, queued: 0 } } : {}) }, 0));
   chat.appendSystemInput("status", { kind: "chat-command", command: "status", statusSnapshot: { version: 1, items: others } });
-  expect([...card().querySelectorAll(".open-item-dot")].map((m) => [m.dataset.state, m.hasAttribute("data-still"), m.textContent, m.title]))
-    .toEqual([["active", true, "", "in progress"], ["active", true, "", "queued"], [undefined, true, "", "wrapping up"], ["failed", true, "", "failed"]]);
+  expect([...card().querySelectorAll(".open-item-dot")].map((m) => [m.dataset.state, m.textContent, m.title]))
+    .toEqual([["active", "", "in progress"], ["active", "", "queued"], [undefined, "", "wrapping up"], ["failed", "", "failed"]]);
   vi.restoreAllMocks();
 });
 
