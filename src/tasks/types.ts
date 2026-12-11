@@ -341,8 +341,8 @@ export interface OpenItem {
   /** The chain the item belongs to: on every row `TaskService.openItems` answers. */
   chain?: ItemChain;
   /** Its whole run tree counted — every run of its sessions and every run they launched, a lead's
-   *  workers (`TaskStore.treeCounts`) — how many of those are running and queued, and `lead` when one of its sessions is a lead;
-   *  `live` the running ones, oldest first. */
+   *  workers (`TaskStore.treeCounts`) — how many of those are running and queued, each run once however many of its sessions hold it,
+   *  and `lead` when one of its sessions is a lead; `live` the running ones, oldest first. */
   tree?: { runs: number; running: number; queued: number; lead?: true; live: LiveRun[] };
 }
 

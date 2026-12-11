@@ -63,5 +63,4 @@ Left open by the review, none blocking:
 
 - A menu opened over the drawer is appended to `body`, outside the rail's `aria-modal` (`menu.ts`); no screen reader was run.
 - On a coarse pointer the `● N` mark and the ⋯ take two 44px columns for the row's whole height: at 390px the text column is 198px.
-- `treeOf` dedupes `running` across an item's sessions but still sums `runs` and `queued` (`tasks/open-items.ts`).
 - Unverified: Safari and iOS, real safe-area insets, a screen reader, `treeCounts` on a production-size ledger.

@@ -93,22 +93,14 @@ export function openItems<C extends { id: string; members: string[] }>(store: Op
   const leadOf = (r: OpenRun) => (r.state !== NOT_IN_LEDGER && r.targetSessionId && leads.has(r.targetSessionId) ? r.targetSessionId : null);
   const shown = new Set(listed.flatMap((r) => leadOf(r) ?? []));
   const counts = shown.size ? store.workerCounts([...shown]) : new Map<string, Record<TaskRunState, number>>();
-  // Every item's tree in one read too; a run with no session (a bash run, a fresh one queued) is its own tree.
-  const held = [...new Set(each.flatMap(({ items }) => items.flatMap((i) => i.runs.flatMap((r) => (r.state !== NOT_IN_LEDGER && r.targetSessionId ? [r.targetSessionId] : [])))))];
-  type Tree = NonNullable<OpenItem["tree"]>;
-  const trees = held.length ? store.treeCounts(held) : new Map<string, Tree>();
-  const treeOf = (runs: readonly OpenRun[]): Tree => {
-    const tree = runs.reduce<Tree>((sum, r) => {
-      if (r.state === NOT_IN_LEDGER) return sum;
-      const running = r.state === "running";
-      const own = r.targetSessionId ? trees.get(r.targetSessionId)
-        : { runs: 1, running: running ? 1 : 0, queued: r.state === "queued" ? 1 : 0, live: running ? [{ runId: r.runId, name: r.name, targetSessionId: null, startedAt: inFlight.find((w) => w.id === r.runId)?.startedAt ?? r.queuedAt }] : [] };
-      return own ? { ...sum, runs: sum.runs + own.runs, running: sum.running + own.running, queued: sum.queued + own.queued, live: [...sum.live, ...own.live] } : sum;
-    }, { runs: 0, running: 0, queued: 0, live: [], ...(runs.some(leadOf) ? { lead: true as const } : {}) });
-    // Two of an item's sessions may share a run: one sub-row each and counted once, oldest first across them.
-    const live = tree.live.filter((l, i, all) => all.findIndex((o) => o.runId === l.runId) === i).sort((a, b) => a.startedAt - b.startedAt);
-    return { ...tree, running: live.length, live };
-  };
+  // Every item's tree in one read too, a run two of its sessions share counted once; a run with no session (a bash run,
+  // a fresh one queued) is its own tree.
+  const all = each.flatMap(({ items }) => items);
+  const known = (runs: readonly OpenRun[]) => runs.filter((r) => r.state !== NOT_IN_LEDGER);
+  const held = all.map((i) => ({ sessions: [...new Set(known(i.runs).flatMap((r) => r.targetSessionId ?? []))],
+    runIds: known(i.runs).flatMap((r) => (r.targetSessionId ? [] : [r.runId])) }));
+  const counted = held.some((i) => i.sessions.length || i.runIds.length) ? store.treeCounts(held) : [];
+  const trees = new Map(all.map((i, k) => [i, counted[k] ?? { runs: 0, running: 0, queued: 0, live: [] }]));
   // A lead's turn ends once it launched its workers: while they run, the oldest of them with a usual time stands for the lead.
   const treeUsual = (r: OpenRun): number | undefined => {
     const lead = leadOf(r);
@@ -138,7 +130,7 @@ export function openItems<C extends { id: string; members: string[] }>(store: Op
       const rated = { ...i, runs: i.runs.map(joined) };
       const title = i.runs.map((r) => titles.get(r.targetSessionId ?? "")).find(Boolean);
       const designSessionId = i.runs.find((r) => r.targetSessionId && awaiting.has(r.targetSessionId))?.targetSessionId;
-      const tree = treeOf(i.runs);
+      const tree = { ...trees.get(i)!, ...(i.runs.some(leadOf) ? { lead: true as const } : {}) };
       return { ...rated, ...openStatus(rated, session), ...(title ? { title } : {}), ...(designSessionId ? { designSessionId } : {}), ...(tree.runs ? { tree } : {}) };
     }),
     unlisted: unlisted.map(joined),

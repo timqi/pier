@@ -189,28 +189,33 @@ export class TaskStore {
     return counts;
   }
 
-  /** Each of `sessionIds`' run tree in one call: counted as `runTree` lists one; `live` its running runs, oldest first. */
-  treeCounts(sessionIds: string[]): Map<string, { runs: number; running: number; queued: number; live: LiveRun[] }> {
-    const counts = new Map(sessionIds.map((id) => [id, { runs: 0, running: 0, queued: 0, live: [] as LiveRun[] }]));
-    const lines = sessionIds.map((id) => [id, this.lineage(id)] as const);
-    const all = JSON.stringify([...new Set(lines.flatMap(([, line]) => line))]);
+  /** Each item's run tree in one call — its `sessions`' trees, as `runTree` lists one, and the session-less runs it names,
+   *  `runIds` — each run counted once however many of them hold it; `live` its running runs, oldest first. */
+  treeCounts(items: { sessions: string[]; runIds: string[] }[]): { runs: number; running: number; queued: number; live: LiveRun[] }[] {
+    const lineages = new Map([...new Set(items.flatMap((i) => i.sessions))].map((id) => [id, this.lineage(id)]));
+    const trees = items.map((i) => ({ line: new Set(i.sessions.flatMap((id) => lineages.get(id)!)), runIds: i.runIds, count: { runs: 0, running: 0, queued: 0, live: [] as LiveRun[] } }));
+    const holds = (t: (typeof trees)[number], target: string | null, by: string | null, id: string | null): boolean =>
+      t.line.has(target ?? "") || t.line.has(by ?? "") || t.runIds.includes(id ?? "");
+    const all = JSON.stringify([...new Set([...lineages.values()].flat())]);
+    const named = JSON.stringify(items.flatMap((i) => i.runIds));
+    // A named run is grouped alone, so the item naming it counts it once whether or not one of its sessions launched it.
     for (const r of this.sql(`
       SELECT json_extract(json, '$.targetSessionId') AS target, json_extract(json, '$.invokedBySessionId') AS by,
+        CASE WHEN id IN (SELECT value FROM json_each(?)) THEN id END AS named,
         CASE WHEN state IN ('running', 'queued') THEN state END AS live, COUNT(*) AS n
-      FROM task_runs WHERE ${TREE} GROUP BY target, by, live
-    `).all(all, all) as unknown as { target: string | null; by: string | null; live: "running" | "queued" | null; n: number }[]) {
-      for (const [id, line] of lines) {
-        if (!line.includes(r.target ?? "") && !line.includes(r.by ?? "")) continue;
-        const count = counts.get(id)!;
-        count.runs += r.n;
-        if (r.live) count[r.live] += r.n;
+      FROM task_runs WHERE ${TREE} OR id IN (SELECT value FROM json_each(?)) GROUP BY target, by, named, live
+    `).all(named, all, all, named) as unknown as { target: string | null; by: string | null; named: string | null; live: "running" | "queued" | null; n: number }[]) {
+      for (const t of trees) {
+        if (!holds(t, r.target, r.by, r.named)) continue;
+        t.count.runs += r.n;
+        if (r.live) t.count[r.live] += r.n;
       }
     }
-    for (const r of this.#many<TaskRun>(`SELECT json FROM task_runs WHERE ${TREE} AND state = 'running' ORDER BY coalesce(json_extract(json, '$.startedAt'), queued_at), rowid`, all, all)) {
+    for (const r of this.#many<TaskRun>(`SELECT json FROM task_runs WHERE (${TREE} OR id IN (SELECT value FROM json_each(?))) AND state = 'running' ORDER BY coalesce(json_extract(json, '$.startedAt'), queued_at), rowid`, all, all, named)) {
       const live = { runId: r.id, name: r.context.definition.name, targetSessionId: r.targetSessionId, startedAt: r.startedAt ?? r.queuedAt };
-      for (const [id, line] of lines) if (line.includes(r.targetSessionId ?? "") || line.includes(r.invokedBySessionId ?? "")) counts.get(id)!.live.push(live);
+      for (const t of trees) if (holds(t, r.targetSessionId, r.invokedBySessionId, r.id)) t.count.live.push(live);
     }
-    return counts;
+    return trees.map((t) => t.count);
   }
 
   /** The runs behind `sessionIds`' items, newest first: every run targeting one of them or a session it

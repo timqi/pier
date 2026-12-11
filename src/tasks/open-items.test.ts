@@ -54,13 +54,13 @@ function rig() {
   const workerReads: string[][] = [];
   const titleReads: string[][] = [];
   const sharedReads: string[] = [];
-  const treeReads: string[][] = [];
+  const treeReads: Parameters<TaskStore["treeCounts"]>[0][] = [];
   const reads: OpenItemReads = {
     creationTitles: (ids) => { titleReads.push(ids); return store.creationTitles(ids); },
     getRun: (id) => store.getRun(id),
     goalOf: (id) => store.goalOf(id),
     itemRun: (id) => store.itemRun(id),
-    treeCounts: (ids) => { treeReads.push(ids); return store.treeCounts(ids); },
+    treeCounts: (items) => { treeReads.push(items); return store.treeCounts(items); },
     latestRunForTarget: (id) => store.latestRunForTarget(id),
     inFlightRuns: () => { sharedReads.push("inFlightRuns"); return store.inFlightRuns(); },
     leads: () => { sharedReads.push("leads"); return store.leads(); },
@@ -242,7 +242,7 @@ describe("the open items", () => {
     ] });
     expect(fix!.tree!.live).toEqual([{ runId: "solo", name: "solo", targetSessionId: "s1", startedAt: 9 }]);
     // Every item's tree in one read.
-    expect(r.treeReads).toEqual([["lead2", "s1"]]);
+    expect(r.treeReads).toEqual([[{ sessions: ["lead2"], runIds: ["bash"] }, { sessions: ["s1"], runIds: [] }]]);
     // A stored `/status` snapshot keeps the counts its card draws, not the running runs the live sidebar lists.
     expect(openItemsStatus(r.list(), r.now).snapshot.items[0]!.tree).toEqual({ runs: 7, running: 3, queued: 1, lead: true });
     const tree = itemRunTree(r.store, ["w1", "bash"]);
@@ -251,11 +251,13 @@ describe("the open items", () => {
       ["bash", "running", false], ["w3", "queued", true], ["w2", "running", true], ["L2", "running", false], ["L1b", "succeeded", false], ["w1", "succeeded", true], ["L1", "succeeded", false],
     ]);
     expect(itemRunTree(r.store, ["gone"])).toEqual({ runs: [], total: 0, running: 0 });
-    // An item naming a run and the one that launched it: both sessions' trees hold the launched run, one sub-row and counted once.
-    r.save(saved("p", { targetSessionId: "sp", queuedAt: 11, startedAt: 11 }), saved("c", { invokedBySessionId: "sp", targetSessionId: "sc", queuedAt: 12, startedAt: 12 }));
-    r.item("pair", "", ["p", "c"], 3);
+    // An item naming a run and the ones it launched: the launcher's tree holds them too, each one sub-row and counted once —
+    // a run on the launched session, the one queued after it there and a session-less run.
+    r.save(saved("p", { targetSessionId: "sp", queuedAt: 11, startedAt: 11 }), saved("c", { invokedBySessionId: "sp", targetSessionId: "sc", queuedAt: 12, startedAt: 12 }),
+      saved("c2", { invokedBySessionId: "sp", targetSessionId: "sc", state: "queued", queuedAt: 13 }), saved("b", { invokedBySessionId: "sp", queuedAt: 14, startedAt: 14 }));
+    r.item("pair", "", ["p", "c", "b"], 3);
     const pair = r.list().items[2]!.tree!;
-    expect([pair.running, pair.live.map((l) => l.runId)]).toEqual([2, ["p", "c"]]);
+    expect([pair.runs, pair.running, pair.queued, pair.live.map((l) => l.runId)]).toEqual([4, 3, 1, ["p", "c", "b"]]);
   });
 
   // The sidebar menu's Stop: a lead's item stops the lead and its workers, a worker's the worker alone; finished runs and other items' stay.
