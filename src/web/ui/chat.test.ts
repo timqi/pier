@@ -76,11 +76,12 @@ it("replays fixed status rows as one control each, titled by the problem, the ru
   vi.spyOn(Date, "now").mockReturnValue(600_000);
   chat.renderSnapshot([{ role: "system", text: "compact original text", origin }], "idle", []);
   expect(card().textContent).toContain("Waiting on you · 1");
-  expect(card().querySelector(".open-item-stage")!.textContent).toBe("merge only this branch?");
-  expect(card().querySelector(".open-item-meta")!.textContent).toBe("elapsed 2m");
+  expect(card().querySelector(".open-item-phrase")!.textContent).toBe("merge only this branch?");
+  // The state is the topic dot's shape, as in the sidebar; the metadata is the tooltip's.
+  expect(card().querySelector(".open-item-dot")!.dataset.state).toBe("waiting");
   expect(card().querySelector(".open-item")!.querySelectorAll("button").length).toBe(1);
   expect(card().querySelector(".open-item-title")!.textContent).toBe("original problem");
-  expect(card().querySelector(".session-open")!.title).toBe("Stable title\nelapsed 2m");
+  expect(card().querySelector(".session-open")!.title).toBe("Stable title\nwaiting on you · merge only this branch?\nelapsed 2m");
   expect(isOpenItemsSnapshot({ version: 1, items: [{ ...p, runName: 7 }] })).toBe(false);
   card().querySelector(".session-open")!.onclick?.();
   expect(openItem).toHaveBeenCalledWith(p);
@@ -95,6 +96,12 @@ it("replays fixed status rows as one control each, titled by the problem, the ru
   expect(isOpenItemsSnapshot(stored)).toBe(true);
   chat.appendSystemInput("stored status", { kind: "chat-command", command: "status", statusSnapshot: stored });
   expect(card().querySelector(".open-item")!.querySelectorAll("button").length).toBe(1);
+  // Every row's dot has its shape, a snapshot's active one still, no count, its word the tooltip.
+  const others = (["running", "queued", "wrapping up", "stopped"] as const).map((status) =>
+    openItemPresentation({ problem: status, title: status, stage: "", runs: [], status, ...(status === "running" ? { tree: { runs: 3, running: 2, queued: 0 } } : {}) }, 0));
+  chat.appendSystemInput("status", { kind: "chat-command", command: "status", statusSnapshot: { version: 1, items: others } });
+  expect([...card().querySelectorAll(".open-item-dot")].map((m) => [m.dataset.state, m.hasAttribute("data-still"), m.textContent, m.title]))
+    .toEqual([["active", true, "", "in progress"], ["active", true, "", "queued"], [undefined, true, "", "wrapping up"], ["failed", true, "", "failed"]]);
   vi.restoreAllMocks();
 });
 
@@ -140,7 +147,7 @@ it("renders every card of a version-1 snapshot written with per-run details", ()
   expect(isOpenItemsSnapshot(statusSnapshot)).toBe(true);
   chat.renderSnapshot([{ role: "system", text: "old", origin: { kind: "chat-command", command: "status", statusSnapshot: statusSnapshot as OpenItemsSnapshot } }], "idle", []);
   expect(card().querySelectorAll(".open-item-title").map((t) => t.textContent)).toEqual(["one", "two"]);
-  expect(card().querySelector(".session-open")!.hasAttribute("title")).toBe(false);
+  expect(card().querySelector(".session-open")!.title).toBe("in progress");
 });
 
 /** A cause chip (`data-kind="system"` on the chip) and the detail it opens. */

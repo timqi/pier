@@ -9,7 +9,7 @@ import { closeMenu } from "./menu.js";
 import { setUnreadBadge } from "./notifications.js";
 import { chord, modalOpen } from "./shortcut.js";
 import { openItemPresentation } from "../../core/open-items.js";
-import { forgetUnfolded, liveRuns, openItemRow, paintStatus, stageLine } from "./open-items.js";
+import { liveRuns, openItemRow, paintDot, stageLine } from "./open-items.js";
 import { waitsOnYou } from "../../core/reply.js";
 import type { ChainMember, LeadPhase, OpenItemPresentation, OpenItemTarget, SessionState } from "../../core/types.js";
 import type { OpenItem, OpenItems, OpenRun } from "../../tasks/types.js";
@@ -242,7 +242,7 @@ function rowsOf({ ordered, chainOf }: Listed): { items: HTMLElement[]; loose: HT
       currentId: deps.currentId(),
       openItem: (target) => { leave(); deps.openItem(target, chain?.id); },
       menu: { view: (problem) => toView(problem, chain?.id),
-        ...(chain ? { markDone: (problem: string) => void closeItem(problem, chain.id),
+        ...(chain ? { markDone: (item: OpenItemPresentation) => closeItem(item, chain.id),
           stop: (item: OpenItemPresentation) => void stopItem(item, chain.id) } : {}) },
       tag: chainTag(chain),
       ...(chain?.archived ? { reopen: () => { leave(); deps.reopen(chain.id, p.problem); } } : {}),
@@ -302,7 +302,6 @@ export function renderDrawer(): void {
   if (key === drawn) return;
   drawn = key;
   const got = listed(Date.now());
-  if (deps.open()) forgetUnfolded(new Set(got.chainOf.keys()));
   // A dropped Close's Undo that holds the focus: read before its row goes.
   const left = got.dropped.map(focusedRow).find((at) => at >= 0);
   // A row waiting on its Close is no longer what the bar leads with or counts.
@@ -344,7 +343,7 @@ function fillRail(): void {
   railSessions.classList.toggle("hidden", !railLooseRows.length);
 }
 
-/** The most urgent row's status glyph and the row count; the tooltip names that row. */
+/** The most urgent row's dot and the row count; the tooltip names that row. */
 function paintLead(): void {
   const p = ordered[0];
   lead.classList.toggle("hidden", !p);
@@ -352,7 +351,7 @@ function paintLead(): void {
   if (!p) return;
   const ready = sidebarReady();
   lead.toggleAttribute("disabled", !ready);
-  paintStatus(leadState, p, false);
+  paintDot(leadState, p);
   leadCount.textContent = String(ordered.length);
   lead.title = `${ordered.length} open — ${p.title}${p.runName ? ` (${p.runName})` : ""} — ${stageLine(p)}${ready ? "" : deps.listFailed() ? "\nCould not load the sidebar — retrying" : "\nLoading the sidebar…"}`;
   lead.setAttribute("aria-label", `Status: ${lead.title}`);
@@ -376,10 +375,14 @@ const toView = (problem: string, chain?: string): void => { leave(); deps.itemVi
 const announcer = h("p", "sr-only");
 announcer.setAttribute("role", "status");
 
-/** Deferred: the row reads `Closed — Undo` and nothing is sent until its timer ends, or the page hides. */
-function closeItem(problem: string, chain: string): void {
+/** Asked first while any of its runs is live, which it stops at once: an Undo gives the item back, not its runs.
+ *  The Close itself is deferred: the row reads `Closed — Undo` and nothing is sent until its timer ends, or the page hides. */
+function closeItem(item: OpenItemPresentation, chain: string): void {
+  const { problem } = item;
   const key = itemKey(problem, chain);
   if (pending.has(key)) return;
+  const live = liveRuns(item);
+  if (live && !window.confirm(stopQuestion(`Mark ${item.title} done?`, item))) return;
   const focused = focusedRow(key) >= 0;
   pending.set(key, { problem, chain, timer: setTimeout(() => void sendClose(key), UNDO_MS) });
   railError = null;
@@ -387,6 +390,14 @@ function closeItem(problem: string, chain: string): void {
   if (focused) undoNodes.get(key)?.querySelector("button")?.focus({ preventScroll: true });
   if (!announcer.isConnected) document.body.append(announcer);
   announcer.textContent = `${problem} closed \u2014 Undo for ${UNDO_MS / 1000} seconds.`;
+  // Its runs ended while it asked is what the stop is for: their 409 is no refusal.
+  if (live) void stopRuns(item, chain, 409).then((refusal) => {
+    if (refusal === undefined) return;
+    // Its runs still going, the item is not done: a Close still waiting is dropped with them, the row back under the refusal.
+    const close = pending.get(key);
+    if (close) { clearTimeout(close.timer); pending.delete(key); renderDrawer(); }
+    refusedOn(key, refusal);
+  });
 }
 
 function undoClose(key: string): void {
@@ -435,19 +446,28 @@ function refusedOn(key: string, refusal: string): void {
   if (!said.getClientRects().length) openSidebar(document.activeElement, () => (sidebarDocked() ? null : said));
 }
 
-/** Asked first: every queued or running run of the item's tree is cancelled, a lead's workers with it. The row's
- *  status follows from `task-run-changed`; only a refusal is said here. */
-async function stopItem(item: OpenItemPresentation, chain: string): Promise<void> {
+/** Stop's and Mark done's question: the runs that will be cancelled, a lead's workers named. */
+function stopQuestion(ask: string, item: OpenItemPresentation): string {
   const live = liveRuns(item);
   const runs = live === 1 ? "1 run" : `${live} runs`;
-  const asked = item.tree?.lead
-    ? `Stop ${item.title}? Its lead and every worker it launched will be cancelled \u2014 ${runs}.`
-    : `Stop ${item.title}? Its ${live === 1 ? "run" : runs} will be cancelled.`;
-  if (!window.confirm(asked)) return;
+  return item.tree?.lead
+    ? `${ask} Its lead and every worker it launched will be cancelled \u2014 ${runs}.`
+    : `${ask} Its ${live === 1 ? "run" : runs} will be cancelled.`;
+}
+
+/** Every queued or running run of the item's tree cancelled, a lead's workers with it; the refusal, if any. The row's
+ *  status follows from `task-run-changed`. */
+function stopRuns(item: OpenItemPresentation, chain: string, already?: number): Promise<string | undefined> {
   // Filled directly: the render is keyed on the rows, which a Stop does not change.
   railError = null;
   fillRail();
-  const refusal = await refused(`/api/continuous/items/${encodeURIComponent(chain)}/${encodeURIComponent(item.problem)}/stop`, "POST", "Could not stop the item");
+  return refused(`/api/continuous/items/${encodeURIComponent(chain)}/${encodeURIComponent(item.problem)}/stop`, "POST", "Could not stop the item", false, already);
+}
+
+/** Asked first; only a refusal is said here. */
+async function stopItem(item: OpenItemPresentation, chain: string): Promise<void> {
+  if (!window.confirm(stopQuestion(`Stop ${item.title}?`, item))) return;
+  const refusal = await stopRuns(item, chain);
   if (refusal !== undefined) refusedOn(item.key, refusal);
 }
 

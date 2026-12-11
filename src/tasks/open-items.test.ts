@@ -216,7 +216,7 @@ describe("the open items", () => {
   });
 
   // An item's row counts its whole tree, and its view lists it: the lead's callbacks in every session it ran in, and its workers.
-  it("counts and lists an item's run tree: a lead's runs across its handoff and every worker, with their states and its running ones", () => {
+  it("counts and lists an item's run tree: a lead's runs across its handoff and every worker, with their states", () => {
     const r = rig();
     const handoff = { fromSessionId: "lead1", reason: "the supervisor passed --fresh", prompt: "go on" };
     r.save(
@@ -234,16 +234,12 @@ describe("the open items", () => {
     r.item("feature", "", ["w1", "bash"], 2);
     r.item("fix", "", ["solo"], 1);
     const [feature, fix] = r.list().items;
-    // Running only, oldest start first — a run not started yet by its queue time, a run with no session as itself, from its own start.
-    expect(feature!.tree).toEqual({ runs: 7, running: 3, queued: 1, lead: true, live: [
-      { runId: "w2", name: "build", targetSessionId: "ws2", startedAt: 7 },
-      { runId: "bash", name: "bash", targetSessionId: null, startedAt: 8 },
-      { runId: "L2", name: "L2", targetSessionId: "lead2", startedAt: 10 },
-    ] });
-    expect(fix!.tree!.live).toEqual([{ runId: "solo", name: "solo", targetSessionId: "s1", startedAt: 9 }]);
+    // A run with no session counts as itself.
+    expect(feature!.tree).toEqual({ runs: 7, running: 3, queued: 1, lead: true });
+    expect(fix!.tree).toEqual({ runs: 1, running: 1, queued: 0 });
     // Every item's tree in one read.
     expect(r.treeReads).toEqual([[{ sessions: ["lead2"], runIds: ["bash"] }, { sessions: ["s1"], runIds: [] }]]);
-    // A stored `/status` snapshot keeps the counts its card draws, not the running runs the live sidebar lists.
+    // A stored `/status` snapshot keeps the counts its card draws.
     expect(openItemsStatus(r.list(), r.now).snapshot.items[0]!.tree).toEqual({ runs: 7, running: 3, queued: 1, lead: true });
     const tree = itemRunTree(r.store, ["w1", "bash"]);
     expect([tree.total, tree.running]).toEqual([7, 3]);
@@ -251,13 +247,13 @@ describe("the open items", () => {
       ["bash", "running", false], ["w3", "queued", true], ["w2", "running", true], ["L2", "running", false], ["L1b", "succeeded", false], ["w1", "succeeded", true], ["L1", "succeeded", false],
     ]);
     expect(itemRunTree(r.store, ["gone"])).toEqual({ runs: [], total: 0, running: 0 });
-    // An item naming a run and the ones it launched: the launcher's tree holds them too, each one sub-row and counted once —
+    // An item naming a run and the ones it launched: the launcher's tree holds them too, each counted once —
     // a run on the launched session, the one queued after it there and a session-less run.
     r.save(saved("p", { targetSessionId: "sp", queuedAt: 11, startedAt: 11 }), saved("c", { invokedBySessionId: "sp", targetSessionId: "sc", queuedAt: 12, startedAt: 12 }),
       saved("c2", { invokedBySessionId: "sp", targetSessionId: "sc", state: "queued", queuedAt: 13 }), saved("b", { invokedBySessionId: "sp", queuedAt: 14, startedAt: 14 }));
     r.item("pair", "", ["p", "c", "b"], 3);
     const pair = r.list().items[2]!.tree!;
-    expect([pair.runs, pair.running, pair.queued, pair.live.map((l) => l.runId)]).toEqual([4, 3, 1, ["p", "c", "b"]]);
+    expect([pair.runs, pair.running, pair.queued]).toEqual([4, 3, 1]);
     // A second item on one of those sessions counts it too, and a probe that found nothing, named by a third, is that item's alone:
     // each row's total and what its Stop cancels are the item view's and the Stop's own.
     r.save(saved("n", { invokedBySessionId: "sp", state: "succeeded", matched: false, queuedAt: 15, finishedAt: 15 }));
@@ -312,8 +308,7 @@ describe("the open items", () => {
     expect([tree.runs.length, tree.runs[0]!.runId, tree.total, tree.running]).toEqual([200, "s249", 250, 3]);
     // Stop's runs go past the list's cap: the running ones are the oldest.
     expect(itemUnfinished(r.store, ["s0"]).map((x) => x.id).sort()).toEqual(["s0", "s1", "s2"]);
-    expect(r.list().items[0]!.tree).toMatchObject({ runs: 250, running: 3, queued: 0 });
-    expect(r.list().items[0]!.tree!.live.map((l) => l.runId)).toEqual(["s0", "s1", "s2"]);
+    expect(r.list().items[0]!.tree).toEqual({ runs: 250, running: 3, queued: 0 });
   });
 
   // An answered result's item is found by its session: the item may hold an older run of it, or of a session its lead continued.

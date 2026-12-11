@@ -100,7 +100,7 @@ export function openItems<C extends { id: string; members: string[] }>(store: Op
   const held = all.map((i) => ({ sessions: [...new Set(known(i.runs).flatMap((r) => r.targetSessionId ?? []))],
     runIds: known(i.runs).flatMap((r) => (r.targetSessionId ? [] : [r.runId])) }));
   const counted = held.some((i) => i.sessions.length || i.runIds.length) ? store.treeCounts(held) : [];
-  const trees = new Map(all.map((i, k) => [i, counted[k] ?? { runs: 0, running: 0, queued: 0, live: [] }]));
+  const trees = new Map(all.map((i, k) => [i, counted[k] ?? { runs: 0, running: 0, queued: 0 }]));
   // A lead's turn ends once it launched its workers: while they run, the oldest of them with a usual time stands for the lead.
   const treeUsual = (r: OpenRun): number | undefined => {
     const lead = leadOf(r);
@@ -220,8 +220,6 @@ export function revivedItems(store: Pick<TaskStore, "itemHistory" | "itemSession
 export const staleNote = (stale: readonly { runId: string; problem: string }[]): string =>
   `[Pier: ${stale.map((s) => `run ${s.runId} ended; open item "${s.problem}" still has its old stage`).join("; ")}. Close it with <done>, or <open> it again with a stage saying waiting on you.]`;
 
-const counted = ({ live: _live, ...tree }: NonNullable<OpenItem["tree"]>) => tree;
-
 /** Complete identities for the model; compact text and Web history share the same presentation.
  *  `unmatched`: `<done>` keys that closed nothing, named in the seed so the head resends the full key. */
 export function openItemsStatus(open: OpenItems, now: number, unmatched: readonly string[] = []): OpenItemsStatus {
@@ -231,8 +229,7 @@ export function openItemsStatus(open: OpenItems, now: number, unmatched: readonl
   const runLabel = (r: OpenRun) => `run ${r.runId}${r.targetSessionId ? ` · session ${r.targetSessionId}` : ""}`;
   const owed = open.items.length ? unmatched : [];
   const snapshot = { version: 1 as const, items: [
-    // A snapshot's card draws the tree's counts; its running runs are the live sidebar's alone.
-    ...open.items.map(({ tree, ...i }) => openItemPresentation(tree ? { ...i, tree: counted(tree) } : i, now)),
+    ...open.items.map((i) => openItemPresentation(i, now)),
     ...unlisted.map((i) => ({ ...openItemPresentation(i, now, `run:${i.runs[0]!.runId}`), direct: true })),
   ], ...(owed.length ? { unmatched: [...owed] } : {}) };
   // The full problem is the key the head's `<done>` names; a run in no item is listed apart, never in a key's place.

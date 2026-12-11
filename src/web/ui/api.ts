@@ -203,16 +203,18 @@ export async function mustGetJson<T>(
 }
 
 /** A bodiless POST or DELETE where the only answer worth having is the
- *  sentence for a refusal; never rejects. */
+ *  sentence for a refusal; never rejects. `already` is a status that says the
+ *  outcome asked for holds anyway, so it is no refusal. */
 export async function refused(
   url: string,
   method: "POST" | "DELETE",
   fallback: string,
   keepalive = false,
+  already?: number,
 ): Promise<string | undefined> {
   try {
     const res = await fetch(url, keepalive ? { method, keepalive } : { method });
-    return res.ok ? undefined : await failure(res, fallback);
+    return res.ok || res.status === already ? undefined : await failure(res, fallback);
   } catch (err) {
     return `${fallback}: ${String(err)}`;
   }

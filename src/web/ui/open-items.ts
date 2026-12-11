@@ -1,43 +1,42 @@
 // The open-item row used by the sidebar, its lead in the bar and fixed command cards.
 
-import { Check, CircleAlert, Clock, Ellipsis, X, type IconNode } from "lucide";
-import { openItemDestination, openItemGroups, since, UNMATCHED_DONE } from "../../core/open-items.js";
+import { Ellipsis } from "lucide";
+import { openItemDestination, openItemGroups, UNMATCHED_DONE } from "../../core/open-items.js";
 import { waitsOnYou } from "../../core/reply.js";
-import type { LiveRun, OpenItemPresentation, OpenItemsSnapshot, OpenItemTarget } from "../../core/types.js";
-import { h } from "./dom.js";
+import type { OpenItemPresentation, OpenItemsSnapshot, OpenItemTarget } from "../../core/types.js";
+import { h, onHold } from "./dom.js";
 import { icon } from "./icons.js";
 import { closeMenu, openMenu, type MenuItem } from "./menu.js";
+import { eatNextClick } from "./row-gestures.js";
 import { topicColour } from "./topics.js";
-import { runningDot } from "./turn-activity.js";
 
 interface Actions {
   openItem: (target: OpenItemTarget) => void;
   currentId?: string | null;
   grouped?: boolean;
-  /** A live row's (the sidebar's), giving an item row its ⋯: the menu's Item view, Mark done,
-   *  and Stop — the item's queued and running runs, a lead's with its workers. */
-  menu?: { view: (problem: string) => void; markDone?: (problem: string) => void; stop?: (item: OpenItemPresentation) => void };
+  /** A live row's (the sidebar's), giving an item row its ⋯: the menu's Item view, Mark done — which stops its runs
+   *  too — and Stop, the item's queued and running runs, a lead's with its workers. */
+  menu?: { view: (problem: string) => void; markDone?: (item: OpenItemPresentation) => void; stop?: (item: OpenItemPresentation) => void };
   /** The sidebar's: the bot a row of another bot belongs to, its chip in the bot's ramp. */
   tag?: { label: string; accent?: string; face: HTMLElement };
   /** An archived chain's row: unarchive it and open the item there. */
   reopen?: () => void;
 }
 
-/** A status's word, tone and glyph; running wears the still sky dot every run does.
- *  `stopped` is a run that failed, was cancelled or interrupted: the metadata names which. */
-const STATUS: Record<OpenItemPresentation["status"], { label: string; tone: string; glyph: IconNode | null }> = {
-  "waiting on you": { label: "waiting on you", tone: "text-amber-700", glyph: CircleAlert },
-  running: { label: "in progress", tone: "text-sky-700", glyph: null },
-  queued: { label: "queued", tone: "text-neutral-500", glyph: Clock },
-  "wrapping up": { label: "wrapping up", tone: "text-green-700", glyph: Check },
-  stopped: { label: "failed", tone: "text-red-600", glyph: X },
+/** A status's word, the mark's tooltip and the row's `aria-label`; `stopped` is a run that failed, was cancelled or interrupted. */
+const STATUS: Record<OpenItemPresentation["status"], string> = {
+  "waiting on you": "waiting on you",
+  running: "in progress",
+  queued: "queued",
+  "wrapping up": "wrapping up",
+  stopped: "failed",
 };
 
-/** The whole second line, the tooltip's: status word, then the stage as worded. */
+/** The status word, then the stage as worded: the tooltips'. */
 export const stageLine = (item: OpenItemPresentation): string =>
-  [STATUS[item.status].label, item.stage].filter(Boolean).join(" · ");
+  [STATUS[item.status], item.stage].filter(Boolean).join(" · ");
 
-/** The stage as one short phrase beside the status mark: a wait's place and age leave
+/** The stage as one short phrase, the row's second line: a wait's place and age leave
  *  (the tooltip keeps them) and the first clause stays, a question with its mark. */
 export function stagePhrase(item: OpenItemPresentation): string {
   const parts = item.stage.split(" · ");
@@ -47,25 +46,32 @@ export function stagePhrase(item: OpenItemPresentation): string {
   return (cut?.index ? rest.slice(0, cut.index) : rest) || (item.waitsIn ? "in the design session" : "");
 }
 
-/** The status mark: glyph and word in the status's tone; `labelled` false leaves the glyph.
- *  Only the tone is swapped, so the element keeps its own classes (the bar's lead its size). */
-export function paintStatus(el: HTMLElement, item: OpenItemPresentation, labelled = true): void {
-  const { label, tone, glyph } = STATUS[item.status];
-  el.classList.remove(...Object.values(STATUS).map((s) => s.tone));
-  el.classList.add("open-item-status", "inline-flex", "flex-none", "items-center", "gap-1", "font-medium", tone);
-  el.replaceChildren(glyph ? icon(glyph, "h-3 w-3") : runningDot(), ...(labelled ? [h("span", "status-label", label)] : []));
-}
+/** The one count of an item's runs wherever it is said — tooltips, Stop and Mark done: its tree's running and queued
+ *  runs, what a Stop cancels. */
+export const liveRuns = (item: OpenItemPresentation): number => (item.tree?.running ?? 0) + (item.tree?.queued ?? 0);
 
-/** A row's topic dot. */
-function paintDot(dot: HTMLElement, item: OpenItemPresentation): void {
+/** The status and that count in words: the dot's tooltip, the row's `aria-label`. */
+const stateWords = (item: OpenItemPresentation): string =>
+  [STATUS[item.status], liveRuns(item) ? `${liveRuns(item)} active` : ""].filter(Boolean).join(" · ");
+
+/** A row's topic dot, the bar's lead's too, carrying the item's state in its shape, never its colour: it breathes while
+ *  a run is in flight, rings amber while it waits on you, wears a red badge once its run failed with none left, holds
+ *  still otherwise. A snapshot's (`/status`) runs are not live, so its active dot is the still ring reduced motion shows. */
+export function paintDot(dot: HTMLElement, item: OpenItemPresentation, snapshot = false): void {
+  const state = waitsOnYou(item.status) ? "waiting"
+    : liveRuns(item) || item.status === "running" || item.status === "queued" ? "active"
+    : item.status === "stopped" ? "failed" : null;
+  dot.classList.add("topic-dot");
   dot.style.background = item.key.startsWith("item:") ? topicColour(item.problem) : "var(--color-neutral-400)";
-  dot.title = item.status;
+  if (state) dot.dataset.state = state;
+  else delete dot.dataset.state;
+  dot.toggleAttribute("data-still", snapshot);
 }
 
 const OPENS_SESSION = "Opens its session";
 
-const treeWords = ({ runs, running }: NonNullable<OpenItemPresentation["tree"]>): string =>
-  `${runs} run${runs === 1 ? "" : "s"} behind this item, ${running} running — its own and the ones they launched`;
+const treeWords = (item: OpenItemPresentation): string =>
+  `${item.tree!.runs} run${item.tree!.runs === 1 ? "" : "s"} behind this item, ${liveRuns(item)} active — its own and the ones they launched`;
 
 const updates = new WeakMap<HTMLElement, (p: OpenItemPresentation, actions: Actions) => void>();
 
@@ -78,40 +84,32 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
   const dot = h("span", "open-item-dot h-2 w-2 flex-none rounded-full");
   const title = h("span", "open-item-title block min-w-0 text-sm text-neutral-900");
   const tag = chainChip();
-  const status = h("span", "");
-  const phrase = h("span", "open-item-phrase min-w-0 text-neutral-600");
-  const expected = h("span", "open-item-expected min-w-0 text-neutral-500");
-  const stage = h("span", "open-item-stage flex items-center gap-1.5 text-xs", status, phrase, expected);
-  const metadata = h("span", "open-item-meta block text-xs text-neutral-500");
+  const phrase = h("span", "open-item-phrase block min-w-0 text-xs text-neutral-600");
   const reopen = h("button", "open-item-reopen cursor-pointer text-xs text-indigo-700 hover:underline", "Open its bot");
   reopen.setAttribute("type", "button");
   const main = h("button", "session-open flex w-full min-w-0 items-start gap-2 text-left", dot,
-    h("span", "open-item-text min-w-0 flex-1", h("span", "flex items-start gap-1.5", title, tag), stage, metadata));
+    h("span", "open-item-text min-w-0 flex-1", h("span", "flex items-start gap-1.5", title, tag), phrase));
   main.setAttribute("type", "button");
   const column = h("div", "min-w-0 flex-1", main);
   const li = h("li", "open-item", column);
   // A row's key is its identity, so whether it is an item never changes under the row.
   const more = actions.menu && p.key.startsWith("item:") ? moreButton() : null;
-  if (more) li.append(more);
-  const runs = more ? liveRunsFold(li, more) : null;
-  // A right click opens the same menu, anchored on the ⋯.
-  if (more) li.addEventListener("contextmenu", (ev) => {
-    ev.preventDefault();
-    more.click();
-  });
+  if (more) {
+    li.append(more);
+    rowMenu(main, more);
+  }
   updates.set(li, (item, a) => {
     li.dataset.rowKey = item.key;
     title.textContent = item.title;
     phrase.textContent = stagePhrase(item);
     const to = openItemDestination(item);
     const leaves = !!to.session && to.session !== a.currentId;
-    // Title and phrase are short; the head's full wording, the age and the whole run tree stay one hover away.
-    const full = [item.title !== item.problem ? item.problem : item.runName ?? "", phrase.textContent !== item.stage ? stageLine(item) : "",
-      [item.age, ...item.metadata, item.tree && treeWords(item.tree)].filter(Boolean).join(" · "), leaves ? OPENS_SESSION : ""];
+    // One title line and the stage's phrase; the head's full wording, the usual time, the metadata, the age and the
+    // whole run tree stay one hover away.
+    const full = [item.title !== item.problem ? item.problem : item.runName ?? "", [stageLine(item), item.expected ?? ""].filter(Boolean).join(" · "),
+      [item.age, ...item.metadata, item.tree && treeWords(item)].filter(Boolean).join(" · "), leaves ? OPENS_SESSION : ""];
     if (full.some(Boolean)) main.title = full.filter(Boolean).join("\n");
     else main.removeAttribute("title");
-    // A grouped card's head already says `Waiting on you`.
-    paintStatus(status, item, !(a.grouped && waitsOnYou(item.status)));
     tag.replaceChildren(...(a.tag ? [a.tag.face, h("span", "open-item-chain-name", a.tag.label)] : []));
     if (a.tag?.accent) tag.dataset.accent = a.tag.accent;
     else delete tag.dataset.accent;
@@ -120,12 +118,9 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
     if (!a.reopen) reopen.remove();
     else if (reopen.parentElement !== column) column.append(reopen);
     reopen.onclick = a.reopen ?? null;
-    expected.textContent = item.expected ?? "";
-    expected.classList.toggle("hidden", !expected.textContent);
-    metadata.textContent = item.metadata.join(" · ");
-    metadata.classList.toggle("hidden", !metadata.textContent);
-    paintDot(dot, item);
-    main.setAttribute("aria-label", `${item.title} · ${STATUS[item.status].label}${expected.textContent ? ` · ${expected.textContent}` : ""}${leaves ? ` · ${OPENS_SESSION.toLowerCase()}` : ""}`);
+    paintDot(dot, item, a.grouped);
+    dot.title = a.grouped ? STATUS[item.status] : stateWords(item);
+    main.setAttribute("aria-label", [item.title, stateWords(item), item.expected ?? "", leaves ? OPENS_SESSION.toLowerCase() : ""].filter(Boolean).join(" · "));
     if (to.session && to.session === a.currentId) main.setAttribute("aria-current", "page");
     else main.removeAttribute("aria-current");
     main.onclick = () => a.openItem(item);
@@ -133,116 +128,36 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
       more.setAttribute("aria-label", `Actions for ${item.title}`);
       more.onclick = () => a.menu && openMenu(more, itemMenu(item, a.menu), item.title);
     }
-    runs?.paint(item, a);
   });
   updates.get(li)!(p, actions);
   return li;
 }
 
-/** Item rows whose running runs are unfolded, by key, kept across reloads; `forgetUnfolded` drops an item that left. */
-const UNFOLDED = "pier.itemRuns";
-let unfolded: Set<string> | null = null;
-function unfoldedKeys(): Set<string> {
-  if (unfolded) return unfolded;
-  try {
-    const kept: unknown = JSON.parse(localStorage.getItem(UNFOLDED) ?? "[]");
-    unfolded = new Set(Array.isArray(kept) ? kept.filter((k): k is string => typeof k === "string") : []);
-  } catch (err) {
-    console.warn(`dropped a malformed ${UNFOLDED}`, err);
-    unfolded = new Set();
-  }
-  return unfolded;
-}
-const saveUnfolded = (keys: Set<string>): void =>
-  keys.size ? localStorage.setItem(UNFOLDED, JSON.stringify([...keys])) : localStorage.removeItem(UNFOLDED);
-
-export function forgetUnfolded(listed: ReadonlySet<string>): void {
-  const keys = unfoldedKeys();
-  const left = [...keys].filter((k) => !listed.has(k));
-  for (const k of left) keys.delete(k);
-  if (left.length) saveUnfolded(keys);
-}
-
-/** The unfolded sub-rows' elapsed times, by start; one timer moves them while any is in the document — a shut
- *  drawer's rows too, which open without a repaint — and forgets one whose row left it. */
-const clocks = new Map<HTMLElement, number>();
-let ticker: ReturnType<typeof setInterval> | undefined;
-function tick(): void {
-  for (const [age, at] of clocks) if (age.isConnected) age.textContent = since(at, Date.now()); else clocks.delete(age);
-  if (clocks.size) return;
-  clearInterval(ticker);
-  ticker = undefined;
-}
-
-/** An item row's running runs: the `● N` mark before its ⋯, its own control, and folded under the row one sub-row per run
- *  — dot, name, elapsed — that opens the run's session. Each is out of the row while absent, and no node in place is
- *  moved: one taken out and put back loses the focus and the click a press on it began. */
-function liveRunsFold(li: HTMLElement, more: HTMLElement): { paint: (item: OpenItemPresentation, a: Actions) => void } {
-  const count = h("span", "");
-  const mark = h("button", "item-runs-mark", h("span", "item-runs-pill", runningDot(), count));
-  mark.setAttribute("type", "button");
-  const list = h("ul", "item-runs");
-  const rows = new Map<string, ReturnType<typeof subRow>>();
-  let last: [OpenItemPresentation, Actions] | null = null;
-  mark.onclick = () => {
-    if (!last) return;
-    const { key } = last[0], keys = unfoldedKeys();
-    if (!keys.delete(key)) keys.add(key);
-    saveUnfolded(keys);
-    paint(...last);
+/** The row's right click and a held finger open its ⋯'s menu, anchored there; a hold eats the click its release makes. */
+function rowMenu(main: HTMLElement, more: HTMLElement): void {
+  const hold = (): void => {
+    eatNextClick();
+    navigator.vibrate?.(10);
+    more.click();
   };
-  const paint = (item: OpenItemPresentation, a: Actions): void => {
-    last = [item, a];
-    const live = item.tree?.live ?? [];
-    const open = live.length > 0 && unfoldedKeys().has(item.key);
-    count.textContent = String(live.length);
-    if (!live.length) mark.remove();
-    else if (mark.nextElementSibling !== more) more.before(mark);
-    mark.setAttribute("aria-expanded", String(open));
-    mark.setAttribute("aria-label", `${live.length} running run${live.length === 1 ? "" : "s"}`);
-    if (!open) list.remove();
-    else if (list.parentElement !== li) li.append(list);
-    const shown = open ? live : [];
-    for (const [id, row] of rows) if (!shown.some((r) => r.runId === id)) { row.li.remove(); clocks.delete(row.age); rows.delete(id); }
-    shown.forEach((r, i) => {
-      const row = rows.get(r.runId) ?? subRow();
-      rows.set(r.runId, row);
-      if (list.children[i] !== row.li) list.insertBefore(row.li, list.children[i] ?? null);
-      row.name.textContent = r.name;
-      row.open.title = r.targetSessionId ? r.name : `${r.name}\nNo session to open`;
-      row.open.toggleAttribute("disabled", !r.targetSessionId);
-      row.open.onclick = () => a.openItem(runTarget(r));
-      row.age.textContent = since(r.startedAt, Date.now());
-      clocks.set(row.age, r.startedAt);
-    });
-    if (clocks.size) ticker ??= setInterval(tick, 30_000);
-  };
-  return { paint };
+  const endPress = onHold(main, hold, true);
+  main.addEventListener("contextmenu", (ev) => {
+    ev.preventDefault();
+    // Android's own hold arrives as a contextmenu too; the hold's menu is the one it gets.
+    if (endPress()) hold();
+    else if (more.getAttribute("aria-expanded") !== "true") more.click();
+  });
 }
 
-function subRow(): { li: HTMLElement; open: HTMLElement; name: HTMLElement; age: HTMLElement } {
-  const name = h("span", "item-run-name");
-  const age = h("span", "item-run-age");
-  const open = h("button", "item-run", runningDot(), name, age);
-  open.setAttribute("type", "button");
-  return { li: h("li", "", open), open, name, age };
-}
-
-/** A sub-row's click: its run's session, opened directly as an unlisted run's is. */
-const runTarget = (r: LiveRun): OpenItemTarget =>
-  ({ problem: r.name, runs: [{ runId: r.runId, targetSessionId: r.targetSessionId }], direct: true });
-
-/** What an item's Stop cancels: its tree's running and queued runs. */
-export const liveRuns = (item: OpenItemPresentation): number => (item.tree?.running ?? 0) + (item.tree?.queued ?? 0);
+const runsWord = (n: number): string => `${n} run${n === 1 ? "" : "s"}`;
 
 /** A live item row's menu: the item's conversation, Mark done, and Stop, offered while any of its runs runs or waits queued. */
 function itemMenu(item: OpenItemPresentation, a: NonNullable<Actions["menu"]>): MenuItem[] {
   const live = liveRuns(item);
-  const hint = live ? `${live} run${live === 1 ? "" : "s"}` : "nothing running";
   return [
     { label: "Item view", hint: "its conversation", onSelect: () => { closeMenu(); a.view(item.problem); } },
-    ...(a.markDone ? [{ label: "Mark done", onSelect: () => { closeMenu(); a.markDone?.(item.problem); } }] : []),
-    ...(a.stop ? [{ label: "Stop\u2026", hint, disabled: !live, separatorBefore: true,
+    ...(a.markDone ? [{ label: "Mark done", ...(live ? { hint: `stops ${runsWord(live)}` } : {}), onSelect: () => { closeMenu(); a.markDone?.(item); } }] : []),
+    ...(a.stop ? [{ label: "Stop\u2026", hint: live ? `${live} active` : "nothing active", disabled: !live, separatorBefore: true,
       onSelect: () => { closeMenu(); a.stop?.(item); } }] : []),
   ];
 }

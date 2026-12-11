@@ -81,8 +81,8 @@ it("lists each open item once, what waits on you first, with who runs it and whe
   expect(ids).toEqual(["item:model menu", "item:open items 视图", "item:auth review", "run:q1"]);
   const byId = (id: string) => rows().find((el) => el.dataset.rowKey === id)!;
   expect(byId("item:open items 视图").querySelector(".open-item-phrase")!.textContent).toBe("lead designing");
-  expect(byId("item:open items 视图").querySelector(".open-item-meta")!.textContent).toContain("workers: 1 running");
-  expect(byId("item:model menu").textContent).toContain("not in the ledger");
+  expect(byId("item:open items 视图").querySelector(".session-open")!.title).toContain("workers: 1 running");
+  expect(byId("item:model menu").querySelector(".session-open")!.title).toContain("not in the ledger");
   byId("item:auth review").querySelector("button")!.onclick?.();
   expect(openItem).toHaveBeenLastCalledWith(expect.objectContaining({ problem: "auth review" }), undefined);
   byId("run:q1").querySelector("button")!.onclick?.();

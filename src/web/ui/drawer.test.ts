@@ -72,7 +72,8 @@ it("keeps independent session marks and phase tags", () => {
   expect(fake(drawer.phaseTag(row("x", { phase: "build" }))[0]).title).toBe("lead — building per the design");
 });
 
-it("leads with the most urgent row's glyph and the row count, and is absent with no rows", () => {
+it("leads with the most urgent row's dot and the row count, and is absent with no rows", async () => {
+  const { topicColour } = await import("./topics.js");
   drawer.renderDrawer();
   expect(lead().classList.contains("hidden")).toBe(true);
   expect(badge).toHaveBeenLastCalledWith(0);
@@ -81,22 +82,25 @@ it("leads with the most urgent row's glyph and the row count, and is absent with
   expect(lead().classList.contains("hidden")).toBe(false);
   expect(shown("#status-item-count")).toBe("2");
   expect(lead().title).toBe("2 open — run — in progress");
+  expect(doc.querySelector("#status-item-state")!.dataset.state).toBe("active");
   sessions = [row("run", { state: "streaming" }), row("done", { unread: true }), row("design", { phase: "design", unread: true })];
   drawer.renderDrawer();
   expect(badge).toHaveBeenLastCalledWith(2);
-  // The glyph alone, in the most urgent row's tone; its word and stage are the tooltip's.
+  // The dot alone, the most urgent row's, no count in it; its word and stage are the tooltip's.
   expect(shown("#status-item-state")).toBe("");
-  expect(doc.querySelector("#status-item-state")!.className).toContain("text-amber-700");
+  expect(doc.querySelector("#status-item-state")!.dataset.state).toBe("waiting");
+  expect(doc.querySelector("#status-item-state")!.hasAttribute("title")).toBe(false);
   expect(lead().title).toBe("3 open — done — waiting on you · turn finished — not viewed yet");
   expect(lead().getAttribute("aria-label")).toBe(`Status: ${lead().title}`);
   sessions = [];
-  doc.querySelector("#status-item-state")!.classList.add("text-[12px]"); // index.html's size
+  doc.querySelector("#status-item-state")!.classList.add("h-2"); // index.html's size
   open = { items: [{ problem: "a", stage: "", status: "stopped", runs: [] }], unlisted: [] };
   drawer.renderDrawer();
+  // A failed run with nothing left in flight: the red badge on the topic's dot; the element keeps its own size.
   expect([shown("#status-item-count"), lead().title]).toEqual(["1", "1 open — a — failed"]);
-  expect(doc.querySelector("#status-item-state")!.className).toContain("text-red-600");
-  expect(doc.querySelector("#status-item-state")!.className).toContain("text-[12px]");
-  expect(doc.querySelector("#status-item-state")!.className).not.toContain("text-amber-700");
+  expect(doc.querySelector("#status-item-state")!.dataset.state).toBe("failed");
+  expect(doc.querySelector("#status-item-state")!.style.background).toBe(topicColour("a"));
+  expect(doc.querySelector("#status-item-state")!.className).toContain("h-2");
   open = { items: [], unlisted: [] }; drawer.renderDrawer();
   expect(lead().classList.contains("hidden")).toBe(true);
 });
@@ -118,7 +122,7 @@ it("lists the items, then the rows no item holds under their own head, short tit
     { problem: "原始完整问题", title: "稳定标题", stage: "waiting on you: 是否合并？授权只限本分支。", status: "waiting on you", runs: [run("lead", { state: "succeeded", finishedAt: 0 })] },
     { problem: "merged", stage: "restart pending", status: "wrapping up", runs: [] },
     { problem: "gone", stage: "", status: "stopped", runs: [run("missing", { state: NOT_IN_LEDGER, targetSessionId: null })] },
-    { problem: "auth", stage: "实现中", status: "running", runs: [run("work", { name: "auth review", queuedAt: 5 * 60_000, usual: 8 * 60_000 })], openedAt: 0, tree: { runs: 7, running: 2, queued: 0, live: [] } },
+    { problem: "auth", stage: "实现中", status: "running", runs: [run("work", { name: "auth review", queuedAt: 5 * 60_000, usual: 8 * 60_000 })], openedAt: 0, tree: { runs: 7, running: 2, queued: 0 } },
   ], unlisted: [run("q", { name: "Queued one", state: "queued", targetSessionId: null })] };
   drawer.renderDrawer();
   // The bar leads with what waits on you, a session's too; the sidebar keeps the items apart from it.
@@ -131,36 +135,31 @@ it("lists the items, then the rows no item holds under their own head, short tit
   expect(railLoose()).toEqual(["free", "Queued one", "queued"]);
   // An item is titled by its problem, its topic tags' name; the runs' name is the tooltip's.
   expect(lead().title).toBe("7 open — 原始完整问题 (稳定标题) — waiting on you · 10m · 是否合并？授权只限本分支。");
-  // The question's first clause beside the status; the wait and the rest are the tooltip's.
-  const status = (key: string) => item(key).querySelector(".open-item-status")!;
-  const phrase = (key: string) => item(key).querySelector(".open-item-phrase")!.textContent;
-  expect([status("item:原始完整问题").textContent, phrase("item:原始完整问题")]).toEqual(["waiting on you", "是否合并？"]);
-  expect(status("item:原始完整问题").className).toContain("text-amber-700");
-  expect([status("item:auth").textContent, phrase("item:auth")]).toEqual(["in progress", "实现中"]);
-  expect(status("item:auth").className).toContain("text-sky-700");
-  expect(status("item:auth").querySelector(".running-dot")).not.toBeNull();
-  expect([status("item:gone").textContent, status("item:merged").textContent, status("run:q").textContent]).toEqual(["failed", "wrapping up", "queued"]);
-  expect(status("item:gone").className).toContain("text-red-600");
-  expect(item("item:原始完整问题").querySelector(".open-item-meta")!.classList.contains("hidden")).toBe(true);
-  expect(item("item:auth").querySelector(".open-item-meta")!.textContent).toBe("elapsed 5m");
-  // The stage line keeps the usual time, outside the metadata the sidebar hides; the age and the whole run tree are
-  // the tooltip's, and a row with no usual time has none.
-  const expected = item("item:auth").querySelector(".open-item-stage")!.querySelector(".open-item-expected")!;
-  expect(expected.textContent).toBe("usually ~8m");
-  expect(item("item:auth").querySelector(".open-item-age")).toBeNull();
-  expect(item("item:auth").querySelector("button")!.getAttribute("aria-label")).toContain("usually ~8m");
-  expect(item("item:gone").querySelector(".open-item-expected")!.classList.contains("hidden")).toBe(true);
-  expect(item("item:gone").textContent).toContain(NOT_IN_LEDGER);
-  expect(sections().querySelectorAll(".row-status")).toHaveLength(0);
+  // The question's first clause is the second line; the wait and the rest are the tooltip's.
   const dot = (key: string) => item(key).querySelector(".open-item-dot")!;
+  const phrase = (key: string) => item(key).querySelector(".open-item-phrase")!.textContent;
+  expect(phrase("item:原始完整问题")).toBe("是否合并？");
+  expect(phrase("item:auth")).toBe("实现中");
+  // The state is the topic dot's shape, no mark of its own and no count: active, waiting on you, failed, or plain.
+  expect(["item:原始完整问题", "item:merged", "item:gone", "item:auth", "session:free", "run:q", "session:queued"].map((k) => dot(k).dataset.state))
+    .toEqual(["waiting", undefined, "failed", "active", "waiting", "active", "active"]);
+  expect([dot("item:merged").title, dot("item:gone").title]).toEqual(["wrapping up", "failed"]);
+  expect([dot("item:auth").textContent, dot("item:auth").title]).toEqual(["", "in progress · 2 active"]);
+  expect(dot("run:q").title).toBe("queued");
+  expect(dot("item:原始完整问题").title).toBe("waiting on you");
+  expect(sections().querySelectorAll(".open-item-status, .open-item-meta, .open-item-expected, .running-dot")).toHaveLength(0);
+  // The usual time and the metadata are the tooltip's and the label's, never a line of their own.
+  expect(item("item:auth").querySelector("button")!.getAttribute("aria-label")).toBe("auth · in progress · 2 active · usually ~8m");
+  expect(item("item:gone").querySelector(".session-open")!.title).toContain(NOT_IN_LEDGER);
+  expect(sections().querySelectorAll(".row-status")).toHaveLength(0);
   expect(dot("item:auth").style.background).toBe(topicColour("auth"));
   expect(dot("run:q").style.background).toBe("var(--color-neutral-400)");
-  expect([status("session:free").textContent, phrase("session:free")]).toEqual(["waiting on you", "turn finished — not viewed yet"]);
+  expect(phrase("session:free")).toBe("turn finished — not viewed yet");
   // An item's row has its menu's ⋯ beside the row's one control; a run's or a session's has nothing else.
   expect(sections().querySelectorAll(".open-item").map((li) => li.querySelectorAll("button").length)).toEqual([2, 2, 2, 2, 1, 1, 1]);
   expect(item("item:原始完整问题").querySelector(".session-open")!.title).toBe("稳定标题\nwaiting on you · 10m · 是否合并？授权只限本分支。");
-  expect(item("item:auth").querySelector(".session-open")!.title).toBe("auth review\nopen 10m \u00b7 elapsed 5m \u00b7 7 runs behind this item, 2 running \u2014 its own and the ones they launched");
-  expect(item("item:merged").querySelector(".session-open")!.hasAttribute("title")).toBe(false);
+  expect(item("item:auth").querySelector(".session-open")!.title).toBe("auth review\nin progress · 实现中 · usually ~8m\nopen 10m \u00b7 elapsed 5m \u00b7 7 runs behind this item, 2 active \u2014 its own and the ones they launched");
+  expect(item("item:merged").querySelector(".session-open")!.title).toBe("wrapping up · restart pending");
   item("item:原始完整问题").querySelector(".session-open")!.onclick?.();
   expect(openItem).toHaveBeenCalledWith(expect.objectContaining({ problem: "原始完整问题" }), undefined);
   // A pick closes the drawer it was made in, and any menu over it.
@@ -260,7 +259,7 @@ it("marks a row whose click opens a session, never an item's, which lands in the
   expect(["item:work", "item:ask", "item:bare", "item:here", "session:solo"].map(away)).toEqual([false, false, false, false, true]);
   const main = item("item:work").querySelector(".session-open")!;
   expect(main.getAttribute("aria-label")).toBe("work · in progress");
-  expect(main.title.split("\n")).toEqual(["w", expect.stringMatching(/^elapsed /)]);
+  expect(main.title.split("\n")).toEqual(["w", "in progress", expect.stringMatching(/^elapsed /)]);
   expect(item("session:solo").querySelector(".session-open")!.getAttribute("aria-label")).toMatch(/opens its session$/);
   expect(item("item:ask").querySelector(".session-open")!.getAttribute("aria-label")).toBe("ask · waiting on you");
   main.onclick?.();
@@ -514,96 +513,27 @@ it("keeps a waiting Close's Undo through a re-read of the items, and sends it on
   vi.useRealTimers();
 });
 
-// A run tree with nothing running has no mark; its total stays the tooltip's.
-it("leaves out the running mark of a tree with none running and keeps its total in the tooltip", () => {
-  open = { items: [{ problem: "idle", stage: "", status: "wrapping up", runs: [], tree: { runs: 3, running: 0, queued: 0, live: [] } }], unlisted: [] };
+// One count of an item's runs, running and queued — what Stop cancels — in the tooltips, never on the dot; the dot is
+// active while any is in flight, a failed run's badge waiting until none is.
+it("says an item's runs in flight in its dot's tooltip and shape, no count on it", () => {
+  open = { items: [
+    { problem: "idle", stage: "", status: "wrapping up", runs: [], tree: { runs: 3, running: 0, queued: 0 } },
+    { problem: "retried", stage: "", status: "stopped", runs: [], tree: { runs: 2, running: 1, queued: 0 } },
+    { problem: "one", stage: "", status: "running", runs: [], tree: { runs: 1, running: 1, queued: 0 } },
+    { problem: "lined", stage: "", status: "running", runs: [], tree: { runs: 3, running: 1, queued: 1 } },
+    { problem: "asks", stage: "", status: "waiting on you", runs: [], tree: { runs: 4, running: 2, queued: 0 } },
+  ], unlisted: [] };
   drawer.renderDrawer();
-  expect(item("item:idle").querySelector(".item-runs-mark")).toBeNull();
-  expect(item("item:idle").querySelector(".session-open")!.title).toContain("3 runs behind this item, 0 running");
-});
-
-// An item's running runs: a `● N` mark of its own, folded by default, unfolding one sub-row a run,
-// kept per item across reloads and dropped when the item leaves.
-it("folds an item's running runs under a mark that opens each run's session and keeps the fold per item", async () => {
-  vi.useFakeTimers({ now: 10 * 60_000 });
-  const live = [{ runId: "lead", name: "auth lead", targetSessionId: "s-lead", startedAt: 0 },
-    { runId: "bash", name: "a shell run", targetSessionId: null, startedAt: 9 * 60_000 }];
-  open = { items: [{ problem: "auth", stage: "", status: "running", runs: [], tree: { runs: 4, running: 2, queued: 1, live } }], unlisted: [] };
-  drawer.renderDrawer();
-  const mark = item("item:auth").querySelector(".item-runs-mark")!;
-  expect([mark.textContent, mark.getAttribute("aria-expanded"), mark.getAttribute("aria-label")]).toEqual(["2", "false", "2 running runs"]);
-  expect(mark.querySelector(".running-dot")).not.toBeNull();
-  expect(item("item:auth").querySelector(".item-runs")).toBeNull();
-  mark.onclick?.();
-  expect(stored.get("pier.itemRuns")).toBe(JSON.stringify(["item:auth"]));
-  // Unfolding is not a pick: the drawer stays open.
-  expect(sidebar.closeSidebar).not.toHaveBeenCalled();
-  drawer.renderDrawer();
-  expect(mark.getAttribute("aria-expanded")).toBe("true");
-  expect(item("item:auth").querySelectorAll(".item-run").map((b) => [b.querySelector(".item-run-name")!.textContent, b.querySelector(".item-run-age")!.textContent]))
-    .toEqual([["auth lead", "10m"], ["a shell run", "1m"]]);
-  const sub = item("item:auth").querySelector(".item-run")!;
-  // A run with no session opens nothing, and its tooltip says so.
-  const none = item("item:auth").querySelectorAll(".item-run")[1]!;
-  expect([none.disabled, none.title, sub.title]).toEqual([true, "a shell run\nNo session to open", "auth lead"]);
-  // A refresh moves neither the mark nor a sub-row: one taken out and put back loses the focus, and the click a press began.
-  for (const held of [mark, sub]) {
-    held.focus();
-    open = { items: [{ ...open.items[0]!, stage: `${open.items[0]!.stage}.` }], unlisted: [] };
-    drawer.renderDrawer();
-    expect(doc.activeElement).toBe(held);
-  }
-  sub.onclick?.();
-  expect(openItem).toHaveBeenCalledWith(expect.objectContaining({ runs: [{ runId: "lead", targetSessionId: "s-lead" }], direct: true }), undefined);
-  expect(sidebar.closeSidebar).toHaveBeenCalledOnce();
-  // One timer moves the shown ages.
-  await vi.advanceTimersByTimeAsync(60_000);
-  expect(item("item:auth").querySelector(".item-run-age")!.textContent).toBe("11m");
-  // Folding again forgets it; an unfolded item that left is dropped.
-  item("item:auth").querySelector(".item-runs-mark")!.onclick?.();
-  expect(stored.has("pier.itemRuns")).toBe(false);
-  expect(item("item:auth").querySelector(".item-runs")).toBeNull();
-  item("item:auth").querySelector(".item-runs-mark")!.onclick?.();
-  open = { items: [], unlisted: [] };
-  drawer.renderDrawer();
-  expect(stored.has("pier.itemRuns")).toBe(false);
-  // Nothing unfolded, no timer past its next beat.
-  await vi.advanceTimersByTimeAsync(30_000);
-  expect(vi.getTimerCount()).toBe(0);
-  vi.useRealTimers();
-});
-
-// A row out of the document while its item stays listed and unfolded — its Close sent, not yet answered — holds no timer.
-it("stops the elapsed timer when an unfolded item's row leaves the document", async () => {
-  vi.useFakeTimers();
-  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
-  chainId = "a";
-  stored.set("pier.itemRuns", JSON.stringify(["item:a/auth"]));
-  open = { items: [{ problem: "auth", stage: "", status: "running", runs: [], chain: { id: "a", name: "Main", archived: false },
-    tree: { runs: 1, running: 1, queued: 0, live: [{ runId: "r", name: "r", targetSessionId: "s", startedAt: 0 }] } }], unlisted: [] };
-  drawer.renderDrawer();
-  expect(vi.getTimerCount()).toBe(1);
-  choose(item("item:a/auth"), "Mark done");
-  // Undo lapses and the Close is sent; the next beat finds the sub-row gone.
-  await vi.advanceTimersByTimeAsync(35_000);
-  expect(doc.querySelector(".item-run")).toBeNull();
-  expect(vi.getTimerCount()).toBe(0);
-  vi.useRealTimers();
-});
-
-// The kept folds are the browser's to break: anything but a list of keys is every item folded, and the next toggle writes a list.
-it.each(["{", "7", '{"item:auth":true}', "[7,null]"])("folds every item over a malformed kept fold (%s)", (kept) => {
-  vi.useFakeTimers();
-  vi.spyOn(console, "warn").mockImplementation(() => {});
-  stored.set("pier.itemRuns", kept);
-  open = { items: [{ problem: "auth", stage: "", status: "running", runs: [],
-    tree: { runs: 1, running: 1, queued: 0, live: [{ runId: "r", name: "r", targetSessionId: "s", startedAt: Date.now() }] } }], unlisted: [] };
-  drawer.renderDrawer();
-  expect(doc.querySelector(".item-run")).toBeNull();
-  item("item:auth").querySelector(".item-runs-mark")!.onclick?.();
-  expect(doc.querySelectorAll(".item-run")).toHaveLength(1);
-  expect(stored.get("pier.itemRuns")).toBe(JSON.stringify(["item:auth"]));
-  vi.useRealTimers();
+  const dot = (key: string) => item(key).querySelector(".open-item-dot")!;
+  expect(["item:idle", "item:retried", "item:one", "item:lined", "item:asks"].map((k) => [dot(k).dataset.state, dot(k).textContent, dot(k).getAttribute("title")]))
+    .toEqual([[undefined, "", "wrapping up"], ["active", "", "failed · 1 active"], ["active", "", "in progress · 1 active"], ["active", "", "in progress · 2 active"],
+      ["waiting", "", "waiting on you · 2 active"]]);
+  // A live row's dot breathes; only a snapshot's holds still.
+  expect(["item:idle", "item:retried", "item:one"].map((k) => dot(k).hasAttribute("data-still"))).toEqual([false, false, false]);
+  expect(item("item:idle").querySelector(".session-open")!.title).toContain("3 runs behind this item, 0 active");
+  // The dot is part of the row's one control; nothing under the row.
+  expect(dot("item:lined").parentElement).toBe(item("item:lined").querySelector(".session-open"));
+  expect(item("item:lined").querySelectorAll("ul")).toHaveLength(0);
 });
 
 // The sidebar's Items section (§侧边栏): its own head and empty line, chips and tooltips, nodes kept across a refresh,
@@ -629,7 +559,7 @@ it("fills the rail's Items section, closes behind Undo and says a refusal atop i
   expect(shown("#rail-items-head")).toBe("Items · 3");
   expect(labels()).toEqual(["asks", "auth", "deploy", "solo"]);
   expect(item("item:b/asks").querySelector(".open-item-chain-name")!.textContent).toBe("Ops");
-  expect(item("item:a/auth").querySelector("button")!.title).toBe("open 2h");
+  expect(item("item:a/auth").querySelector("button")!.title).toBe("in progress\nopen 2h");
   // A refresh keeps the node.
   const before = item("item:a/auth");
   open = { ...open, items: [{ ...open.items[0]!, stage: "signing in" }, ...open.items.slice(1)] };
@@ -688,7 +618,7 @@ it("fills the rail's Items section, closes behind Undo and says a refusal atop i
   vi.useRealTimers();
 });
 
-// An item row has one ⋯ and its context menu: the item view, Mark done and Stop.
+// An item row has one ⋯, and the row's own right click and held finger open it: the item view, Mark done and Stop.
 it("gives an item row one menu of its item view, Mark done and Stop", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const c = { id: "a", name: "Main", archived: false };
@@ -698,9 +628,9 @@ it("gives an item row one menu of its item view, Mark done and Stop", async () =
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => { asked.push(`${String(init.method)} ${url}`); return answer; }));
   const confirm = vi.fn(() => true);
   vi.stubGlobal("window", { addEventListener: (name: string, fn: () => void) => onWindow.set(name, fn), confirm });
-  open = { items: [{ problem: "auth", stage: "", status: "running", runs: [], chain: c, tree: { runs: 4, running: 3, queued: 1, lead: true, live: [] } },
-    { problem: "idle", stage: "", status: "waiting on you", runs: [], chain: c, tree: { runs: 1, running: 0, queued: 0, live: [] } },
-    { problem: "next", stage: "", status: "running", runs: [], chain: c, tree: { runs: 1, running: 0, queued: 1, live: [] } }], unlisted: [] };
+  open = { items: [{ problem: "auth", stage: "", status: "running", runs: [], chain: c, tree: { runs: 4, running: 3, queued: 1, lead: true } },
+    { problem: "idle", stage: "", status: "waiting on you", runs: [], chain: c, tree: { runs: 1, running: 0, queued: 0 } },
+    { problem: "next", stage: "", status: "running", runs: [], chain: c, tree: { runs: 1, running: 0, queued: 1 } }], unlisted: [] };
   sessions = [row("solo", { state: "streaming" })];
   drawer.renderDrawer();
   const railItem = (key: string) => rail().querySelector(`[data-row-key='${key}']`)!;
@@ -710,21 +640,26 @@ it("gives an item row one menu of its item view, Mark done and Stop", async () =
   more.onclick?.();
   const [anchor, entries, title] = menu.openMenu.mock.calls[0]! as [unknown, Entry[], string];
   expect([anchor, title]).toEqual([more, "auth"]);
+  // One count, the tree's running and queued, for Mark done and Stop alike.
   expect(entries.map(({ label, hint, disabled }) => [label, hint, disabled])).toEqual([
-    ["Item view", "its conversation", undefined], ["Mark done", undefined, undefined], ["Stop\u2026", "4 runs", false]]);
+    ["Item view", "its conversation", undefined], ["Mark done", "stops 4 runs", undefined], ["Stop\u2026", "4 active", false]]);
   // The menu opened over the drawer left it open; Item view is a pick that closes it.
   expect(sidebar.closeSidebar).not.toHaveBeenCalled();
   entries[0]!.onSelect();
   expect(itemView).toHaveBeenCalledWith("auth", "a");
   expect(sidebar.closeSidebar).toHaveBeenCalledOnce();
-  // A right click opens the same menu on the ⋯, the browser's own kept away.
+  // A right click on the row opens the same menu on the ⋯, the browser's own kept away; the ⋯'s own is the browser's.
   const right = new Event("contextmenu", { cancelable: true });
-  railItem("item:a/auth").dispatchEvent(right);
-  expect([right.defaultPrevented, menu.openMenu.mock.lastCall![0]]).toEqual([true, more]);
-  // Nothing running: Stop is shown, not offered.
-  expect(menuOf(railItem("item:a/idle")).at(-1)).toMatchObject({ hint: "nothing running", disabled: true });
+  railItem("item:a/auth").querySelector(".session-open")!.dispatchEvent(right);
+  expect([right.defaultPrevented, menu.openMenu.mock.lastCall![0], menu.openMenu.mock.calls.length]).toEqual([true, more, 2]);
+  const onMore = new Event("contextmenu", { cancelable: true });
+  more.dispatchEvent(onMore);
+  expect([onMore.defaultPrevented, menu.openMenu.mock.calls.length]).toEqual([false, 2]);
+  // Nothing running: Stop is shown, not offered, and Mark done says nothing of runs.
+  expect(menuOf(railItem("item:a/idle")).map((e) => [e.label, e.hint, e.disabled])).toEqual([
+    ["Item view", "its conversation", undefined], ["Mark done", undefined, undefined], ["Stop\u2026", "nothing active", true]]);
   // A queued run is stopped too: a worker's item asks for its run alone.
-  expect(menuOf(railItem("item:a/next")).at(-1)).toMatchObject({ hint: "1 run", disabled: false });
+  expect(menuOf(railItem("item:a/next")).at(-1)).toMatchObject({ hint: "1 active", disabled: false });
   confirm.mockReturnValueOnce(false);
   choose(railItem("item:a/next"), "Stop\u2026");
   expect(confirm).toHaveBeenLastCalledWith("Stop next? Its run will be cancelled.");
@@ -747,11 +682,78 @@ it("gives an item row one menu of its item view, Mark done and Stop", async () =
   expect(rail().querySelector("[data-list]")!.querySelector("[data-refused]")).toBeNull();
   await vi.waitFor(() => expect(asked.filter((a) => a.endsWith("/stop"))).toHaveLength(3));
 
+  // Mark done with runs in flight asks first, naming them; declined, nothing happens.
+  asked.length = 0;
+  confirm.mockReturnValueOnce(false);
   choose(railItem("item:a/auth"), "Mark done");
+  expect(confirm).toHaveBeenLastCalledWith("Mark auth done? Its lead and every worker it launched will be cancelled \u2014 4 runs.");
+  expect([railItem("item:a/auth").textContent.includes("Undo"), asked]).toEqual([false, []]);
+  // Accepted, its runs stop at once and the Close waits out its Undo; Undo gives the item back, not its runs.
+  choose(railItem("item:a/auth"), "Mark done");
+  await vi.waitFor(() => expect(asked).toEqual(["POST /api/continuous/items/a/auth/stop"]));
+  expect(railItem("item:a/auth").textContent).toBe("Closed \u2014Undo");
+  undoOf(railItem("item:a/auth")).onclick?.();
   lapse();
-  expect(railRows()).toEqual(["idle", "next"]);
+  expect(asked).toEqual(["POST /api/continuous/items/a/auth/stop"]);
+  expect(railRows()).toEqual(["idle", "auth", "next"]);
+  // A refused stop leaves the item open: the waiting Close is dropped, the row back under the refusal.
+  answer = { ok: false, status: 404, json: async () => ({ error: 'no open item "auth"' }) };
+  choose(railItem("item:a/auth"), "Mark done");
+  await vi.waitFor(() => expect(rail().querySelector("[data-list]")!.children[0]!.textContent).toBe('no open item "auth"'));
+  expect(railRows()).toEqual(["idle", "auth", "next"]);
+  lapse();
+  expect(asked.filter((a) => a.endsWith("/close"))).toEqual([]);
+  // Its runs ended while it asked: nothing left to stop is what the stop was for, and the Close still goes.
+  asked.length = 0;
+  answer = { ok: false, status: 409, json: async () => ({ error: 'nothing of "auth" is running or queued' }) };
+  choose(railItem("item:a/auth"), "Mark done");
+  await vi.waitFor(() => expect(asked).toEqual(["POST /api/continuous/items/a/auth/stop"]));
+  await Promise.resolve();
+  expect([railItem("item:a/auth").textContent, rail().querySelector("[data-refused]")]).toEqual(["Closed \u2014Undo", null]);
+  answer = { ok: true, status: 200, json: async () => ({ closed: "auth" }) };
+  lapse();
+  await vi.waitFor(() => expect(asked).toEqual(["POST /api/continuous/items/a/auth/stop", "POST /api/continuous/items/a/auth/close"]));
+  open = { ...open!, items: open!.items.filter((i) => i.problem !== "auth") };
+  drawer.renderDrawer();
+  // Nothing in flight: no question, no stop, the Close alone.
+  answer = { ok: true, status: 200, json: async () => ({ closed: "idle" }) };
+  asked.length = 0;
+  confirm.mockClear();
+  choose(railItem("item:a/idle"), "Mark done");
+  lapse();
+  expect(confirm).not.toHaveBeenCalled();
+  expect(railRows()).toEqual(["next"]);
   expect(railLoose()).toEqual(["solo"]);
-  await vi.waitFor(() => expect(asked.at(-1)).toBe("POST /api/continuous/items/a/auth/close"));
+  await vi.waitFor(() => expect(asked).toEqual(["POST /api/continuous/items/a/idle/close"]));
+  vi.useRealTimers();
+});
+
+// A held finger on an item row opens its menu and eats the click its release makes; a mouse's press or a moved finger does not.
+it("opens an item row's menu on a held finger, not on a mouse or a moved finger", () => {
+  vi.useFakeTimers();
+  const c = { id: "a", name: "Main", archived: false };
+  chainId = "a";
+  open = { items: [{ problem: "auth", stage: "", status: "running", runs: [], chain: c }], unlisted: [] };
+  drawer.renderDrawer();
+  const main = item("item:a/auth").querySelector(".session-open")!;
+  const press = (type: string, x = 0, pointerType = "touch") =>
+    main.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { pointerType, isPrimary: true, clientX: x, clientY: 0 }));
+  press("pointerdown", 0, "mouse");
+  vi.advanceTimersByTime(500);
+  press("pointerdown");
+  press("pointermove", 20);
+  vi.advanceTimersByTime(500);
+  expect(menu.openMenu).not.toHaveBeenCalled();
+  press("pointerdown");
+  vi.advanceTimersByTime(450);
+  expect(menu.openMenu).toHaveBeenLastCalledWith(item("item:a/auth").querySelector(".item-more"), expect.anything(), "auth");
+  const click = new Event("click", { cancelable: true });
+  doc.dispatchEvent(click);
+  expect(click.defaultPrevented).toBe(true);
+  // Android's own hold, a contextmenu after it, opens nothing twice: the menu it opened marks its ⋯ expanded.
+  item("item:a/auth").querySelector(".item-more")!.setAttribute("aria-expanded", "true");
+  main.dispatchEvent(new Event("contextmenu", { cancelable: true }));
+  expect(menu.openMenu).toHaveBeenCalledTimes(1);
   vi.useRealTimers();
 });
 

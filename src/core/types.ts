@@ -234,9 +234,8 @@ export interface OpenItemPresentation extends OpenItemTarget {
    *  worker's while they run, `usually ~8m`: the web row's second line, the metadata's end in text; absent with no history for the kind. */
   expected?: string;
   /** An item's whole run tree — its sessions' runs and the runs they launched — counted, how many of those run and
-   *  wait queued (absent in a snapshot older than the count), and `lead` when the item is a lead's; `live` its running runs
-   *  on the live sidebar's rows (absent in a snapshot: no card draws them). */
-  tree?: { runs: number; running: number; queued?: number; lead?: true; live?: LiveRun[] };
+   *  wait queued (absent in a snapshot older than the count), and `lead` when the item is a lead's. */
+  tree?: { runs: number; running: number; queued?: number; lead?: true };
 }
 
 export interface OpenItemsSnapshot {
@@ -354,9 +353,6 @@ export interface LedgerRun {
   /** The menu tier the launch resolved its model from, where recorded (`RunModel.tier`). */
   tier?: ModelTier;
 }
-
-/** A running run of an item's tree (`TaskStore.treeCounts`), as the item's web row lists it: a click opens `targetSessionId`. */
-export type LiveRun = Pick<LedgerRun, "runId" | "name" | "targetSessionId"> & { startedAt: number };
 
 /** The `state` of an open item's run token that names no stored run; its `name` is the id. */
 export const NOT_IN_LEDGER = "not in the ledger";

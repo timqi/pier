@@ -4,7 +4,7 @@
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 import { pierDb, statements, transact } from "../db.js";
 import { arrowOf, type OpenItemMarker } from "../core/reply.js";
-import { TASK_RUN_STATES, type AgentRole, type LeadPhase, type LiveRun, type ModelTier, type TaskRunState } from "../core/types.js";
+import { TASK_RUN_STATES, type AgentRole, type LeadPhase, type ModelTier, type TaskRunState } from "../core/types.js";
 import type { KindFields } from "./expected.js";
 import { createdPhase, createdRole, type Goal, type ItemRecord, type TaskDefinition, type TaskGroup, type TaskMessage, type TaskRun } from "./types.js";
 
@@ -195,10 +195,10 @@ export class TaskStore {
   }
 
   /** Each item's run tree in one call — its `sessions`' trees, as `runTree` lists one, and the session-less runs it names,
-   *  `runIds` — each run counted once however many of them hold it; `live` its running runs, oldest first. */
-  treeCounts(items: { sessions: string[]; runIds: string[] }[]): { runs: number; running: number; queued: number; live: LiveRun[] }[] {
+   *  `runIds` — each run counted once however many of them hold it. */
+  treeCounts(items: { sessions: string[]; runIds: string[] }[]): { runs: number; running: number; queued: number }[] {
     const lineages = new Map([...new Set(items.flatMap((i) => i.sessions))].map((id) => [id, this.lineage(id)]));
-    const trees = items.map((i) => ({ line: new Set(i.sessions.flatMap((id) => lineages.get(id)!)), runIds: i.runIds, count: { runs: 0, running: 0, queued: 0, live: [] as LiveRun[] } }));
+    const trees = items.map((i) => ({ line: new Set(i.sessions.flatMap((id) => lineages.get(id)!)), runIds: i.runIds, count: { runs: 0, running: 0, queued: 0 } }));
     const holds = (t: (typeof trees)[number], target: string | null, by: string | null, id: string | null): boolean =>
       t.line.has(target ?? "") || t.line.has(by ?? "") || t.runIds.includes(id ?? "");
     const all = JSON.stringify([...new Set([...lineages.values()].flat())]);
@@ -216,10 +216,6 @@ export class TaskStore {
         t.count.runs += r.n;
         if (r.live) t.count[r.live] += r.n;
       }
-    }
-    for (const r of this.#many<TaskRun>(`SELECT json FROM task_runs WHERE ${HELD} AND state = 'running' ORDER BY coalesce(json_extract(json, '$.startedAt'), queued_at), rowid`, all, all, named)) {
-      const live = { runId: r.id, name: r.context.definition.name, targetSessionId: r.targetSessionId, startedAt: r.startedAt ?? r.queuedAt };
-      for (const t of trees) if (holds(t, r.targetSessionId, r.invokedBySessionId, r.id)) t.count.live.push(live);
     }
     return trees.map((t) => t.count);
   }

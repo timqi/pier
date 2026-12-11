@@ -204,7 +204,7 @@ export const STATE_STYLE: Record<BackgroundRun["state"], { edge: string; label: 
 
 /** Running is a still dot, never a spinner: a run lasts minutes, and an endless
  *  animation repaints the page for all of them. */
-export const runningDot = (): HTMLElement => h("span", "running-dot mx-0.5 h-2 w-2 flex-none rounded-full bg-sky-500");
+const runningDot = (): HTMLElement => h("span", "running-dot mx-0.5 h-2 w-2 flex-none rounded-full bg-sky-500");
 
 export const stateGlyph = (state: BackgroundRun["state"]): HTMLElement | SVGElement => {
   const glyph = STATE_STYLE[state].glyph;
