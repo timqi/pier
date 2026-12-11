@@ -54,12 +54,13 @@ function rig() {
   const workerReads: string[][] = [];
   const titleReads: string[][] = [];
   const sharedReads: string[] = [];
+  const treeReads: string[][] = [];
   const reads: OpenItemReads = {
     creationTitles: (ids) => { titleReads.push(ids); return store.creationTitles(ids); },
     getRun: (id) => store.getRun(id),
     goalOf: (id) => store.goalOf(id),
     itemRun: (id) => store.itemRun(id),
-    treeCounts: (ids) => store.treeCounts(ids),
+    treeCounts: (ids) => { treeReads.push(ids); return store.treeCounts(ids); },
     latestRunForTarget: (id) => store.latestRunForTarget(id),
     inFlightRuns: () => { sharedReads.push("inFlightRuns"); return store.inFlightRuns(); },
     leads: () => { sharedReads.push("leads"); return store.leads(); },
@@ -85,7 +86,7 @@ function rig() {
     id: `g-${rootRunId}`, rootRunId, supervisorSessionId: "h1", cap: 3, round: 0, step: "work", currentRunId: rootRunId,
     outcome: null, reason: null, reviewModel: null, createdAt: 0, finishedAt: null, ...over,
   });
-  return { now, db, store, save, workers, workerReads, titleReads, sharedReads, router, item, list, lists, goal };
+  return { now, db, store, save, workers, workerReads, titleReads, sharedReads, treeReads, router, item, list, lists, goal };
 }
 
 /** A TaskService over `store` whose chain `main` has the attached head `h0`; `end` ends one of its turns. */
@@ -215,27 +216,44 @@ describe("the open items", () => {
   });
 
   // An item's row counts its whole tree, and its view lists it: the lead's callbacks in every session it ran in, and its workers.
-  it("counts and lists an item's run tree: a lead's runs across its handoff and every worker, with their states", () => {
+  it("counts and lists an item's run tree: a lead's runs across its handoff and every worker, with their states and its running ones", () => {
     const r = rig();
     const handoff = { fromSessionId: "lead1", reason: "the supervisor passed --fresh", prompt: "go on" };
     r.save(
       saved("L1", { lead: true, targetSessionId: "lead1", state: "succeeded", queuedAt: 1, finishedAt: 2 }),
       saved("w1", { invokedBySessionId: "lead1", targetSessionId: "ws1", state: "succeeded", queuedAt: 2, finishedAt: 3 }),
       saved("L1b", { targetSessionId: "lead1", state: "succeeded", queuedAt: 3, finishedAt: 4 }),
-      saved("L2", { lead: true, targetSessionId: "lead2", queuedAt: 5, handoff }),
-      saved("w2", { invokedBySessionId: "lead2", targetSessionId: "ws2", queuedAt: 6 }),
+      saved("L2", { lead: true, targetSessionId: "lead2", queuedAt: 5, startedAt: 10, handoff }),
+      saved("w2", { name: "build", invokedBySessionId: "lead2", targetSessionId: "ws2", queuedAt: 6, startedAt: 7 }),
+      saved("w3", { invokedBySessionId: "lead2", state: "queued", queuedAt: 6.5 }),
       saved("probe", { invokedBySessionId: "lead2", state: "succeeded", matched: false, queuedAt: 7, finishedAt: 7 }),
-      saved("bash", { queuedAt: 8 }),
+      saved("bash", { queuedAt: 7.5, startedAt: 8 }),
       saved("other", { invokedBySessionId: "elsewhere", targetSessionId: "o1", queuedAt: 9 }),
+      saved("solo", { targetSessionId: "s1", queuedAt: 9, startedAt: 9 }),
     );
-    r.item("feature", "", ["w1", "bash"], 1);
-    expect(r.list().items[0]!.tree).toEqual({ runs: 6, running: 3, queued: 0, lead: true });
+    r.item("feature", "", ["w1", "bash"], 2);
+    r.item("fix", "", ["solo"], 1);
+    const [feature, fix] = r.list().items;
+    // Running only, oldest start first — a run not started yet by its queue time, a run with no session as itself, from its own start.
+    expect(feature!.tree).toEqual({ runs: 7, running: 3, queued: 1, lead: true, live: [
+      { runId: "w2", name: "build", targetSessionId: "ws2", startedAt: 7 },
+      { runId: "bash", name: "bash", targetSessionId: null, startedAt: 8 },
+      { runId: "L2", name: "L2", targetSessionId: "lead2", startedAt: 10 },
+    ] });
+    expect(fix!.tree!.live).toEqual([{ runId: "solo", name: "solo", targetSessionId: "s1", startedAt: 9 }]);
+    // Every item's tree in one read.
+    expect(r.treeReads).toEqual([["lead2", "s1"]]);
     const tree = itemRunTree(r.store, ["w1", "bash"]);
-    expect([tree.total, tree.running]).toEqual([6, 3]);
+    expect([tree.total, tree.running]).toEqual([7, 3]);
     expect(tree.runs.map((x) => [x.runId, x.state, x.launched ?? false])).toEqual([
-      ["bash", "running", false], ["w2", "running", true], ["L2", "running", false], ["L1b", "succeeded", false], ["w1", "succeeded", true], ["L1", "succeeded", false],
+      ["bash", "running", false], ["w3", "queued", true], ["w2", "running", true], ["L2", "running", false], ["L1b", "succeeded", false], ["w1", "succeeded", true], ["L1", "succeeded", false],
     ]);
     expect(itemRunTree(r.store, ["gone"])).toEqual({ runs: [], total: 0, running: 0 });
+    // An item naming a run and the one that launched it: both sessions' trees hold the launched run, one sub-row and counted once.
+    r.save(saved("p", { targetSessionId: "sp", queuedAt: 11, startedAt: 11 }), saved("c", { invokedBySessionId: "sp", targetSessionId: "sc", queuedAt: 12, startedAt: 12 }));
+    r.item("pair", "", ["p", "c"], 3);
+    const pair = r.list().items[2]!.tree!;
+    expect([pair.running, pair.live.map((l) => l.runId)]).toEqual([2, ["p", "c"]]);
   });
 
   // The sidebar menu's Stop: a lead's item stops the lead and its workers, a worker's the worker alone; finished runs and other items' stay.
@@ -269,7 +287,8 @@ describe("the open items", () => {
     expect([tree.runs.length, tree.runs[0]!.runId, tree.total, tree.running]).toEqual([200, "s249", 250, 3]);
     // Stop's runs go past the list's cap: the running ones are the oldest.
     expect(itemUnfinished(r.store, ["s0"]).map((x) => x.id).sort()).toEqual(["s0", "s1", "s2"]);
-    expect(r.list().items[0]!.tree).toEqual({ runs: 250, running: 3, queued: 0 });
+    expect(r.list().items[0]!.tree).toMatchObject({ runs: 250, running: 3, queued: 0 });
+    expect(r.list().items[0]!.tree!.live.map((l) => l.runId)).toEqual(["s0", "s1", "s2"]);
   });
 
   // An answered result's item is found by its session: the item may hold an older run of it, or of a session its lead continued.

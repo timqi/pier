@@ -42,10 +42,13 @@ const openItem = vi.fn();
 const itemView = vi.fn();
 const reopen = vi.fn();
 const onWindow = new Map<string, () => void>();
+const stored = new Map<string, string>();
 beforeEach(async () => {
   vi.resetModules(); vi.clearAllMocks(); chords.clear();
   doc = installPage();
-  onWindow.clear();
+  onWindow.clear(); stored.clear();
+  vi.stubGlobal("localStorage", { getItem: (k: string) => stored.get(k) ?? null,
+    setItem: (k: string, v: string) => stored.set(k, v), removeItem: (k: string) => stored.delete(k) });
   vi.stubGlobal("window", { addEventListener: (name: string, fn: () => void) => onWindow.set(name, fn) });
   drawer = await import("./drawer.js");
   sessions = []; chain = []; current = null; open = null; chains = []; chainId = null;
@@ -144,7 +147,7 @@ it("lists the items, then the rows no item holds under their own head, short tit
     { problem: "原始完整问题", title: "稳定标题", stage: "waiting on you: 是否合并？授权只限本分支。", status: "waiting on you", runs: [run("lead", { state: "succeeded", finishedAt: 0 })] },
     { problem: "merged", stage: "restart pending", status: "wrapping up", runs: [] },
     { problem: "gone", stage: "", status: "stopped", runs: [run("missing", { state: NOT_IN_LEDGER, targetSessionId: null })] },
-    { problem: "auth", stage: "实现中", status: "running", runs: [run("work", { name: "auth review", queuedAt: 5 * 60_000, usual: 8 * 60_000 })], openedAt: 0, tree: { runs: 7, running: 2, queued: 0 } },
+    { problem: "auth", stage: "实现中", status: "running", runs: [run("work", { name: "auth review", queuedAt: 5 * 60_000, usual: 8 * 60_000 })], openedAt: 0, tree: { runs: 7, running: 2, queued: 0, live: [] } },
   ], unlisted: [run("q", { name: "Queued one", state: "queued", targetSessionId: null })] };
   drawer.renderDrawer(); drawer.openDrawer();
   // The bar leads with what waits on you, a session's too; the panel and the rail keep the items apart from it.
@@ -170,13 +173,13 @@ it("lists the items, then the rows no item holds under their own head, short tit
   expect(status("item:gone").className).toContain("text-red-600");
   expect(item("item:原始完整问题").querySelector(".open-item-meta")!.classList.contains("hidden")).toBe(true);
   expect(item("item:auth").querySelector(".open-item-meta")!.textContent).toBe("elapsed 5m");
-  // The stage line keeps its running count and the usual time, outside the metadata the sidebar hides; the age
-  // and the whole run tree are the tooltip's, and a row with no tree counted has neither.
-  const tree = item("item:auth").querySelector(".open-item-stage")!.querySelector(".open-item-tree")!;
-  expect(tree.textContent).toBe("2 running · usually ~8m");
+  // The stage line keeps the usual time, outside the metadata the sidebar hides; the age and the whole run tree are
+  // the tooltip's, and a row with no usual time has none.
+  const expected = item("item:auth").querySelector(".open-item-stage")!.querySelector(".open-item-expected")!;
+  expect(expected.textContent).toBe("usually ~8m");
   expect(item("item:auth").querySelector(".open-item-age")).toBeNull();
-  expect(item("item:auth").querySelector("button")!.getAttribute("aria-label")).toContain("2 running");
-  expect(item("item:gone").querySelector(".open-item-tree")!.classList.contains("hidden")).toBe(true);
+  expect(item("item:auth").querySelector("button")!.getAttribute("aria-label")).toContain("usually ~8m");
+  expect(item("item:gone").querySelector(".open-item-expected")!.classList.contains("hidden")).toBe(true);
   expect(item("item:gone").textContent).toContain(NOT_IN_LEDGER);
   expect(panel().querySelectorAll(".row-status")).toHaveLength(0);
   const dot = (key: string) => item(key).querySelector(".open-item-dot")!;
@@ -553,12 +556,62 @@ it("keeps a waiting Close's Undo through a re-read of the items, and sends it on
   vi.useRealTimers();
 });
 
-// A run tree with nothing running leaves the stage line alone; its total stays the tooltip's.
-it("hides the running count of a tree with none running and keeps its total in the tooltip", () => {
-  open = { items: [{ problem: "idle", stage: "", status: "wrapping up", runs: [], tree: { runs: 3, running: 0, queued: 0 } }], unlisted: [] };
+// A run tree with nothing running has no mark; its total stays the tooltip's.
+it("leaves out the running mark of a tree with none running and keeps its total in the tooltip", () => {
+  open = { items: [{ problem: "idle", stage: "", status: "wrapping up", runs: [], tree: { runs: 3, running: 0, queued: 0, live: [] } }], unlisted: [] };
   drawer.renderDrawer(); drawer.openDrawer();
-  expect(item("item:idle").querySelector(".open-item-tree")!.classList.contains("hidden")).toBe(true);
+  expect(item("item:idle").querySelector(".item-runs-mark")).toBeNull();
   expect(item("item:idle").querySelector(".session-open")!.title).toContain("3 runs behind this item, 0 running");
+});
+
+// An item's running runs: a `● N` mark of its own, folded by default, unfolding one sub-row a run on both surfaces,
+// kept per item across reloads and dropped when the item leaves.
+it("folds an item's running runs under a mark that opens each run's session and keeps the fold per item", async () => {
+  vi.useFakeTimers({ now: 10 * 60_000 });
+  const live = [{ runId: "lead", name: "auth lead", targetSessionId: "s-lead", startedAt: 0 },
+    { runId: "bash", name: "a shell run", targetSessionId: null, startedAt: 9 * 60_000 }];
+  open = { items: [{ problem: "auth", stage: "", status: "running", runs: [], tree: { runs: 4, running: 2, queued: 1, live } }], unlisted: [] };
+  drawer.renderDrawer(); drawer.openDrawer();
+  const surfaces = () => [item("item:auth"), rail().querySelector("[data-row-key='item:auth']")!];
+  for (const row of surfaces()) {
+    const mark = row.querySelector(".item-runs-mark")!;
+    expect([mark.textContent, mark.getAttribute("aria-expanded"), mark.getAttribute("aria-label")]).toEqual(["2", "false", "2 running runs"]);
+    expect(mark.querySelector(".running-dot")).not.toBeNull();
+    expect(row.querySelector(".item-runs")).toBeNull();
+  }
+  const [inPanel] = surfaces();
+  const mark = inPanel!.querySelector(".item-runs-mark")!;
+  mark.onclick?.();
+  expect(stored.get("pier.itemRuns")).toBe(JSON.stringify(["item:auth"]));
+  drawer.renderDrawer();
+  for (const row of surfaces()) {
+    expect(row.querySelector(".item-runs-mark")!.getAttribute("aria-expanded")).toBe("true");
+    expect(row.querySelectorAll(".item-run").map((b) => [b.querySelector(".item-run-name")!.textContent, b.querySelector(".item-run-age")!.textContent]))
+      .toEqual([["auth lead", "10m"], ["a shell run", "1m"]]);
+  }
+  const sub = item("item:auth").querySelector(".item-run")!;
+  expect(item("item:auth").querySelectorAll(".item-run")[1]!.disabled).toBe(true);
+  // A refresh keeps the sub-row's node, so a click begun before it still lands.
+  drawer.renderDrawer();
+  expect(item("item:auth").querySelector(".item-run")).toBe(sub);
+  sub.onclick?.();
+  expect(openItem).toHaveBeenCalledWith(expect.objectContaining({ runs: [{ runId: "lead", targetSessionId: "s-lead" }], direct: true }), undefined);
+  // One timer moves the shown ages.
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(item("item:auth").querySelector(".item-run-age")!.textContent).toBe("11m");
+  // Folding again forgets it; an unfolded item that left is dropped.
+  drawer.openDrawer();
+  item("item:auth").querySelector(".item-runs-mark")!.onclick?.();
+  expect(stored.has("pier.itemRuns")).toBe(false);
+  expect(item("item:auth").querySelector(".item-runs")).toBeNull();
+  item("item:auth").querySelector(".item-runs-mark")!.onclick?.();
+  open = { items: [], unlisted: [] };
+  drawer.renderDrawer();
+  expect(stored.has("pier.itemRuns")).toBe(false);
+  // Nothing unfolded, no timer past its next beat.
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(vi.getTimerCount()).toBe(0);
+  vi.useRealTimers();
 });
 
 // The sidebar's Items section is the panel's list drawn again (§侧边栏): the same rows in the
@@ -648,9 +701,9 @@ it("gives an item row on either surface one menu of its item view, Mark done and
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => { asked.push(`${String(init.method)} ${url}`); return answer; }));
   const confirm = vi.fn(() => true);
   vi.stubGlobal("window", { addEventListener: (name: string, fn: () => void) => onWindow.set(name, fn), confirm });
-  open = { items: [{ problem: "auth", stage: "", status: "running", runs: [], chain: c, tree: { runs: 4, running: 3, queued: 1, lead: true } },
-    { problem: "idle", stage: "", status: "waiting on you", runs: [], chain: c, tree: { runs: 1, running: 0, queued: 0 } },
-    { problem: "next", stage: "", status: "running", runs: [], chain: c, tree: { runs: 1, running: 0, queued: 1 } }], unlisted: [] };
+  open = { items: [{ problem: "auth", stage: "", status: "running", runs: [], chain: c, tree: { runs: 4, running: 3, queued: 1, lead: true, live: [] } },
+    { problem: "idle", stage: "", status: "waiting on you", runs: [], chain: c, tree: { runs: 1, running: 0, queued: 0, live: [] } },
+    { problem: "next", stage: "", status: "running", runs: [], chain: c, tree: { runs: 1, running: 0, queued: 1, live: [] } }], unlisted: [] };
   sessions = [row("solo", { state: "streaming" })];
   drawer.renderDrawer(); drawer.openDrawer();
   const railItem = (key: string) => rail().querySelector(`[data-row-key='${key}']`)!;

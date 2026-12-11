@@ -97,11 +97,18 @@ export function openItems<C extends { id: string; members: string[] }>(store: Op
   const held = [...new Set(each.flatMap(({ items }) => items.flatMap((i) => i.runs.flatMap((r) => (r.state !== NOT_IN_LEDGER && r.targetSessionId ? [r.targetSessionId] : [])))))];
   type Tree = NonNullable<OpenItem["tree"]>;
   const trees = held.length ? store.treeCounts(held) : new Map<string, Tree>();
-  const treeOf = (runs: readonly OpenRun[]): Tree => runs.reduce<Tree>((sum, r) => {
-    if (r.state === NOT_IN_LEDGER) return sum;
-    const own = r.targetSessionId ? trees.get(r.targetSessionId) : { runs: 1, running: r.state === "running" ? 1 : 0, queued: r.state === "queued" ? 1 : 0 };
-    return own ? { ...sum, runs: sum.runs + own.runs, running: sum.running + own.running, queued: sum.queued + own.queued } : sum;
-  }, { runs: 0, running: 0, queued: 0, ...(runs.some(leadOf) ? { lead: true as const } : {}) });
+  const treeOf = (runs: readonly OpenRun[]): Tree => {
+    const tree = runs.reduce<Tree>((sum, r) => {
+      if (r.state === NOT_IN_LEDGER) return sum;
+      const running = r.state === "running";
+      const own = r.targetSessionId ? trees.get(r.targetSessionId)
+        : { runs: 1, running: running ? 1 : 0, queued: r.state === "queued" ? 1 : 0, live: running ? [{ runId: r.runId, name: r.name, targetSessionId: null, startedAt: inFlight.find((w) => w.id === r.runId)?.startedAt ?? r.queuedAt }] : [] };
+      return own ? { ...sum, runs: sum.runs + own.runs, running: sum.running + own.running, queued: sum.queued + own.queued, live: [...sum.live, ...own.live] } : sum;
+    }, { runs: 0, running: 0, queued: 0, live: [], ...(runs.some(leadOf) ? { lead: true as const } : {}) });
+    // Two of an item's sessions may share a run: one sub-row each and counted once, oldest first across them.
+    const live = tree.live.filter((l, i, all) => all.findIndex((o) => o.runId === l.runId) === i).sort((a, b) => a.startedAt - b.startedAt);
+    return { ...tree, running: live.length, live };
+  };
   // A lead's turn ends once it launched its workers: while they run, the oldest of them with a usual time stands for the lead.
   const treeUsual = (r: OpenRun): number | undefined => {
     const lead = leadOf(r);

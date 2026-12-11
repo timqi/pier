@@ -3,7 +3,7 @@
 // messenger must agree on. Owner-defined and browser-importable type-only
 // (architecture.md), so nothing here may reach for a runtime or a node builtin.
 
-import type { AgentRole, LeadPhase, LedgerRun, ModelRef, ModelTier, TaskRunState, ThinkingLevel } from "../core/types.js";
+import type { AgentRole, LeadPhase, LedgerRun, LiveRun, ModelRef, ModelTier, TaskRunState, ThinkingLevel } from "../core/types.js";
 
 export type TaskTrigger =
   | { type: "manual" }
@@ -341,8 +341,9 @@ export interface OpenItem {
   /** The chain the item belongs to: on every row `TaskService.openItems` answers. */
   chain?: ItemChain;
   /** Its whole run tree counted — every run of its sessions and every run they launched, a lead's
-   *  workers (`TaskStore.treeCounts`) — how many of those are running and queued, and `lead` when one of its sessions is a lead. */
-  tree?: { runs: number; running: number; queued: number; lead?: true };
+   *  workers (`TaskStore.treeCounts`) — how many of those are running and queued, and `lead` when one of its sessions is a lead;
+   *  `live` the running ones, oldest first. */
+  tree?: { runs: number; running: number; queued: number; lead?: true; live: LiveRun[] };
 }
 
 /** One run of an item's tree (`TaskStore.runTree`), as the item view lists it; `launched`: a

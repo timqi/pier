@@ -1,9 +1,9 @@
 // The open-item row used by the status panel, the sidebar, its lead in the bar and fixed command cards.
 
 import { Check, CircleAlert, Clock, Ellipsis, X, type IconNode } from "lucide";
-import { openItemDestination, openItemGroups, UNMATCHED_DONE } from "../../core/open-items.js";
+import { openItemDestination, openItemGroups, since, UNMATCHED_DONE } from "../../core/open-items.js";
 import { waitsOnYou } from "../../core/reply.js";
-import type { OpenItemPresentation, OpenItemsSnapshot, OpenItemTarget } from "../../core/types.js";
+import type { LiveRun, OpenItemPresentation, OpenItemsSnapshot, OpenItemTarget } from "../../core/types.js";
 import { h } from "./dom.js";
 import { icon } from "./icons.js";
 import { closeMenu, openMenu, type MenuItem } from "./menu.js";
@@ -65,10 +65,6 @@ export function paintDot(dot: HTMLElement, item: OpenItemPresentation): void {
 
 const OPENS_SESSION = "Opens its session";
 
-/** An item's run tree on its row, short: `2 running`, nothing with none running; the long form is its tooltip and label. */
-const treeLabel = ({ running }: NonNullable<OpenItemPresentation["tree"]>): string => running ? `${running} running` : "";
-/** The stage line's tail, which the rail keeps: the running count and how long such a run usually takes. */
-const tail = (item: OpenItemPresentation): string => [item.tree ? treeLabel(item.tree) : "", item.expected ?? ""].filter(Boolean).join(" · ");
 const treeWords = ({ runs, running }: NonNullable<OpenItemPresentation["tree"]>): string =>
   `${runs} run${runs === 1 ? "" : "s"} behind this item, ${running} running — its own and the ones they launched`;
 
@@ -85,8 +81,8 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
   const tag = chainChip();
   const status = h("span", "");
   const phrase = h("span", "open-item-phrase min-w-0 text-neutral-600");
-  const tree = h("span", "open-item-tree min-w-0 text-neutral-500");
-  const stage = h("span", "open-item-stage flex items-center gap-1.5 text-xs", status, phrase, tree);
+  const expected = h("span", "open-item-expected min-w-0 text-neutral-500");
+  const stage = h("span", "open-item-stage flex items-center gap-1.5 text-xs", status, phrase, expected);
   const metadata = h("span", "open-item-meta block text-xs text-neutral-500");
   const reopen = h("button", "open-item-reopen cursor-pointer text-xs text-indigo-700 hover:underline", "Open its bot");
   reopen.setAttribute("type", "button");
@@ -98,6 +94,7 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
   // A row's key is its identity, so whether it is an item never changes under the row.
   const more = actions.menu && p.key.startsWith("item:") ? moreButton() : null;
   if (more) li.append(more);
+  const runs = more ? liveRunsFold(li, more) : null;
   // A right click opens the same menu, anchored on the ⋯.
   if (more) li.addEventListener("contextmenu", (ev) => {
     ev.preventDefault();
@@ -124,12 +121,12 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
     if (a.reopen) column.append(reopen);
     else reopen.remove();
     reopen.onclick = a.reopen ?? null;
-    tree.textContent = tail(item);
-    tree.classList.toggle("hidden", !tree.textContent);
+    expected.textContent = item.expected ?? "";
+    expected.classList.toggle("hidden", !expected.textContent);
     metadata.textContent = item.metadata.join(" · ");
     metadata.classList.toggle("hidden", !metadata.textContent);
     paintDot(dot, item);
-    main.setAttribute("aria-label", `${item.title} · ${STATUS[item.status].label}${tree.textContent ? ` · ${tree.textContent}` : ""}${leaves ? ` · ${OPENS_SESSION.toLowerCase()}` : ""}`);
+    main.setAttribute("aria-label", `${item.title} · ${STATUS[item.status].label}${expected.textContent ? ` · ${expected.textContent}` : ""}${leaves ? ` · ${OPENS_SESSION.toLowerCase()}` : ""}`);
     if (!to.topic && to.session && to.session === a.currentId) main.setAttribute("aria-current", "page");
     else main.removeAttribute("aria-current");
     main.onclick = () => a.openItem(item);
@@ -137,10 +134,108 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
       more.setAttribute("aria-label", `Actions for ${item.title}`);
       more.onclick = () => a.menu && openMenu(more, itemMenu(item, a.menu), item.title);
     }
+    runs?.paint(item, a);
   });
   updates.get(li)!(p, actions);
   return li;
 }
+
+/** Item rows whose running runs are unfolded, by key, kept across reloads, and each key's folds on every surface,
+ *  repainted together on a toggle; `forgetUnfolded` drops an item that left. */
+const UNFOLDED = "pier.itemRuns";
+let unfolded: Set<string> | null = null;
+const folds = new Map<string, Set<() => void>>();
+function unfoldedKeys(): Set<string> {
+  if (unfolded) return unfolded;
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(UNFOLDED) ?? "[]");
+    unfolded = new Set(Array.isArray(kept) ? kept.filter((k): k is string => typeof k === "string") : []);
+  } catch (err) {
+    console.warn(`dropped a malformed ${UNFOLDED}`, err);
+    unfolded = new Set();
+  }
+  return unfolded;
+}
+const saveUnfolded = (keys: Set<string>): void =>
+  keys.size ? localStorage.setItem(UNFOLDED, JSON.stringify([...keys])) : localStorage.removeItem(UNFOLDED);
+
+export function forgetUnfolded(listed: ReadonlySet<string>): void {
+  const keys = unfoldedKeys();
+  const left = [...keys].filter((k) => !listed.has(k));
+  for (const k of left) keys.delete(k);
+  if (left.length) saveUnfolded(keys);
+  for (const k of folds.keys()) if (!listed.has(k)) folds.delete(k);
+}
+
+/** The unfolded sub-rows' elapsed times, by start and item; one timer moves them while any item is unfolded — a closed
+ *  panel's rows too, which reopen without a repaint. */
+const clocks = new Map<HTMLElement, { at: number; key: string }>();
+let ticker: ReturnType<typeof setInterval> | undefined;
+function tick(): void {
+  for (const [age, { at, key }] of clocks) if (unfoldedKeys().has(key)) age.textContent = since(at, Date.now()); else clocks.delete(age);
+  if (clocks.size) return;
+  clearInterval(ticker);
+  ticker = undefined;
+}
+
+/** An item row's running runs: the `● N` mark before its ⋯, its own control, and folded under the row one sub-row per run
+ *  — dot, name, elapsed — that opens the run's session. Each is out of the row while absent; each sub-row node is
+ *  reused, so a refresh between pointerdown and click still clicks. */
+function liveRunsFold(li: HTMLElement, more: HTMLElement): { paint: (item: OpenItemPresentation, a: Actions) => void } {
+  const count = h("span", "");
+  const mark = h("button", "item-runs-mark", h("span", "item-runs-pill", runningDot(), count));
+  mark.setAttribute("type", "button");
+  const list = h("ul", "item-runs");
+  const rows = new Map<string, ReturnType<typeof subRow>>();
+  let last: [OpenItemPresentation, Actions] | null = null;
+  const repaint = (): void => { if (last) paint(...last); };
+  mark.onclick = () => {
+    if (!last) return;
+    const { key } = last[0], keys = unfoldedKeys();
+    if (!keys.delete(key)) keys.add(key);
+    saveUnfolded(keys);
+    for (const fold of folds.get(key) ?? [repaint]) fold();
+  };
+  const paint = (item: OpenItemPresentation, a: Actions): void => {
+    last = [item, a];
+    folds.set(item.key, (folds.get(item.key) ?? new Set()).add(repaint));
+    const live = item.tree?.live ?? [];
+    const open = live.length > 0 && unfoldedKeys().has(item.key);
+    count.textContent = String(live.length);
+    if (live.length) more.before(mark);
+    else mark.remove();
+    mark.setAttribute("aria-expanded", String(open));
+    mark.setAttribute("aria-label", `${live.length} running run${live.length === 1 ? "" : "s"}`);
+    if (open) li.append(list);
+    else list.remove();
+    const shown = open ? live : [];
+    for (const [id, row] of rows) if (!shown.some((r) => r.runId === id)) { row.li.remove(); clocks.delete(row.age); rows.delete(id); }
+    shown.forEach((r, i) => {
+      const row = rows.get(r.runId) ?? subRow();
+      rows.set(r.runId, row);
+      if (list.children[i] !== row.li) list.insertBefore(row.li, list.children[i] ?? null);
+      row.name.textContent = row.open.title = r.name;
+      row.open.toggleAttribute("disabled", !r.targetSessionId);
+      row.open.onclick = () => a.openItem(runTarget(r));
+      row.age.textContent = since(r.startedAt, Date.now());
+      clocks.set(row.age, { at: r.startedAt, key: item.key });
+    });
+    if (clocks.size) ticker ??= setInterval(tick, 30_000);
+  };
+  return { paint };
+}
+
+function subRow(): { li: HTMLElement; open: HTMLElement; name: HTMLElement; age: HTMLElement } {
+  const name = h("span", "item-run-name");
+  const age = h("span", "item-run-age");
+  const open = h("button", "item-run", runningDot(), name, age);
+  open.setAttribute("type", "button");
+  return { li: h("li", "", open), open, name, age };
+}
+
+/** A sub-row's click: its run's session, opened directly as an unlisted run's is. */
+const runTarget = (r: LiveRun): OpenItemTarget =>
+  ({ problem: r.name, status: "running", runs: [{ runId: r.runId, targetSessionId: r.targetSessionId }], direct: true });
 
 /** What an item's Stop cancels: its tree's running and queued runs. */
 export const liveRuns = (item: OpenItemPresentation): number => (item.tree?.running ?? 0) + (item.tree?.queued ?? 0);

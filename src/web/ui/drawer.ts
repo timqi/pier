@@ -10,7 +10,7 @@ import { closeMenu, openPanel } from "./menu.js";
 import { setUnreadBadge } from "./notifications.js";
 import { chord, modalOpen } from "./shortcut.js";
 import { openItemPresentation } from "../../core/open-items.js";
-import { liveRuns, openItemRow, paintDot, paintStatus, stageLine, stagePhrase } from "./open-items.js";
+import { forgetUnfolded, liveRuns, openItemRow, paintDot, paintStatus, stageLine, stagePhrase } from "./open-items.js";
 import { waitsOnYou } from "../../core/reply.js";
 import type { ChainMember, LeadPhase, OpenItemPresentation, OpenItemTarget, SessionState } from "../../core/types.js";
 import type { OpenItem, OpenItems, OpenRun } from "../../tasks/types.js";
@@ -322,6 +322,7 @@ export function renderDrawer(): void {
   if (key === drawn) return;
   drawn = key;
   const got = listed(Date.now());
+  if (deps.open()) forgetUnfolded(new Set(got.chainOf.keys()));
   // A dropped Close's Undo that holds the focus, on either surface: read before its row goes.
   const left = (["panel", "rail"] as const).flatMap((on) => got.dropped.map((key) => ({ on, at: focusedRow(key, on) }))).find((l) => l.at >= 0);
   // A row waiting on its Close is no longer what the bar leads with or counts.

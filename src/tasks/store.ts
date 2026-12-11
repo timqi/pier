@@ -4,7 +4,7 @@
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 import { pierDb, statements, transact } from "../db.js";
 import { arrowOf, type OpenItemMarker } from "../core/reply.js";
-import { TASK_RUN_STATES, type AgentRole, type LeadPhase, type ModelTier, type TaskRunState } from "../core/types.js";
+import { TASK_RUN_STATES, type AgentRole, type LeadPhase, type LiveRun, type ModelTier, type TaskRunState } from "../core/types.js";
 import type { KindFields } from "./expected.js";
 import { createdPhase, createdRole, type Goal, type ItemRecord, type TaskDefinition, type TaskGroup, type TaskMessage, type TaskRun } from "./types.js";
 
@@ -189,9 +189,9 @@ export class TaskStore {
     return counts;
   }
 
-  /** Each of `sessionIds`' run tree, counted in one statement: as `runTree` lists one. */
-  treeCounts(sessionIds: string[]): Map<string, { runs: number; running: number; queued: number }> {
-    const counts = new Map(sessionIds.map((id) => [id, { runs: 0, running: 0, queued: 0 }]));
+  /** Each of `sessionIds`' run tree in one call: counted as `runTree` lists one; `live` its running runs, oldest first. */
+  treeCounts(sessionIds: string[]): Map<string, { runs: number; running: number; queued: number; live: LiveRun[] }> {
+    const counts = new Map(sessionIds.map((id) => [id, { runs: 0, running: 0, queued: 0, live: [] as LiveRun[] }]));
     const lines = sessionIds.map((id) => [id, this.lineage(id)] as const);
     const all = JSON.stringify([...new Set(lines.flatMap(([, line]) => line))]);
     for (const r of this.sql(`
@@ -205,6 +205,10 @@ export class TaskStore {
         count.runs += r.n;
         if (r.live) count[r.live] += r.n;
       }
+    }
+    for (const r of this.#many<TaskRun>(`SELECT json FROM task_runs WHERE ${TREE} AND state = 'running' ORDER BY coalesce(json_extract(json, '$.startedAt'), queued_at), rowid`, all, all)) {
+      const live = { runId: r.id, name: r.context.definition.name, targetSessionId: r.targetSessionId, startedAt: r.startedAt ?? r.queuedAt };
+      for (const [id, line] of lines) if (line.includes(r.targetSessionId ?? "") || line.includes(r.invokedBySessionId ?? "")) counts.get(id)!.live.push(live);
     }
     return counts;
   }

@@ -402,7 +402,7 @@ main:has(#queue-panel:not(.hidden)) #fabs { margin-bottom: 10px; }
 /* One gutter, the rail's and the panel's: a row's plate is 0.5rem in from the
    edge, its dot 0.5rem inside that, its text at 1.5rem — the chain rows' line. */
 .open-item { margin-block: 1px; padding: 0.3125rem 0.5rem; border-radius: 0.5rem; overflow-wrap: anywhere; }
-.open-item:has(.item-more) { display: flex; align-items: center; gap: 2px; }
+.open-item:has(.item-more) { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
 .open-item:has(.session-open:hover), .open-item:focus-within { background: var(--row-hover); }
 .open-item:has([aria-current]) { background: var(--color-indigo-50); }
 .open-item:has([aria-current]) .open-item-title { color: var(--color-indigo-700); }
@@ -416,23 +416,23 @@ main:has(#queue-panel:not(.hidden)) #fabs { margin-bottom: 10px; }
 .open-item-meta:not(.hidden) { display: inline; white-space: nowrap; }
 .open-item-meta::before { content: "·"; margin-inline: 0.25rem 0.375rem; color: var(--color-neutral-400); }
 .open-item-phrase:empty { display: none; }
-/* The running count rides the stage line, not the metadata, so the rail, which hides the metadata, keeps it;
-   in a narrow rail the phrase gives way first, the count only once the phrase is gone, to an ellipsis.
-   Shrink factors summing under 1 absorb only that fraction of the overflow, so the count's is 1 and the phrase's outweighs it. */
-.open-item-tree { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
-.open-item-tree::before { content: "·"; margin-inline-end: 0.375rem; color: var(--color-neutral-400); }
+/* The usual time rides the stage line, not the metadata, so the rail, which hides the metadata, keeps it;
+   in a narrow rail the phrase gives way first, the time only once the phrase is gone, to an ellipsis.
+   Shrink factors summing under 1 absorb only that fraction of the overflow, so the time's is 1 and the phrase's outweighs it. */
+.open-item-expected { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.open-item-expected::before { content: "·"; margin-inline-end: 0.375rem; color: var(--color-neutral-400); }
 /* A phone's row, and one beside always-shown actions, gives the phrase the stage line after the status;
-   the running count and the metadata share the line under it, a separator only between them. 40rem is menu.ts's sheet width. */
+   the usual time and the metadata share the line under it, a separator only between them. 40rem is menu.ts's sheet width. */
 @media (width < 40rem), not all and (hover: hover) and (pointer: fine) {
   .open-item-text { display: flex; flex-wrap: wrap; align-items: center; column-gap: 0.375rem; }
   .open-item-text > :first-child { flex-basis: 100%; }
   .open-item-stage { display: contents; }
   .open-item-stage::after { content: ""; flex-basis: 100%; order: 1; }
   .open-item-phrase { flex: 1 1 0; min-width: 0; }
-  .open-item-tree { order: 2; }
+  .open-item-expected { order: 2; }
   .open-item-meta:not(.hidden) { order: 2; flex: 1 1 0; min-width: 0; white-space: normal; }
-  :is(.open-item-tree, .open-item-meta)::before { content: none; }
-  .open-item-stage:has(> .open-item-tree:not(.hidden)) + .open-item-meta::before { content: "·"; margin-inline-start: 0; }
+  :is(.open-item-expected, .open-item-meta)::before { content: none; }
+  .open-item-stage:has(> .open-item-expected:not(.hidden)) + .open-item-meta::before { content: "·"; margin-inline-start: 0; }
 }
 /* With a mouse the ⋯ floats over the row's right end on hover or focus, and while its menu is open,
    on the row's own hover plate, so the title has the whole width to read in. */
@@ -441,7 +441,30 @@ main:has(#queue-panel:not(.hidden)) #fabs { margin-bottom: 10px; }
   .open-item .item-more { position: absolute; top: 50%; right: 0.375rem; translate: 0 -50%; opacity: 0; background: var(--row-hover); transition: opacity 120ms; } /* centred on the chain rows' ⋯ */
   .open-item:has([aria-current]) .item-more { background: var(--color-indigo-50); }
   .open-item:is(:hover, :focus-within) .item-more, .open-item .item-more[aria-expanded="true"] { opacity: 1; }
+  /* The running mark rides the title's first line, so the stage line keeps the row's width; the ⋯ floats left of it, on that line. */
+  .open-item > .item-runs-mark { position: absolute; top: 0.3125rem; right: 0.5rem; }
+  .open-item:has(> .item-runs-mark) .open-item-text > :first-child { padding-inline-end: 2.25rem; }
+  .open-item:has(> .item-runs-mark) .item-more { top: 0; right: 2.75rem; translate: none; }
 }
+/* An item's running runs (open-items.ts `liveRunsFold`): a `● N` mark at the row's tail beside the ⋯,
+   and unfolded under the row one line each, its dot under the status mark's. */
+.item-runs-mark { display: flex; align-items: center; justify-content: center; }
+.item-runs-pill {
+  display: inline-flex; align-items: center; gap: 0.3125rem; height: 1.25rem; padding: 0 0.4375rem; border-radius: 9999px;
+  font-size: 0.6875rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--color-sky-700);
+  background: color-mix(in oklab, var(--color-sky-500) 12%, transparent);
+}
+.item-runs-mark[aria-expanded="true"] .item-runs-pill { background: color-mix(in oklab, var(--color-sky-500) 24%, transparent); }
+:is(.item-runs-pill, .item-run) .running-dot { width: 0.375rem; height: 0.375rem; margin: 0; outline-offset: 1px; }
+.item-runs { flex-basis: 100%; min-width: 0; margin: 0.125rem 0 0 calc(1rem - 0.375rem); }
+.item-run {
+  display: flex; align-items: center; gap: 0.375rem; width: 100%; min-width: 0; padding: 0.0625rem 0.375rem; border-radius: 0.375rem;
+  text-align: left; font-size: 0.6875rem; line-height: 1.25rem; color: var(--color-neutral-500);
+}
+.item-run:hover { background: color-mix(in oklab, var(--color-neutral-900) 6%, transparent); color: var(--color-neutral-700); }
+.item-run:disabled { cursor: default; }
+.item-run-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item-run-age { flex: none; font-variant-numeric: tabular-nums; color: var(--color-neutral-400); }
 /* Below md the bar's lead is the status glyph and the count (index.html). */
 @media (width < 48rem) { #status-item-state > .status-label { display: none; } }
 /* Docked, the sidebar's Items section already names the rows: the lead is the phone's glyph and count. */
@@ -454,7 +477,8 @@ main:has(#queue-panel:not(.hidden)) #fabs { margin-bottom: 10px; }
 .open-item button { cursor: pointer; }
 .open-item button:focus-visible { outline: 2px solid var(--color-indigo-500); outline-offset: 2px; border-radius: 4px; }
 @media (pointer: coarse) {
-  :is(.open-item .session-open, .open-item .item-more, .open-item .item-undo, .open-item .open-item-reopen, #status-item, #status-next, #chat-title, #chat-menu) { min-height: 44px; min-width: 44px; }
+  :is(.open-item .session-open, .open-item .item-more, .open-item .item-runs-mark, .open-item .item-run, .open-item .item-undo, .open-item .open-item-reopen, #status-item, #status-next, #chat-title, #chat-menu) { min-height: 44px; min-width: 44px; }
+  .item-run { font-size: 0.75rem; }
 }
 /* The bot grid (chains.ts): the same slots floated and docked, a face over a one-line
    name, as many to a line as fit. Hover is the neutral plate; the current slot's
