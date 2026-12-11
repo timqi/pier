@@ -252,6 +252,9 @@ export function renderChains(): void {
  *  other way in: the bar's title is a plain heading while this holds. */
 export const sidebarDocked = (): boolean => rail.hasAttribute("data-on") && window.matchMedia(DOCKED).matches;
 
+/** The list is read, so `openSidebar` opens it: until then the bar's lead is disabled (drawer.ts). */
+export const sidebarReady = (): boolean => deps?.list() != null;
+
 /** ⌘B and the ⋯ menu's Sidebar: one key for "the sidebar" — the docked rail
  *  where it is laid out (its choice kept in `pier.rail`), the drawer below
  *  64rem. Nothing before the list is read. */

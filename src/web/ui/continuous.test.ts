@@ -7,7 +7,7 @@ import type { OpenItems, OpenRun } from "../../tasks/types.js";
 import { installPage, type FakeDocument } from "./dom.testkit.js";
 
 vi.mock("./menu.js", () => ({ closeMenu: vi.fn() }));
-vi.mock("./chains.js", () => ({ openSidebar: vi.fn(), closeSidebar: vi.fn() }));
+vi.mock("./chains.js", () => ({ openSidebar: vi.fn(), closeSidebar: vi.fn(), sidebarReady: () => true }));
 vi.mock("./notifications.js", () => ({ setUnreadBadge: vi.fn() }));
 vi.mock("./shortcut.js", () => ({ chord: vi.fn(), modalOpen: vi.fn() }));
 

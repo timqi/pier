@@ -62,7 +62,6 @@ Phone/desktop reuse too large for this change, with a recommendation each:
 Left open by the review, none blocking:
 
 - A menu opened over the drawer is appended to `body`, outside the rail's `aria-modal` (`menu.ts`); no screen reader was run.
-- The lead is a dead button until `GET /api/chains` answers (`chains.ts` `openSidebar`).
 - On a coarse pointer the `● N` mark and the ⋯ take two 44px columns for the row's whole height: at 390px the text column is 198px.
 - Stored `/status` snapshots carry `tree.live`, which no card draws (`core/open-items.ts`).
 - `treeOf` dedupes `running` across an item's sessions but still sums `runs` and `queued` (`tasks/open-items.ts`).

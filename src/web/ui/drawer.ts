@@ -3,7 +3,7 @@
 // bar by the most urgent row, which opens the sidebar on it.
 
 import { refused } from "./api.js";
-import { botFace, closeSidebar, openSidebar, sidebarDocked } from "./chains.js";
+import { botFace, closeSidebar, openSidebar, sidebarDocked, sidebarReady } from "./chains.js";
 import { $, agoLabel, h } from "./dom.js";
 import { closeMenu } from "./menu.js";
 import { setUnreadBadge } from "./notifications.js";
@@ -299,7 +299,7 @@ let topKey: string | null = null;
 /** Short-circuit: a rebuild replaces every node, and
  *  one landing between mousedown and mouseup swallows the click. */
 const renderKey = (): string =>
-  `${[...closing].join("\0")}\n${[...pending.keys()].join("\0")}\n${deps.currentId() ?? ""}\n${deps.chainId() ?? ""}\n${JSON.stringify(deps.chain())}\n${JSON.stringify(deps.chains())}\n${JSON.stringify(deps.sessions())}\n${JSON.stringify(deps.open())}`;
+  `${[...closing].join("\0")}\n${[...pending.keys()].join("\0")}\n${deps.currentId() ?? ""}\n${deps.chainId() ?? ""}\n${JSON.stringify(deps.chain())}\n${JSON.stringify(deps.chains())}\n${sidebarReady()}\n${JSON.stringify(deps.sessions())}\n${JSON.stringify(deps.open())}`;
 
 let drawn = "";
 
@@ -360,12 +360,14 @@ function paintLead(): void {
   lead.classList.toggle("flex", !!p);
   next.classList.toggle("hidden", ordered.length < 2);
   if (!p) return;
+  const ready = sidebarReady();
+  lead.toggleAttribute("disabled", !ready);
   paintDot(leadDot, p);
   paintStatus(leadState, p);
   leadTitle.textContent = p.title;
   leadStage.textContent = stagePhrase(p);
   leadCount.textContent = String(ordered.length);
-  lead.title = `${p.title}${p.runName ? ` (${p.runName})` : ""} — ${stageLine(p)}`;
+  lead.title = `${p.title}${p.runName ? ` (${p.runName})` : ""} — ${stageLine(p)}${ready ? "" : "\nLoading the sidebar…"}`;
   lead.setAttribute("aria-label", `Status: ${ordered.length} open — ${lead.title}`);
   next.textContent = `${at + 1}/${ordered.length}`;
 }

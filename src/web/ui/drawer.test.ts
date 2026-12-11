@@ -5,7 +5,7 @@ import { fake, installPage, type FakeDocument } from "./dom.testkit.js";
 
 const menu = vi.hoisted(() => ({ closeMenu: vi.fn(), openMenu: vi.fn() }));
 vi.mock("./menu.js", async (actual) => ({ ...(await actual<typeof import("./menu.js")>()), ...menu }));
-const sidebar = vi.hoisted(() => ({ openSidebar: vi.fn(), closeSidebar: vi.fn(), sidebarDocked: vi.fn(() => false) }));
+const sidebar = vi.hoisted(() => ({ openSidebar: vi.fn(), closeSidebar: vi.fn(), sidebarDocked: vi.fn(() => false), sidebarReady: vi.fn(() => true) }));
 vi.mock("./chains.js", async (actual) => ({ ...(await actual<typeof import("./chains.js")>()), ...sidebar }));
 const badge = vi.hoisted(() => vi.fn());
 vi.mock("./notifications.js", () => ({ setUnreadBadge: badge }));
@@ -283,6 +283,17 @@ it("marks a row whose click opens a session, never one answered in the chat, run
   expect(item("item:ask").querySelector(".session-open")!.getAttribute("aria-label")).toBe("ask · waiting on you");
   main.onclick?.();
   expect(openItem).toHaveBeenCalledWith(expect.objectContaining({ problem: "work" }), undefined);
+});
+
+// Before `GET /api/chains` answers the sidebar cannot open: the lead is disabled and says why, and the list's answer enables it.
+it("disables the lead until the sidebar can open", () => {
+  sidebar.sidebarReady.mockReturnValue(false);
+  sessions = [row("a", { state: "streaming" })];
+  drawer.renderDrawer();
+  expect([lead().disabled, lead().title.split("\n").at(-1)]).toEqual([true, "Loading the sidebar…"]);
+  sidebar.sidebarReady.mockReturnValue(true);
+  drawer.renderDrawer();
+  expect([lead().disabled, lead().title.includes("Loading")]).toEqual([false, false]);
 });
 
 it("opens the sidebar on its first row from the lead and ⌘⇧P", () => {
