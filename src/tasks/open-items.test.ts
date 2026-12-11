@@ -268,6 +268,19 @@ describe("the open items", () => {
     expect([["p", "c", "b"], ["c"], ["n"]].map((ids) => [itemRunTree(r.store, ids).total, itemUnfinished(r.store, ids).length])).toEqual(rows);
   });
 
+  // Every sidebar refresh reads it: each of its statements searches the ledger by index, never scans it.
+  it("reads every item's run tree by index", () => {
+    const db = openDb(":memory:");
+    onTestFinished(() => db.close());
+    const prepared: string[] = [];
+    const prepare = db.prepare.bind(db);
+    vi.spyOn(db, "prepare").mockImplementation((sql: string) => { prepared.push(sql); return prepare(sql); });
+    new TaskStore(db).treeCounts([{ sessions: ["s"], runIds: ["r"] }]);
+    const reads = prepared.filter((sql) => sql.includes("FROM task_runs"));
+    expect(reads.length).toBeGreaterThanOrEqual(2);
+    for (const sql of reads) expect(JSON.stringify(prepare(`EXPLAIN QUERY PLAN ${sql}`).all())).not.toContain("SCAN task_runs");
+  });
+
   // The sidebar menu's Stop: a lead's item stops the lead and its workers, a worker's the worker alone; finished runs and other items' stay.
   it("stops every unfinished run of an item's tree as the user's cancel, and refuses an item not open", () => {
     const store = new TaskStore(openDb(":memory:"));
