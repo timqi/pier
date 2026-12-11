@@ -412,13 +412,14 @@ main:has(#queue-panel:not(.hidden)) #fabs { margin-bottom: 10px; }
 /* A running dot holds still: an endless pulse repaints the page for as long as the work runs. */
 .running-dot { outline: 1px solid var(--color-neutral-500); outline-offset: 2px; }
 .open-item-stage { display: inline-flex; max-width: 100%; margin-top: 1px; vertical-align: top; white-space: nowrap; }
-.open-item-phrase { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.open-item-phrase { flex: 0 1000 auto; overflow: hidden; text-overflow: ellipsis; }
 .open-item-meta:not(.hidden) { display: inline; white-space: nowrap; }
 .open-item-meta::before { content: "·"; margin-inline: 0.25rem 0.375rem; color: var(--color-neutral-400); }
 .open-item-phrase:empty { display: none; }
 /* The running count rides the stage line, not the metadata, so the rail, which hides the metadata, keeps it;
-   in a narrow rail the phrase gives way first, the count only once the phrase is gone, to an ellipsis. */
-.open-item-tree { flex: 0 0.001 auto; overflow: hidden; text-overflow: ellipsis; }
+   in a narrow rail the phrase gives way first, the count only once the phrase is gone, to an ellipsis.
+   Shrink factors summing under 1 absorb only that fraction of the overflow, so the count's is 1 and the phrase's outweighs it. */
+.open-item-tree { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
 .open-item-tree::before { content: "·"; margin-inline-end: 0.375rem; color: var(--color-neutral-400); }
 /* A phone's row, and one beside always-shown actions, gives the phrase the stage line after the status;
    the running count and the metadata share the line under it, a separator only between them. 40rem is menu.ts's sheet width. */
