@@ -28,6 +28,7 @@ let current: string | null = null;
 let open: import("../../tasks/types.js").OpenItems | null = null;
 let chains: import("../types.js").ChainInfo[] = [];
 let chainId: string | null = null;
+let listFailed = false;
 const openItem = vi.fn();
 const itemView = vi.fn();
 const reopen = vi.fn();
@@ -41,9 +42,9 @@ beforeEach(async () => {
     setItem: (k: string, v: string) => stored.set(k, v), removeItem: (k: string) => stored.delete(k) });
   vi.stubGlobal("window", { addEventListener: (name: string, fn: () => void) => onWindow.set(name, fn) });
   drawer = await import("./drawer.js");
-  sessions = []; chain = []; current = null; open = null; chains = []; chainId = null;
+  sessions = []; chain = []; current = null; open = null; chains = []; chainId = null; listFailed = false;
   drawer.initDrawer({ sessions: () => sessions, currentId: () => current, chain: () => chain,
-    chains: () => chains, chainId: () => chainId, open: () => open, openItem, itemView, reopen });
+    chains: () => chains, listFailed: () => listFailed, chainId: () => chainId, open: () => open, openItem, itemView, reopen });
 });
 afterEach(() => vi.restoreAllMocks());
 const lead = () => doc.querySelector("#status-item")!;
@@ -271,12 +272,18 @@ it("marks a row whose click opens a session, never one answered in the chat, run
   expect(openItem).toHaveBeenCalledWith(expect.objectContaining({ problem: "work" }), undefined);
 });
 
-// Before `GET /api/chains` answers the sidebar cannot open: the lead is disabled and says why, and the list's answer enables it.
+// Before `GET /api/chains` answers the sidebar cannot open: the lead is disabled and says why — loading, or a failed
+// read being retried — and the list's answer enables it.
 it("disables the lead until the sidebar can open", () => {
   sidebar.sidebarReady.mockReturnValue(false);
   sessions = [row("a", { state: "streaming" })];
   drawer.renderDrawer();
   expect([lead().disabled, lead().title.split("\n").at(-1)]).toEqual([true, "Loading the sidebar…"]);
+  listFailed = true;
+  drawer.renderDrawer();
+  expect([lead().disabled, lead().title.split("\n").at(-1)]).toEqual([true, "Could not load the sidebar — retrying"]);
+  expect(lead().getAttribute("aria-label")).toMatch(/Could not load the sidebar — retrying$/);
+  listFailed = false;
   sidebar.sidebarReady.mockReturnValue(true);
   drawer.renderDrawer();
   expect([lead().disabled, lead().title.includes("Loading")]).toEqual([false, false]);

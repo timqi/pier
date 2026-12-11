@@ -67,5 +67,4 @@ Left open by the review, none blocking:
 - A menu opened over the drawer is appended to `body`, outside the rail's `aria-modal` (`menu.ts`); no screen reader was run.
 - On a coarse pointer the `● N` mark and the ⋯ take two 44px columns for the row's whole height: at 390px the text column is 198px.
 - The item view's total counts a named session-less run twice once its launcher's tree passes 200 runs and the run is not among the newest: `itemRunTree` looks for it in the capped list (`tasks/open-items.ts`).
-- While the chain list's read keeps failing the disabled lead's tooltip still reads `Loading the sidebar…`; the failure is one line in the chat pane (`drawer.ts` `paintLead`).
 - Unverified: Safari and iOS, real safe-area insets, a screen reader.

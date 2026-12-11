@@ -141,6 +141,8 @@ let transcriptOnly = false;
 
 /** Every chain, `GET /api/chains`; null before it answers. */
 let chainList: ChainList | null = null;
+/** The last list read failed; a success clears it. */
+let listFailed = false;
 /** The empty view's face and name, redrawn from each list read: a rename or Appearance lands while it is open. */
 let botIntro: HTMLElement | null = null;
 function paintBotIntro(): void {
@@ -468,10 +470,15 @@ const refreshSessions = coalesce(async () => {
     mustGetJson<ChainList>("/api/chains", "Could not load the bots", { signal }),
     loadChain(reading, signal),
     loadOpenItems(signal),
-  ]);
+  ]).catch((err: unknown) => {
+    listFailed = true;
+    renderDrawer(); // the lead, disabled before the first read, says it failed rather than loading
+    throw err;
+  });
   const following = continuousOpen() && isChatVisible();
   const was = headId();
   chainList = list;
+  listFailed = false;
   // A switch meanwhile owns the chain it reads.
   if (chainId === null || chainId === reading) ({ chainId, chain, rotateAt } = next);
   paintBotIntro();
@@ -941,6 +948,7 @@ initDrawer({
   currentId: () => currentId,
   chain: () => chain,
   chains: () => chainList?.chains ?? [],
+  listFailed: () => listFailed,
   chainId: () => chainId,
   open: () => openItems,
   openItem,

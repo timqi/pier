@@ -50,6 +50,8 @@ interface DrawerDeps {
   chain: () => ChainMember[];
   /** Every chain, `GET /api/chains`: their heads are their rows in the chain list, not here. */
   chains: () => ChainInfo[];
+  /** The last `GET /api/chains` read failed; it is being retried. */
+  listFailed: () => boolean;
   /** The chain the pane shows: its rows carry no chain tag. */
   chainId: () => string | null;
   /** `GET /api/continuous/open`; null before it answers. */
@@ -291,7 +293,7 @@ let railError: HTMLElement | null = null;
 /** Short-circuit: a rebuild replaces every node, and
  *  one landing between mousedown and mouseup swallows the click. */
 const renderKey = (): string =>
-  `${[...closing].join("\0")}\n${[...pending.keys()].join("\0")}\n${deps.currentId() ?? ""}\n${deps.chainId() ?? ""}\n${JSON.stringify(deps.chain())}\n${JSON.stringify(deps.chains())}\n${sidebarReady()}\n${JSON.stringify(deps.sessions())}\n${JSON.stringify(deps.open())}`;
+  `${[...closing].join("\0")}\n${[...pending.keys()].join("\0")}\n${deps.currentId() ?? ""}\n${deps.chainId() ?? ""}\n${JSON.stringify(deps.chain())}\n${JSON.stringify(deps.chains())}\n${sidebarReady()}${deps.listFailed()}\n${JSON.stringify(deps.sessions())}\n${JSON.stringify(deps.open())}`;
 
 let drawn = "";
 
@@ -352,7 +354,7 @@ function paintLead(): void {
   lead.toggleAttribute("disabled", !ready);
   paintStatus(leadState, p, false);
   leadCount.textContent = String(ordered.length);
-  lead.title = `${ordered.length} open — ${p.title}${p.runName ? ` (${p.runName})` : ""} — ${stageLine(p)}${ready ? "" : "\nLoading the sidebar…"}`;
+  lead.title = `${ordered.length} open — ${p.title}${p.runName ? ` (${p.runName})` : ""} — ${stageLine(p)}${ready ? "" : deps.listFailed() ? "\nCould not load the sidebar — retrying" : "\nLoading the sidebar…"}`;
   lead.setAttribute("aria-label", `Status: ${lead.title}`);
 }
 
