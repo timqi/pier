@@ -90,6 +90,11 @@ it("replays fixed status rows as one control each, titled by the problem, the ru
   chat.appendSystemInput("Original status", { kind: "chat-command", command: "status", statusSnapshotError: "Invalid snapshot" });
   expect(card().textContent).toContain("Original status");
   expect(card().textContent).toContain("Invalid snapshot");
+  // A snapshot stored with its tree's running runs is still a card, one control a row: no card draws them.
+  const stored = { version: 1 as const, items: [{ ...p, tree: { runs: 2, running: 1, live: [{ runId: "r", name: "build", targetSessionId: null, startedAt: 1 }] } }] };
+  expect(isOpenItemsSnapshot(stored)).toBe(true);
+  chat.appendSystemInput("stored status", { kind: "chat-command", command: "status", statusSnapshot: stored });
+  expect(card().querySelector(".open-item")!.querySelectorAll("button").length).toBe(1);
   vi.restoreAllMocks();
 });
 

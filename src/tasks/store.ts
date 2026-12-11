@@ -60,6 +60,11 @@ const TREE = `(json_extract(json, '$.targetSessionId') IN (SELECT value FROM jso
   OR json_extract(json, '$.invokedBySessionId') IN (SELECT value FROM json_each(?)))
   AND NOT (state = 'succeeded' AND json_extract(json, '$.matched') IS 0)`;
 
+/** The rows `TaskStore.treeCounts` reads, bound to its sessions twice, then the named runs: `TREE`'s and those runs, as three
+ *  `OR` terms so each stays an index search — `TREE OR id IN …` scans the ledger — a probe that found nothing left to the caller. */
+const HELD = `(json_extract(json, '$.targetSessionId') IN (SELECT value FROM json_each(?))
+  OR json_extract(json, '$.invokedBySessionId') IN (SELECT value FROM json_each(?)) OR id IN (SELECT value FROM json_each(?)))`;
+
 export class TaskStore {
   /** Every query below is a fixed string, so each is compiled once. */
   private readonly sql: (sql: string) => StatementSync;
@@ -201,17 +206,18 @@ export class TaskStore {
     // A named run is grouped alone, so the item naming it counts it once whether or not one of its sessions launched it.
     for (const r of this.sql(`
       SELECT json_extract(json, '$.targetSessionId') AS target, json_extract(json, '$.invokedBySessionId') AS by,
-        CASE WHEN id IN (SELECT value FROM json_each(?)) THEN id END AS named,
+        CASE WHEN id IN (SELECT value FROM json_each(?)) THEN id END AS named, (state = 'succeeded' AND json_extract(json, '$.matched') IS 0) AS unmatched,
         CASE WHEN state IN ('running', 'queued') THEN state END AS live, COUNT(*) AS n
-      FROM task_runs WHERE ${TREE} OR id IN (SELECT value FROM json_each(?)) GROUP BY target, by, named, live
-    `).all(named, all, all, named) as unknown as { target: string | null; by: string | null; named: string | null; live: "running" | "queued" | null; n: number }[]) {
+      FROM task_runs WHERE ${HELD} GROUP BY target, by, named, unmatched, live
+    `).all(named, all, all, named) as unknown as { target: string | null; by: string | null; named: string | null; unmatched: 0 | 1; live: "running" | "queued" | null; n: number }[]) {
       for (const t of trees) {
-        if (!holds(t, r.target, r.by, r.named)) continue;
+        // A probe that found nothing is in no session's tree (`TREE`): the item naming it alone counts it.
+        if (!(r.unmatched ? t.runIds.includes(r.named ?? "") : holds(t, r.target, r.by, r.named))) continue;
         t.count.runs += r.n;
         if (r.live) t.count[r.live] += r.n;
       }
     }
-    for (const r of this.#many<TaskRun>(`SELECT json FROM task_runs WHERE (${TREE} OR id IN (SELECT value FROM json_each(?))) AND state = 'running' ORDER BY coalesce(json_extract(json, '$.startedAt'), queued_at), rowid`, all, all, named)) {
+    for (const r of this.#many<TaskRun>(`SELECT json FROM task_runs WHERE ${HELD} AND state = 'running' ORDER BY coalesce(json_extract(json, '$.startedAt'), queued_at), rowid`, all, all, named)) {
       const live = { runId: r.id, name: r.context.definition.name, targetSessionId: r.targetSessionId, startedAt: r.startedAt ?? r.queuedAt };
       for (const t of trees) if (holds(t, r.targetSessionId, r.invokedBySessionId, r.id)) t.count.live.push(live);
     }

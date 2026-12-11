@@ -258,6 +258,14 @@ describe("the open items", () => {
     r.item("pair", "", ["p", "c", "b"], 3);
     const pair = r.list().items[2]!.tree!;
     expect([pair.runs, pair.running, pair.queued, pair.live.map((l) => l.runId)]).toEqual([4, 3, 1, ["p", "c", "b"]]);
+    // A second item on one of those sessions counts it too, and a probe that found nothing, named by a third, is that item's alone:
+    // each row's total and what its Stop cancels are the item view's and the Stop's own.
+    r.save(saved("n", { invokedBySessionId: "sp", state: "succeeded", matched: false, queuedAt: 15, finishedAt: 15 }));
+    r.item("twin", "", ["c"], 4);
+    r.item("probe", "", ["n"], 5);
+    const rows = r.list().items.slice(2).map((i) => [i.tree!.runs, i.tree!.running + i.tree!.queued]);
+    expect(rows).toEqual([[4, 4], [2, 2], [1, 0]]);
+    expect([["p", "c", "b"], ["c"], ["n"]].map((ids) => [itemRunTree(r.store, ids).total, itemUnfinished(r.store, ids).length])).toEqual(rows);
   });
 
   // The sidebar menu's Stop: a lead's item stops the lead and its workers, a worker's the worker alone; finished runs and other items' stay.
