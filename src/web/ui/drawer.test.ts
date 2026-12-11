@@ -3,19 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { NOT_IN_LEDGER, type ChainMember } from "../../core/types.js";
 import { fake, installPage, type FakeDocument } from "./dom.testkit.js";
 
-const menu = vi.hoisted(() => ({
-  panel: null as HTMLElement | null,
-  closeMenu: vi.fn(() => { menu.panel?.remove(); document.querySelector("#status-item")?.removeAttribute("aria-expanded"); }),
-  openPanel: vi.fn((anchor: HTMLElement, content: HTMLElement) => {
-    anchor.setAttribute("aria-expanded", "true");
-    const panel = document.createElement("div");
-    panel.append(content);
-    document.body.append(panel);
-    menu.panel = panel;
-    return panel;
-  }),
-  openMenu: vi.fn(),
-}));
+const menu = vi.hoisted(() => ({ closeMenu: vi.fn(), openMenu: vi.fn() }));
 vi.mock("./menu.js", async (actual) => ({ ...(await actual<typeof import("./menu.js")>()), ...menu }));
 const sidebar = vi.hoisted(() => ({ openSidebar: vi.fn(), closeSidebar: vi.fn() }));
 vi.mock("./chains.js", async (actual) => ({ ...(await actual<typeof import("./chains.js")>()), ...sidebar }));
@@ -62,10 +50,10 @@ const lead = () => doc.querySelector("#status-item")!;
 const next = () => doc.querySelector("#status-next")!;
 const shown = (sel: string) => doc.querySelector(sel)!.textContent;
 /** The sidebar's Items and Sessions sections, in order. */
-const panel = () => doc.querySelector("#rail-body")!;
-const panelRows = () => panel().querySelectorAll(".session-open");
-const labels = () => panelRows().map((b) => b.querySelector(".open-item-title")!.textContent);
-const item = (key: string) => panel().querySelector(`[data-row-key='${key}']`)!;
+const sections = () => doc.querySelector("#rail-body")!;
+const rows = () => sections().querySelectorAll(".session-open");
+const labels = () => rows().map((b) => b.querySelector(".open-item-title")!.textContent);
+const item = (key: string) => sections().querySelector(`[data-row-key='${key}']`)!;
 const rail = () => doc.querySelector("#rail-items")!;
 const railRows = () => rail().querySelectorAll(".open-item-title").map((t) => t.textContent);
 /** The sidebar's Sessions section: the rows no item holds, apart from the items. */
@@ -88,7 +76,6 @@ it("leads with the most urgent row, cycles with the counter, and is absent with 
   drawer.renderDrawer();
   expect(lead().classList.contains("hidden")).toBe(true);
   expect(next().classList.contains("hidden")).toBe(true);
-  expect(menu.openPanel).not.toHaveBeenCalled();
   expect(badge).toHaveBeenLastCalledWith(0);
   sessions = [row("run", { state: "streaming" }), row("q", { runLive: true }), row("idle")];
   drawer.renderDrawer();
@@ -147,10 +134,10 @@ it("lists the items, then the rows no item holds under their own head, short tit
     { problem: "auth", stage: "实现中", status: "running", runs: [run("work", { name: "auth review", queuedAt: 5 * 60_000, usual: 8 * 60_000 })], openedAt: 0, tree: { runs: 7, running: 2, queued: 0, live: [] } },
   ], unlisted: [run("q", { name: "Queued one", state: "queued", targetSessionId: null })] };
   drawer.renderDrawer();
-  // The bar leads with what waits on you, a session's too; the panel and the rail keep the items apart from it.
+  // The bar leads with what waits on you, a session's too; the sidebar keeps the items apart from it.
   expect(labels()).toEqual(["原始完整问题", "merged", "gone", "auth", "free", "Queued one", "queued"]);
   expect([shown("#status-item-title"), next().textContent]).toEqual(["原始完整问题", "1/7"]);
-  expect(panel().querySelectorAll("[data-list]").map((list) => list.children.map((li) => li.dataset.rowKey))).toEqual(
+  expect(sections().querySelectorAll("[data-list]").map((list) => list.children.map((li) => li.dataset.rowKey))).toEqual(
     [["item:原始完整问题", "item:merged", "item:gone", "item:auth"], ["session:free", "run:q", "session:queued"]]);
   expect([shown("#rail-items-head"), shown("#rail-sessions-head")]).toEqual(["Items \u00b7 4", "Sessions \u00b7 3"]);
   expect(railRows()).toEqual(["原始完整问题", "merged", "gone", "auth"]);
@@ -177,13 +164,13 @@ it("lists the items, then the rows no item holds under their own head, short tit
   expect(item("item:auth").querySelector("button")!.getAttribute("aria-label")).toContain("usually ~8m");
   expect(item("item:gone").querySelector(".open-item-expected")!.classList.contains("hidden")).toBe(true);
   expect(item("item:gone").textContent).toContain(NOT_IN_LEDGER);
-  expect(panel().querySelectorAll(".row-status")).toHaveLength(0);
+  expect(sections().querySelectorAll(".row-status")).toHaveLength(0);
   const dot = (key: string) => item(key).querySelector(".open-item-dot")!;
   expect(dot("item:auth").style.background).toBe(topicColour("auth"));
   expect(dot("run:q").style.background).toBe("var(--color-neutral-400)");
   expect([status("session:free").textContent, phrase("session:free")]).toEqual(["waiting on you", "turn finished — not viewed yet"]);
   // An item's row has its menu's ⋯ beside the row's one control; a run's or a session's has nothing else.
-  expect(panel().querySelectorAll(".open-item").map((li) => li.querySelectorAll("button").length)).toEqual([2, 2, 2, 2, 1, 1, 1]);
+  expect(sections().querySelectorAll(".open-item").map((li) => li.querySelectorAll("button").length)).toEqual([2, 2, 2, 2, 1, 1, 1]);
   expect(item("item:原始完整问题").querySelector(".session-open")!.title).toBe("稳定标题\nwaiting on you · 10m · 是否合并？授权只限本分支。");
   expect(item("item:auth").querySelector(".session-open")!.title).toBe("auth review\nopen 10m \u00b7 elapsed 5m \u00b7 7 runs behind this item, 2 running \u2014 its own and the ones they launched\nOpens its session");
   expect(item("item:merged").querySelector(".session-open")!.hasAttribute("title")).toBe(false);
@@ -259,7 +246,7 @@ it("forwards design and waiting entrances without inferring a current session fr
   current = "design";
   open = { items: [{ problem: "d", stage: "", status: "running", designSessionId: "design", waitsIn: "answer", runs: [run("first")] }], unlisted: [] };
   drawer.renderDrawer();
-  const button = panelRows()[0]!;
+  const button = rows()[0]!;
   button.onclick?.();
   expect(openItem).toHaveBeenCalledWith(expect.objectContaining({ designSessionId: "design", waitsIn: "answer" }), undefined);
   expect(button.getAttribute("aria-current")).toBe("page");
@@ -304,16 +291,16 @@ it("opens the sidebar on its first row from the lead and ⌘⇧P", () => {
   drawer.renderDrawer(); lead().onclick?.();
   expect(sidebar.openSidebar).toHaveBeenLastCalledWith(lead(), expect.any(Function));
   // With no item, the first row is the Sessions section's.
-  expect(sidebar.openSidebar.mock.lastCall![1]()).toBe(panelRows()[0]);
+  expect(sidebar.openSidebar.mock.lastCall![1]()).toBe(rows()[0]);
   expect(labels()).toEqual(["b", "a"]);
-  expect(panelRows().map((b) => b.getAttribute("aria-current"))).toEqual(["page", null]);
-  panelRows()[1]!.focus();
-  chords.get("shift+p")![0](); expect(sidebar.openSidebar).toHaveBeenLastCalledWith(panelRows()[1], expect.any(Function));
+  expect(rows().map((b) => b.getAttribute("aria-current"))).toEqual(["page", null]);
+  rows()[1]!.focus();
+  chords.get("shift+p")![0](); expect(sidebar.openSidebar).toHaveBeenLastCalledWith(rows()[1], expect.any(Function));
   expect(chords.get("shift+p")![1]).toBeTypeOf("function");
   open = { items: [{ problem: "i", stage: "", status: "running", runs: [run("r")] }], unlisted: [] };
   drawer.renderDrawer();
   expect(sidebar.openSidebar.mock.lastCall![1]()).toBe(item("item:i").querySelector(".session-open"));
-  panelRows()[2]!.onclick?.();
+  rows()[2]!.onclick?.();
   expect(openItem).toHaveBeenCalledWith(expect.objectContaining({ direct: true, runs: [{ runId: "a", targetSessionId: "a" }] }), undefined);
 });
 
@@ -331,7 +318,7 @@ it("trims a stage to its first clause, a question keeping its mark, never inside
 });
 
 // Every chain's items, tagged by chain where it is not the current one: waiting first across chains,
-// then this chain's, then the others' (§状态面板); an archived chain's offers to reopen it.
+// then this chain's, then the others'; an archived chain's offers to reopen it.
 it("tags other chains' rows, orders this chain's before them, and reopens an archived chain's item", () => {
   const c = (id: string, name: string, archived = false) => ({ id, name, archived });
   const info = (id: string, name: string, accent: string, glyph?: string) => ({ id, name, createdAt: 1, unread: false, waiting: 0, accent, ...(glyph ? { glyph } : {}) });
@@ -424,7 +411,7 @@ it("defers an item row's Close behind Undo, keeps focus in the list, and restore
   expect(asked).toEqual([]);
   vi.advanceTimersByTime(1);
   expect(labels()).toEqual(["sign in", "solo"]);
-  expect(panel().querySelector(".item-undo")).toBeNull();
+  expect(sections().querySelector(".item-undo")).toBeNull();
   expect(doc.activeElement).toBe(item("item:a/sign in").querySelector(".session-open"));
   await vi.waitFor(() => expect(asked).toEqual(["POST /api/continuous/items/a/auth/close"]));
   expect(fetcher).toHaveBeenCalledWith("/api/continuous/items/a/auth/close", { method: "POST", keepalive: true });
@@ -446,7 +433,7 @@ it("defers an item row's Close behind Undo, keeps focus in the list, and restore
   lapse();
   expect(labels()).toEqual(["solo"]);
   await vi.waitFor(() => expect(labels()).toEqual(["sign in", "solo"]));
-  const list = panel().querySelector("[data-list]")!;
+  const list = sections().querySelector("[data-list]")!;
   expect(list.children[0]!.textContent).toBe("no open item \"sign in\"");
   expect(list.children[0]!.className).toContain("text-red-600");
 
@@ -455,7 +442,7 @@ it("defers an item row's Close behind Undo, keeps focus in the list, and restore
   open = { items: [open.items[0]!, { problem: "deploy", stage: "", status: "running", runs: [], chain: c }], unlisted: [] };
   drawer.renderDrawer();
   close("item:a/sign in");
-  expect(panel().querySelector("[data-list]")!.children[0]!.textContent).toBe("Closed \u2014Undo");
+  expect(sections().querySelector("[data-list]")!.children[0]!.textContent).toBe("Closed \u2014Undo");
   lapse();
   expect(labels()).toEqual(["deploy", "solo"]);
   expect(doc.activeElement).toBe(item("item:a/deploy").querySelector(".session-open"));

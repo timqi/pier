@@ -208,7 +208,7 @@ const focusedRow = (key: string): number =>
   [...railList.children].findIndex((li) => (li as HTMLElement).dataset.rowKey === key && li.contains(document.activeElement));
 
 /** Items keep their own identity even when they hold the same session; only independent sessions deduplicate.
- *  Waiting on you first, every chain's; then the current chain's rest, then the other chains' (§状态面板). */
+ *  Waiting on you first, every chain's; then the current chain's rest, then the other chains'. */
 function listed(now: number): Listed & { sessions: SessionInfo[]; dropped: string[] } {
   const open = deps.open() ?? { items: [], unlisted: [] };
   const held = new Set([...open.items.flatMap((i) => i.runs), ...open.unlisted].flatMap((r) => (r.targetSessionId ? [r.targetSessionId] : [])));

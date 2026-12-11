@@ -1692,7 +1692,7 @@ describe("chains", () => {
     }
   });
 
-  // The panel's rows of another chain navigate there first.
+  // The sidebar's rows of another chain navigate there first.
   it("opens another chain's item view from the sidebar", async () => {
     h.drawer.itemView("auth", "c2");
     await settled();

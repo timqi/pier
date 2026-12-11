@@ -505,7 +505,7 @@ export class TaskService {
 
   /** The user's close, `/done` and an item row menu's Mark done (the sidebar): the open item of `chainId` that `query` names —
    *  exactly in any case, else the one key holding each of its words in any case; with `exact`, only that key — closed as a `<done>`
-   *  closes it. Its head, attached, is told. An exact key already closed answers itself: the panel's row
+   *  closes it. Its head, attached, is told. An exact key already closed answers itself: the sidebar's row
    *  raced the head's own `<done>`, and the user's ask holds. */
   closeItem(chainId: string, query: string, now: number, exact = false): string {
     const q = query.trim();

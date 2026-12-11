@@ -76,7 +76,7 @@ const WHY: Record<ChainReason, string> = {
 /** A chat command the chain will not take as asked (`/done` naming no one item): the
  *  composer's 409, the chat's error note, never a card on the head. */
 export class ChatCommandRefused extends Error {}
-/** A `/done` or the panel's Close naming no open item: the panel's 404. */
+/** A `/done` or the sidebar's Mark done naming no open item: the web's 404. */
 export class ItemNotFound extends ChatCommandRefused {}
 
 type Head = { session: AgentSession; rotated?: ChainReason };

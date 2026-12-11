@@ -276,7 +276,7 @@ const refreshOpenItems = coalesce(async () => {
   renderDrawer();
 });
 
-/** The panel's rows, the chain rows' dots, the chat's tags and its earlier options read the same items; a read older than the one on hand is dropped,
+/** The sidebar's rows, its slots' badges, the chat's tags and its earlier options read the same items; a read older than the one on hand is dropped,
  *  the chat repainted all the same for the chain a first read just named. */
 function commitOpenItems({ seq, open }: { seq: number; open: OpenItems }): void {
   if (seq > openCommitted) [openCommitted, openItems] = [seq, open];
