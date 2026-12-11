@@ -52,8 +52,6 @@ interface DrawerDeps {
   chains: () => ChainInfo[];
   /** The last `GET /api/chains` read failed; it is being retried. */
   listFailed: () => boolean;
-  /** The chain the pane shows: its rows carry no chain tag. */
-  chainId: () => string | null;
   /** `GET /api/continuous/open`; null before it answers. */
   open: () => OpenItems | null;
   /** `chain`: the item's, navigated to first when it is not the current one. */
@@ -176,10 +174,9 @@ const itemKey = (problem: string, chain?: string): string => `item:${chain ? `${
 
 const itemRow = (i: OpenItem, now: number): OpenItemPresentation => openItemPresentation(i, now, itemKey(i.problem, i.chain?.id));
 
-/** A row of another chain wears its bot's chip, `· archived` when it is; the current chain's says nothing. */
-const elsewhere = (chain: OpenItem["chain"]): chain is NonNullable<OpenItem["chain"]> => !!chain && chain.id !== deps.chainId();
+/** Every item row wears its bot's chip, `· archived` when it is, so a switch of the pane changes no row. */
 function chainTag(chain: OpenItem["chain"]): { label: string; accent?: string; face: HTMLElement } | undefined {
-  if (!elsewhere(chain)) return undefined;
+  if (!chain) return undefined;
   const bot = deps.chains().find((c) => c.id === chain.id);
   const accent = bot?.accent;
   return { label: chain.archived ? `${chain.name} · archived` : chain.name, accent, face: botFace({ name: chain.name, accent, glyph: bot?.glyph }) };
@@ -205,7 +202,7 @@ const focusedRow = (key: string): number =>
   [...railList.children].findIndex((li) => (li as HTMLElement).dataset.rowKey === key && li.contains(document.activeElement));
 
 /** Items keep their own identity even when they hold the same session; only independent sessions deduplicate.
- *  Waiting on you first, every chain's; then the current chain's rest, then the other chains'. */
+ *  Waiting on you first, every chain's; then the rest, in the server's order, whichever chain the pane shows. */
 function listed(now: number): Listed & { sessions: SessionInfo[]; dropped: string[] } {
   const open = deps.open() ?? { items: [], unlisted: [] };
   const held = new Set([...open.items.flatMap((i) => i.runs), ...open.unlisted].flatMap((r) => (r.targetSessionId ? [r.targetSessionId] : [])));
@@ -224,9 +221,7 @@ function listed(now: number): Listed & { sessions: SessionInfo[]; dropped: strin
     }),
   ];
   const waits = (r: OpenItemPresentation): boolean => waitsOnYou(r.status);
-  const other = (r: OpenItemPresentation): boolean => elsewhere(chainOf.get(r.key));
-  const rest = all.filter((r) => !waits(r));
-  return { ordered: [...all.filter(waits), ...rest.filter((r) => !other(r)), ...rest.filter(other)], chainOf, sessions, dropped };
+  return { ordered: [...all.filter(waits), ...all.filter((r) => !waits(r))], chainOf, sessions, dropped };
 }
 
 /** The row nodes for `ordered`, reused by key; a node whose row left is dropped. Item rows first,
@@ -293,7 +288,7 @@ let railError: HTMLElement | null = null;
 /** Short-circuit: a rebuild replaces every node, and
  *  one landing between mousedown and mouseup swallows the click. */
 const renderKey = (): string =>
-  `${[...closing].join("\0")}\n${[...pending.keys()].join("\0")}\n${deps.currentId() ?? ""}\n${deps.chainId() ?? ""}\n${JSON.stringify(deps.chain())}\n${JSON.stringify(deps.chains())}\n${sidebarReady()}${deps.listFailed()}\n${JSON.stringify(deps.sessions())}\n${JSON.stringify(deps.open())}`;
+  `${[...closing].join("\0")}\n${[...pending.keys()].join("\0")}\n${deps.currentId() ?? ""}\n${JSON.stringify(deps.chain())}\n${JSON.stringify(deps.chains())}\n${sidebarReady()}${deps.listFailed()}\n${JSON.stringify(deps.sessions())}\n${JSON.stringify(deps.open())}`;
 
 let drawn = "";
 

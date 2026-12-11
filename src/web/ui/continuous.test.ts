@@ -32,7 +32,7 @@ beforeEach(async () => {
   Object.assign(state, { chain: [], current: null, items: null });
   drawer.initDrawer({
     sessions: () => sessions, currentId: () => state.current, chain: () => state.chain, open: () => state.items,
-    openItem, itemView: vi.fn(), chains: () => [], listFailed: () => false, chainId: () => null, reopen: vi.fn(),
+    openItem, itemView: vi.fn(), chains: () => [], listFailed: () => false, reopen: vi.fn(),
   });
 });
 

@@ -17,7 +17,7 @@ interface Actions {
   /** A live row's (the sidebar's), giving an item row its ⋯: the menu's Item view, Mark done — which stops its runs
    *  too — and Stop, the item's queued and running runs, a lead's with its workers. */
   menu?: { view: (problem: string) => void; markDone?: (item: OpenItemPresentation) => void; stop?: (item: OpenItemPresentation) => void };
-  /** The sidebar's: the bot a row of another bot belongs to, its chip in the bot's ramp. */
+  /** The sidebar's: the bot an item row belongs to, its chip in the bot's ramp. */
   tag?: { label: string; accent?: string; face: HTMLElement };
   /** An archived chain's row: unarchive it and open the item there. */
   reopen?: () => void;
@@ -36,7 +36,7 @@ const STATUS: Record<OpenItemPresentation["status"], string> = {
 export const stageLine = (item: OpenItemPresentation): string =>
   [STATUS[item.status], item.stage].filter(Boolean).join(" · ");
 
-/** The stage as one short phrase, the row's second line: a wait's place and age leave
+/** The stage as one short phrase, the row's line under its title: a wait's place and age leave
  *  (the tooltip keeps them) and the first clause stays, a question with its mark. */
 export function stagePhrase(item: OpenItemPresentation): string {
   const parts = item.stage.split(" · ");
@@ -80,7 +80,7 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
     return existing;
   }
   const dot = h("span", "open-item-dot h-2 w-2 flex-none rounded-full");
-  const title = h("span", "open-item-title block min-w-0 text-sm text-neutral-900");
+  const title = h("span", "open-item-title min-w-0 flex-1 text-sm text-neutral-900");
   const tag = chainChip();
   const phrase = h("span", "open-item-phrase block min-w-0 text-xs text-neutral-600");
   const reopen = h("button", "open-item-reopen cursor-pointer text-xs text-indigo-700 hover:underline", "Open its bot");
@@ -102,7 +102,7 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
     phrase.textContent = stagePhrase(item);
     const to = openItemDestination(item);
     const leaves = !!to.session && to.session !== a.currentId;
-    // One title line and the stage's phrase; the head's full wording, the usual time, the metadata, the age and the
+    // Two title lines and the stage's phrase; the head's full wording, the usual time, the metadata, the age and the
     // whole run tree stay one hover away.
     const full = [item.title !== item.problem ? item.problem : item.runName ?? "", [stageLine(item), item.expected ?? ""].filter(Boolean).join(" · "),
       [item.age, ...item.metadata, item.tree && treeWords(item)].filter(Boolean).join(" · "), leaves ? OPENS_SESSION : ""];

@@ -406,7 +406,8 @@ main:has(#queue-panel:not(.hidden)) #fabs { margin-bottom: 10px; }
 .open-item:has(.session-open:hover), .open-item:focus-within { background: var(--row-hover); }
 .open-item:has([aria-current]) { background: var(--color-indigo-50); }
 .open-item:has([aria-current]) .open-item-title { color: var(--color-indigo-700); }
-.open-item-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; line-height: 1.35; }
+/* Two lines whatever the title's length, so every row's stage starts at the same height. */
+.open-item-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; min-height: 2.7em; font-weight: 500; line-height: 1.35; }
 /* Centred on the title's 19px line. */
 .open-item-dot { margin-top: 0.34375rem; }
 .open-item-phrase { margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -474,7 +475,7 @@ html[data-theme="dark"] :is(.bot-face, .bot-count) { color: var(--color-neutral-
   font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", var(--font-sans); font-variant-emoji: emoji;
 }
 #chat-title .bot-face { --face: 1.25rem; margin-right: 0.5rem; vertical-align: middle; }
-/* Another bot's item row (open-items.ts): its face and name in its ramp. */
+/* An item row's bot (open-items.ts): its face and name in its ramp. */
 .open-item-chain { align-items: center; gap: 0.1875rem; background: var(--color-indigo-50); color: var(--color-indigo-700); }
 .open-item-chain:not(.hidden) { display: inline-flex; }
 .open-item-chain .bot-face { --face: 0.75rem; }

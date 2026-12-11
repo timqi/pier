@@ -27,7 +27,6 @@ let chain: ChainMember[] = [];
 let current: string | null = null;
 let open: import("../../tasks/types.js").OpenItems | null = null;
 let chains: import("../types.js").ChainInfo[] = [];
-let chainId: string | null = null;
 let listFailed = false;
 const openItem = vi.fn();
 const itemView = vi.fn();
@@ -42,9 +41,9 @@ beforeEach(async () => {
     setItem: (k: string, v: string) => stored.set(k, v), removeItem: (k: string) => stored.delete(k) });
   vi.stubGlobal("window", { addEventListener: (name: string, fn: () => void) => onWindow.set(name, fn) });
   drawer = await import("./drawer.js");
-  sessions = []; chain = []; current = null; open = null; chains = []; chainId = null; listFailed = false;
+  sessions = []; chain = []; current = null; open = null; chains = []; listFailed = false;
   drawer.initDrawer({ sessions: () => sessions, currentId: () => current, chain: () => chain,
-    chains: () => chains, listFailed: () => listFailed, chainId: () => chainId, open: () => open, openItem, itemView, reopen });
+    chains: () => chains, listFailed: () => listFailed, open: () => open, openItem, itemView, reopen });
 });
 afterEach(() => vi.restoreAllMocks());
 const lead = () => doc.querySelector("#status-item")!;
@@ -315,13 +314,12 @@ it("trims a stage to its first clause, a question keeping its mark, never inside
   expect(phrase("")).toBe("");
 });
 
-// Every chain's items, tagged by chain where it is not the current one: waiting first across chains,
-// then this chain's, then the others'; an archived chain's offers to reopen it.
-it("tags other chains' rows, orders this chain's before them, and reopens an archived chain's item", () => {
+// Every chain's items, each tagged by its chain: waiting first across chains, then the rest in the
+// server's order; an archived chain's offers to reopen it.
+it("tags every chain's rows, orders waiting first, and reopens an archived chain's item", () => {
   const c = (id: string, name: string, archived = false) => ({ id, name, archived });
   const info = (id: string, name: string, accent: string, glyph?: string) => ({ id, name, createdAt: 1, unread: false, waiting: 0, accent, ...(glyph ? { glyph } : {}) });
   chains = [info("a", "Main", "indigo"), info("b", "Ops", "violet", "🛠"), info("z", "Past", "amber")];
-  chainId = "a";
   open = { items: [
     { problem: "other", stage: "", status: "running", runs: [], chain: c("b", "Ops") },
     { problem: "here", stage: "", status: "running", runs: [], chain: c("a", "Main") },
@@ -329,13 +327,12 @@ it("tags other chains' rows, orders this chain's before them, and reopens an arc
     { problem: "old", stage: "", status: "running", runs: [], chain: c("z", "Past", true) },
   ], unlisted: [] };
   drawer.renderDrawer();
-  expect(labels()).toEqual(["asks", "here", "other", "old"]);
+  expect(labels()).toEqual(["asks", "other", "here", "old"]);
   const tag = (key: string) => item(key).querySelector(".open-item-chain")!;
-  expect(tag("item:a/here").classList.contains("hidden")).toBe(true);
-  // Another bot's row wears that bot's chip: its face and name, in its own ramp.
+  // A row wears its bot's chip, the shown chain's too: its face and name, in its own ramp.
   const chip = (key: string) => [tag(key).getAttribute("data-accent"), tag(key).querySelector(".bot-face")!.textContent,
     tag(key).querySelector(".open-item-chain-name")!.textContent];
-  expect([chip("item:b/asks"), chip("item:z/old")]).toEqual([["violet", "🛠\uFE0F", "Ops"], ["amber", "P", "Past · archived"]]);
+  expect([chip("item:a/here"), chip("item:b/asks"), chip("item:z/old")]).toEqual([["indigo", "M", "Main"], ["violet", "🛠\uFE0F", "Ops"], ["amber", "P", "Past · archived"]]);
   item("item:b/other").querySelector(".session-open")!.onclick?.();
   expect(openItem).toHaveBeenLastCalledWith(expect.objectContaining({ problem: "other" }), "b");
   choose(item("item:b/other"), "Item view");
@@ -386,7 +383,6 @@ const choose = (li: ReturnType<typeof item>, label: string): void => menuOf(li).
 it("defers an item row's Close behind Undo, keeps focus in the list, and restores it with the error on a refusal", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const c = { id: "a", name: "Main", archived: false };
-  chainId = "a";
   const asked: string[] = [];
   let answer: { ok: boolean; status: number; json: () => Promise<unknown> } = { ok: true, status: 200, json: async () => ({ closed: "auth" }) };
   const fetcher = vi.fn(async (url: string, init: RequestInit) => { asked.push(`${String(init.method)} ${url}`); return answer; });
@@ -451,7 +447,6 @@ it("defers an item row's Close behind Undo, keeps focus in the list, and restore
 it("times each deferred Close on its own and sends the waiting ones when the page hides or leaves", () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const c = { id: "a", name: "Main", archived: false };
-  chainId = "a";
   const asked: string[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string) => { asked.push(url.split("/")[5]!); return { ok: true, status: 200, json: async () => ({}) }; }));
   const items = ["one", "two", "three", "four"].map((problem) => ({ problem, stage: "", status: "running" as const, runs: [], chain: c }));
@@ -485,7 +480,6 @@ it("times each deferred Close on its own and sends the waiting ones when the pag
 it("keeps a waiting Close's Undo through a re-read of the items, and sends it once though the item left another way", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const c = { id: "a", name: "Main", archived: false };
-  chainId = "a";
   const asked: string[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string) => { asked.push(url.split("/")[5]!); return { ok: true, status: 200, json: async () => ({}) }; }));
   const of = (problem: string, status: "running" | "waiting on you" = "running") => ({ problem, stage: "", status, runs: [], chain: c });
@@ -539,7 +533,6 @@ it("says an item's runs in flight in its dot's tooltip and shape, no count on it
 it("fills the rail's Items section, closes behind Undo and says a refusal atop its list", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const c = { id: "a", name: "Main", archived: false };
-  chainId = "a";
   const asked: string[] = [];
   let answer: { ok: boolean; status: number; json: () => Promise<unknown> } = { ok: true, status: 200, json: async () => ({ closed: "auth" }) };
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => { asked.push(`${String(init.method)} ${url}`); return answer; }));
@@ -620,7 +613,6 @@ it("fills the rail's Items section, closes behind Undo and says a refusal atop i
 it("gives an item row one menu of its item view, Mark done and Stop", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const c = { id: "a", name: "Main", archived: false };
-  chainId = "a";
   const asked: string[] = [];
   let answer: { ok: boolean; status: number; json: () => Promise<unknown> } = { ok: true, status: 200, json: async () => ({ stopped: 3 }) };
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => { asked.push(`${String(init.method)} ${url}`); return answer; }));
@@ -730,7 +722,6 @@ it("gives an item row one menu of its item view, Mark done and Stop", async () =
 it("opens an item row's menu on a held finger, not on a mouse or a moved finger", () => {
   vi.useFakeTimers();
   const c = { id: "a", name: "Main", archived: false };
-  chainId = "a";
   open = { items: [{ problem: "auth", stage: "", status: "running", runs: [], chain: c }], unlisted: [] };
   drawer.renderDrawer();
   const main = item("item:a/auth").querySelector(".session-open")!;
@@ -759,7 +750,6 @@ it("opens an item row's menu on a held finger, not on a mouse or a moved finger"
 it("moves the focus to the current chain's row when the rail's last item row closes", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const c = { id: "a", name: "Main", archived: false };
-  chainId = "a";
   vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ closed: "auth" }) })));
   const chainRow = doc.createElement("button");
   chainRow.setAttribute("aria-current", "page");
@@ -777,7 +767,6 @@ it("moves the focus to the current chain's row when the rail's last item row clo
 it("keeps the focus in the list when a focused Undo's item closes elsewhere, on the chain's row after the rail's last", () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const c = { id: "a", name: "Main", archived: false };
-  chainId = "a";
   const asked = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }));
   vi.stubGlobal("fetch", asked);
   const chainRow = doc.createElement("button");
@@ -816,28 +805,21 @@ it("keeps the focus in the list when a focused Undo's item closes elsewhere, on 
 // The items' read can name a bot the list has not caught up with: its chip takes its surroundings' ramp.
 it("leaves the chip of a bot not yet listed without an accent", () => {
   chains = [{ id: "a", name: "Main", createdAt: 1, unread: false, waiting: 0, accent: "indigo" }];
-  chainId = "a";
   open = { items: [{ problem: "fresh", stage: "", status: "running", runs: [], chain: { id: "n", name: "New", archived: false } }], unlisted: [] };
   drawer.renderDrawer();
   const tag = item("item:n/fresh").querySelector(".open-item-chain")!;
   expect(tag.textContent).toBe("NNew");
   expect([tag.hasAttribute("data-accent"), tag.querySelector(".bot-face")!.hasAttribute("data-accent")]).toEqual([false, false]);
 });
-// Which chain is current tags and orders the rows: switching to another chain with the same members redraws them.
-it("redraws the rows' chain tags when only the current chain changes", () => {
+// Every row wears its bot's chip and the order is the server's: nothing about the rows follows the pane's chain.
+it("tags every item row with its bot and keeps the server's order", () => {
   open = { items: [
     { problem: "auth", stage: "", status: "running", runs: [], chain: { id: "a", name: "Main", archived: false } },
     { problem: "deploy", stage: "", status: "running", runs: [], chain: { id: "b", name: "Ops", archived: false } },
   ], unlisted: [] };
-  chainId = "a";
   drawer.renderDrawer();
-  const tag = (root: ReturnType<typeof rail>, key: string) => root.querySelector(`[data-row-key='${key}']`)!.querySelector(".open-item-chain")!;
+  const tag = (key: string) => rail().querySelector(`[data-row-key='${key}']`)!.querySelector(".open-item-chain")!;
   expect(railRows()).toEqual(["auth", "deploy"]);
-  chainId = "b";
-  drawer.renderDrawer();
-  expect(railRows()).toEqual(["deploy", "auth"]);
-  expect(labels()).toEqual(["deploy", "auth"]);
-  expect(tag(rail(), "item:a/auth").textContent).toBe("MMain");
-  expect(tag(rail(), "item:b/deploy").classList.contains("hidden")).toBe(true);
-  expect(tag(rail(), "item:b/deploy").hasAttribute("data-accent")).toBe(false);
+  expect([tag("item:a/auth").textContent, tag("item:b/deploy").textContent]).toEqual(["MMain", "OOps"]);
+  expect([tag("item:a/auth"), tag("item:b/deploy")].some((t) => t.classList.contains("hidden"))).toBe(false);
 });
