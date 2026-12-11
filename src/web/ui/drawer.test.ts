@@ -43,7 +43,7 @@ beforeEach(async () => {
   drawer = await import("./drawer.js");
   sessions = []; chain = []; current = null; open = null; chains = []; chainId = null;
   drawer.initDrawer({ sessions: () => sessions, currentId: () => current, chain: () => chain,
-    chains: () => chains, chainId: () => chainId, openContinuous: vi.fn(), open: () => open, openItem, itemView, reopen });
+    chains: () => chains, chainId: () => chainId, open: () => open, openItem, itemView, reopen });
 });
 afterEach(() => vi.restoreAllMocks());
 const lead = () => doc.querySelector("#status-item")!;

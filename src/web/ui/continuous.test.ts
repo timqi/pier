@@ -19,7 +19,6 @@ const member = (sessionId: string): ChainMember => ({ sessionId, startedAt: 1, r
 let doc: FakeDocument;
 let drawer: typeof import("./drawer.js");
 const state = { chain: [] as ChainMember[], current: null as string | null, items: null as OpenItems | null };
-const openContinuous = vi.fn();
 const openItem = vi.fn();
 let sessions: Row[] = [];
 
@@ -31,7 +30,7 @@ beforeEach(async () => {
   drawer = await import("./drawer.js");
   Object.assign(state, { chain: [], current: null, items: null });
   drawer.initDrawer({
-    sessions: () => sessions, currentId: () => state.current, chain: () => state.chain, openContinuous, open: () => state.items,
+    sessions: () => sessions, currentId: () => state.current, chain: () => state.chain, open: () => state.items,
     openItem, itemView: vi.fn(), chains: () => [], chainId: () => null, reopen: vi.fn(),
   });
 });

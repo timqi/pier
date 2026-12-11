@@ -52,7 +52,6 @@ interface DrawerDeps {
   chains: () => ChainInfo[];
   /** The chain the pane shows: its rows carry no chain tag. */
   chainId: () => string | null;
-  openContinuous: () => void;
   /** `GET /api/continuous/open`; null before it answers. */
   open: () => OpenItems | null;
   /** `chain`: the item's, navigated to first when it is not the current one. */

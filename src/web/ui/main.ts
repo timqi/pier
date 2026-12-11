@@ -942,7 +942,6 @@ initDrawer({
   chain: () => chain,
   chains: () => chainList?.chains ?? [],
   chainId: () => chainId,
-  openContinuous,
   open: () => openItems,
   openItem,
   itemView: (problem, id) => void openChain(id ?? chainId, problem),
