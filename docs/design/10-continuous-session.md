@@ -276,8 +276,10 @@ other thread it is prose. `chatCommand` returns `{ command, args }`.
   that is long or needs them.
 - The launch writes its item, not a marker: each run of the head's opens the
   item its own `--name` keys, `--item <problem>` moves it into that open item,
-  and a run an item holds stays there (09 §`--item`); the stage starts empty
-  and the first callback's `<open>` sets it. A failed write reaches the head
+  and a run an item holds stays there (09 §`--item`); the stage starts empty,
+  set by the `<open>` the head writes beside the call — its key the run's
+  `--name` or `--item`, no run token, so the run is kept — or else the first
+  callback's. A failed write reaches the head
   as a `[Pier: …]` note asking for its `<open>`.
 - A reply about an item names it: `<open>`/`<done>` does, any other reply ends
   with `<topic>problem</topic>`, the same key — one written like an `<open>`

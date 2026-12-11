@@ -39,7 +39,7 @@ describe("the dispatcher contract", () => {
     // tasks/operations.ts opens its item from --name or --item.
     const dispatch = [
       "A dispatch's receipt ends your turn: every run in one message",
-      "Beside it, no `<open>`; only `<say>line</say>` reaches the user: one for a choice made for the user (model, context, scope) or a run that is long or needs them.",
+      "Beside it, `<open>key — stage</open>` per new run, keyed by its `--name` or `--item`, no `(run …)`; only `<say>line</say>` reaches the user: one for a choice made for the user (model, context, scope) or a run that is long or needs them.",
       "A callback that only moves the stage is `<silent>`.",
       "`--item \"<problem>\"` puts it in that open item, else Pier opens one from `--name`.",
     ];
@@ -199,7 +199,7 @@ describe("the surface prompt", () => {
 // crossing one asks what is in there, and is raised with a sentence.
 describe("prompt sizes", () => {
   it.each([
-    ["DISPATCHER", DISPATCHER, 2_070],
+    ["DISPATCHER", DISPATCHER, 2_090],
     ["WORKER", WORKER, 395],
     ['lead("build")', lead("build"), 780],
     ["surfacePrompt()", surfacePrompt({ ...instance, publicUrl: "https://pier.example.com" }), 750],

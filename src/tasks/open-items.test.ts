@@ -1132,6 +1132,16 @@ describe("the open items", () => {
     expect(() => r.service.openKey("elsewhere", "fix login")).toThrow(/only its main session/);
   });
 
+  it("gives a dispatched item the stage the dispatching message's <open> writes, its run kept", () => {
+    const r = head();
+    r.store.saveRun(saved("r1", { invokedBySessionId: "h0", targetSessionId: "s-r1" }));
+    r.service.dispatched("h0", [{ id: "r1", name: "fix login" }], undefined);
+    // The receipt ends the turn: the marker is the tool-calling message's, read as `earlier`.
+    r.end("", "<open>fix login — reproducing the 401 on refresh</open>");
+    expect(r.store.openItems("main")).toMatchObject([{ problem: "fix login", stage: "reproducing the 401 on refresh", runIds: ["r1"] }]);
+    expect(r.notes()).toEqual([]);
+  });
+
   it("opens each member of a head's batch by its own --name, and moves a run --item names out of its other item", () => {
     const r = head();
     for (const id of ["r1", "r2", "r3", "r4"]) r.store.saveRun(saved(id, { invokedBySessionId: "h0", targetSessionId: `s-${id}` }));
