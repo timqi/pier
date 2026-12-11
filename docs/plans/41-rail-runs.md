@@ -32,6 +32,12 @@ Demo the user picked from: `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-demo
 - Touch targets ≥44px on a coarse pointer; safe-area insets on the drawer's edges.
 - Phone-side reuse found on the way: small ones done in the same change, large ones listed under Report below.
 
+### Step 3 — the bar's lead is a glyph and a count
+
+- Decided by the user: at every width the bar's lead (`#status-item`) is the status glyph and the open-row count, nothing else.
+- Deleted: the lead's dot, title and stage, the `1/N` cycler (`#status-next`, `cycleLead`, `shownKey`/`topKey`), and the
+  CSS that hid them below md and docked. The lead still opens the sidebar and is disabled until the chain list is read.
+
 ## Out of scope
 
 `native/`. The item view (`item-view.ts`) keeps its own run list.
@@ -44,6 +50,8 @@ Sequential workers in this tree, one commit series each; the lead integrates not
 | --- | --- | --- | --- |
 | 1 running runs under an item | built | 5c01f033 | before: `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step1-before-desktop-folded.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step1-before-phone-folded.png`; after: `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step1-after-desktop-folded.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step1-after-desktop-open.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step1-after-phone-folded.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step1-after-phone-open.png` |
 | 2 one sidebar | built | 6bc83228 | before: `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-before-desktop-docked.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-before-desktop-menu.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-before-phone-closed.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-before-phone-open.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-before-phone-menu.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-before-phone-title.png`; after: `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-after-desktop-docked.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-after-desktop-menu.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-after-phone-closed.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-after-phone-open.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-after-phone-menu.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-after-phone-title.png` |
+| fixes: sub-row, lead, snapshot, tree counts | built, review clean at 5bb69dc6 (run 7cp9bweyt4a87z7f) | 844f3fec 81e254c6 76c1d55e 2bcddf6f 5bb69dc6 | `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-fix-*.png` |
+| 3 the bar's lead | not started | | |
 | review goal | clean at b8015c7d after 2 reviews (run b8x8wkscjh9k07hy) | | |
 
 ## Report
