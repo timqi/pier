@@ -59,8 +59,8 @@
         class="icon-btn text-[13px]"></button>
     </section>
     <!-- The one bar, at every width: the way back, the title (Session info) or
-         the item view's problem and its ×, the phase tag, then the open-item counter and the lead item (the
-         sidebar's first row, drawer.ts), the meta chips and ⋯ (session-header.ts). Flat
+         the item view's problem and its ×, the phase tag, then the lead (the most urgent row's status glyph
+         and the open-row count, drawer.ts), the meta chips and ⋯ (session-header.ts). Flat
          children, so below md the urgent meta row can wrap to a line of its own
          (style.css). -->
     <header id="bar" class="flex flex-none items-center gap-1.5 px-1.5 md:px-3">
@@ -72,16 +72,10 @@
       <span id="chat-phase" class="flex flex-none items-center"></span>
       <!-- Always laid out, empty with no rows: its auto margin keeps the meta and ⋯ right. -->
       <div id="status-lead" class="mr-auto flex min-w-0 items-center gap-0.5 text-[13px]">
-        <!-- The counter first: a fixed place to click again, whatever the lead's length. -->
-        <button type="button" id="status-next" aria-label="Next open item"
-          class="hidden flex-none cursor-pointer rounded-md px-1.5 py-0.5 text-[12px] tabular-nums text-neutral-500 hover:bg-neutral-200 max-md:hidden"></button>
         <button type="button" id="status-item" aria-controls="chain-rail"
-          class="hidden min-w-0 max-w-[36rem] cursor-pointer items-center gap-1.5 rounded-md px-2 py-0.5 hover:bg-neutral-200 disabled:cursor-default disabled:opacity-45 disabled:hover:bg-transparent">
-          <span id="status-item-dot" class="h-2 w-2 flex-none rounded-full max-md:hidden"></span>
-          <span id="status-item-title" class="min-w-0 truncate text-neutral-800 max-md:hidden"></span>
+          class="hidden flex-none cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 py-0.5 hover:bg-neutral-200 disabled:cursor-default disabled:opacity-45 disabled:hover:bg-transparent">
           <span id="status-item-state" class="text-[12px]"></span>
-          <span id="status-item-stage" class="min-w-0 shrink-[3] truncate text-[12px] text-neutral-600 max-md:hidden"></span>
-          <span id="status-item-count" class="text-[12px] tabular-nums text-neutral-600 md:hidden"></span>
+          <span id="status-item-count" class="text-[12px] tabular-nums text-neutral-600"></span>
         </button>
       </div>
       <!-- Inline session meta: model · reasoning · current context size. -->

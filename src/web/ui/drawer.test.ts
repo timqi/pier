@@ -47,7 +47,6 @@ beforeEach(async () => {
 });
 afterEach(() => vi.restoreAllMocks());
 const lead = () => doc.querySelector("#status-item")!;
-const next = () => doc.querySelector("#status-next")!;
 const shown = (sel: string) => doc.querySelector(sel)!.textContent;
 /** The sidebar's Items and Sessions sections, in order. */
 const sections = () => doc.querySelector("#rail-body")!;
@@ -72,44 +71,31 @@ it("keeps independent session marks and phase tags", () => {
   expect(fake(drawer.phaseTag(row("x", { phase: "build" }))[0]).title).toBe("lead — building per the design");
 });
 
-it("leads with the most urgent row, cycles with the counter, and is absent with no rows", () => {
+it("leads with the most urgent row's glyph and the row count, and is absent with no rows", () => {
   drawer.renderDrawer();
   expect(lead().classList.contains("hidden")).toBe(true);
-  expect(next().classList.contains("hidden")).toBe(true);
   expect(badge).toHaveBeenLastCalledWith(0);
   sessions = [row("run", { state: "streaming" }), row("q", { runLive: true }), row("idle")];
   drawer.renderDrawer();
   expect(lead().classList.contains("hidden")).toBe(false);
-  expect(shown("#status-item-title")).toBe("run");
   expect(shown("#status-item-count")).toBe("2");
-  expect(next().textContent).toBe("1/2");
+  expect(lead().title).toBe("2 open — run — in progress");
   sessions = [row("run", { state: "streaming" }), row("done", { unread: true }), row("design", { phase: "design", unread: true })];
   drawer.renderDrawer();
   expect(badge).toHaveBeenLastCalledWith(2);
-  expect(shown("#status-item-title")).toBe("done");
-  expect(shown("#status-item-state")).toBe("waiting on you");
+  // The glyph alone, in the most urgent row's tone; its word and stage are the tooltip's.
+  expect(shown("#status-item-state")).toBe("");
   expect(doc.querySelector("#status-item-state")!.className).toContain("text-amber-700");
-  expect(shown("#status-item-stage")).toBe("turn finished — not viewed yet");
-  expect(lead().title).toBe("done — waiting on you · turn finished — not viewed yet");
-  expect(next().textContent).toBe("1/3");
-  next().onclick?.(); next().onclick?.();
-  expect([shown("#status-item-title"), next().textContent]).toEqual(["run", "3/3"]);
-  // A refresh keeps the cycled row; the counter wraps.
-  drawer.renderDrawer(); expect(next().textContent).toBe("3/3");
-  next().onclick?.(); expect([shown("#status-item-title"), next().textContent]).toEqual(["done", "1/3"]);
-  next().onclick?.();
-  // A new most urgent row takes the lead back.
-  sessions.unshift(row("new", { unread: true }));
-  drawer.renderDrawer(); expect([shown("#status-item-title"), next().textContent]).toEqual(["new", "1/4"]);
+  expect(lead().title).toBe("3 open — done — waiting on you · turn finished — not viewed yet");
+  expect(lead().getAttribute("aria-label")).toBe(`Status: ${lead().title}`);
   sessions = [];
   doc.querySelector("#status-item-state")!.classList.add("text-[12px]"); // index.html's size
-  open = { items: [{ problem: "a", stage: "", runs: [], status: "stopped" }], unlisted: [] };
+  open = { items: [{ problem: "a", stage: "", status: "stopped", runs: [] }], unlisted: [] };
   drawer.renderDrawer();
-  expect([shown("#status-item-state"), shown("#status-item-stage")]).toEqual(["failed", ""]);
+  expect([shown("#status-item-count"), lead().title]).toEqual(["1", "1 open — a — failed"]);
   expect(doc.querySelector("#status-item-state")!.className).toContain("text-red-600");
   expect(doc.querySelector("#status-item-state")!.className).toContain("text-[12px]");
   expect(doc.querySelector("#status-item-state")!.className).not.toContain("text-amber-700");
-  expect(next().classList.contains("hidden")).toBe(true);
   open = { items: [], unlisted: [] }; drawer.renderDrawer();
   expect(lead().classList.contains("hidden")).toBe(true);
 });
@@ -117,7 +103,7 @@ it("leads with the most urgent row, cycles with the counter, and is absent with 
 it("leaves the chain off the list and counts the head's unread on the app badge", () => {
   chain = [member("h1"), member("h0")];
   sessions = [row("h1", { unread: true }), row("h0", { state: "streaming" }), row("c", { unread: true })];
-  drawer.renderDrawer(); expect(shown("#status-item-title")).toBe("c");
+  drawer.renderDrawer(); expect(lead().title).toMatch(/^1 open — c — /);
   expect(shown("#status-item-count")).toBe("1");
   expect(badge).toHaveBeenLastCalledWith(2);
   expect(drawer.inProgress(sessions, chain).map((s) => s.id)).toEqual(["c"]);
@@ -136,14 +122,14 @@ it("lists the items, then the rows no item holds under their own head, short tit
   drawer.renderDrawer();
   // The bar leads with what waits on you, a session's too; the sidebar keeps the items apart from it.
   expect(labels()).toEqual(["原始完整问题", "merged", "gone", "auth", "free", "Queued one", "queued"]);
-  expect([shown("#status-item-title"), next().textContent]).toEqual(["原始完整问题", "1/7"]);
+  expect(shown("#status-item-count")).toBe("7");
   expect(sections().querySelectorAll("[data-list]").map((list) => list.children.map((li) => li.dataset.rowKey))).toEqual(
     [["item:原始完整问题", "item:merged", "item:gone", "item:auth"], ["session:free", "run:q", "session:queued"]]);
   expect([shown("#rail-items-head"), shown("#rail-sessions-head")]).toEqual(["Items \u00b7 4", "Sessions \u00b7 3"]);
   expect(railRows()).toEqual(["原始完整问题", "merged", "gone", "auth"]);
   expect(railLoose()).toEqual(["free", "Queued one", "queued"]);
   // An item is titled by its problem, its topic tags' name; the runs' name is the tooltip's.
-  expect(lead().title).toBe("原始完整问题 (稳定标题) — waiting on you · 10m · 是否合并？授权只限本分支。");
+  expect(lead().title).toBe("7 open — 原始完整问题 (稳定标题) — waiting on you · 10m · 是否合并？授权只限本分支。");
   // The question's first clause beside the status; the wait and the rest are the tooltip's.
   const status = (key: string) => item(key).querySelector(".open-item-status")!;
   const phrase = (key: string) => item(key).querySelector(".open-item-phrase")!.textContent;
@@ -210,7 +196,7 @@ it("retains same-titled designs on refresh, focus and navigation", () => {
     runs: [run(`root-${id}`, { name, state: "succeeded", targetSessionId: id })],
   })), unlisted: [] };
   drawer.renderDrawer();
-  expect(next().textContent).toBe("1/3");
+  expect(shown("#status-item-count")).toBe("3");
   expect(labels()).toEqual(["held", "first", "second"]);
   const first = item("item:first");
   const control = first.querySelector(".session-open")!;
@@ -250,7 +236,7 @@ it("forwards design and waiting entrances without inferring a current session fr
   button.onclick?.();
   expect(openItem).toHaveBeenCalledWith(expect.objectContaining({ designSessionId: "design", waitsIn: "answer" }), undefined);
   expect(button.getAttribute("aria-current")).toBe("page");
-  expect(shown("#status-item-title")).toBe("d");
+  expect(lead().title).toBe("1 open — d (first) — in progress");
 });
 
 it("marks a row current where its click lands: the newest run's session, never a run of an item answered in the chat", () => {

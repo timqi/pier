@@ -58,11 +58,6 @@ Sequential workers in this tree, one commit series each; the lead integrates not
 
 Phone/desktop reuse too large for this change, with a recommendation each:
 
-- **The bar's long lead.** What: the lead's dot, title, stage and `1/N` cycler repeat the sidebar's first row now that
-  the drawer is one tap away at every width; below md and docked it is already the glyph and count only.
-  Where: `drawer.ts` `paintLead`/`cycleLead`, `index.html` `#status-next` and the lead's spans, `style.css` the lead rules.
-  Saves ~35 lines. Risk: a design change — the 48–64rem window and an undocked desktop lose the at-a-glance top item.
-  Recommendation: propose to the user; take it if the glyph and count are enough at every width.
 - **Menus as phone sheets over the drawer.** What: below 640px a row's ⋯ or a slot's menu is `menu.ts`'s bottom sheet,
   a second backdrop over the drawer's scrim. Where: `menu.ts` `isSheet` and the sheet branch of `openPanel`.
   Saves nothing to remove (the bar's ⋯ and pickers still need the sheet). Risk: low. Recommendation: keep.

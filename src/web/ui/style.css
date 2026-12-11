@@ -467,19 +467,12 @@ main:has(#queue-panel:not(.hidden)) #fabs { margin-bottom: 10px; }
 .item-run:disabled { cursor: default; opacity: 0.45; }
 .item-run-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item-run-age { flex: none; font-variant-numeric: tabular-nums; color: var(--color-neutral-400); }
-/* Below md the bar's lead is the status glyph and the count (index.html). */
-@media (width < 48rem) { #status-item-state > .status-label { display: none; } }
-/* Docked, the sidebar's Items section already names the rows: the lead is the phone's glyph and count. */
-@media (width >= 64rem) {
-  main:has(#chain-rail[data-on]) :is(#status-next, #status-item-dot, #status-item-title, #status-item-stage, #status-item-state > .status-label) { display: none; }
-  main:has(#chain-rail[data-on]) #status-item-count { display: inline; }
-}
-/* A hairline between the title and the lead: the lead is the sidebar's first row, not this view's state. */
+/* A hairline between the title and the lead: the lead counts the sidebar's rows, not this view's state. */
 #status-lead:has(> #status-item:not(.hidden))::before { content: ""; flex: none; height: 1rem; margin-inline: 0.25rem; border-inline-start: 1px solid var(--color-neutral-300); }
 .open-item button { cursor: pointer; }
 .open-item button:focus-visible { outline: 2px solid var(--color-indigo-500); outline-offset: 2px; border-radius: 4px; }
 @media (pointer: coarse) {
-  :is(.open-item .session-open, .open-item .item-more, .open-item .item-runs-mark, .open-item .item-run, .open-item .item-undo, .open-item .open-item-reopen, #status-item, #status-next, #chat-title, #chat-menu) { min-height: 44px; min-width: 44px; }
+  :is(.open-item .session-open, .open-item .item-more, .open-item .item-runs-mark, .open-item .item-run, .open-item .item-undo, .open-item .open-item-reopen, #status-item, #chat-title, #chat-menu) { min-height: 44px; min-width: 44px; }
   .item-run { font-size: 0.75rem; }
 }
 /* The bot grid (chains.ts): a face over a one-line

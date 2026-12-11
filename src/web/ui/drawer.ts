@@ -1,6 +1,6 @@
 // What needs you and what is running: the sidebar's Items and Sessions sections —
-// the open items, then the live sessions no item holds, one row each — led in the
-// bar by the most urgent row, which opens the sidebar on it.
+// the open items, then the live sessions no item holds, one row each — counted in the
+// bar by the lead, the most urgent row's status glyph, which opens the sidebar on it.
 
 import { refused } from "./api.js";
 import { botFace, closeSidebar, openSidebar, sidebarDocked, sidebarReady } from "./chains.js";
@@ -9,7 +9,7 @@ import { closeMenu } from "./menu.js";
 import { setUnreadBadge } from "./notifications.js";
 import { chord, modalOpen } from "./shortcut.js";
 import { openItemPresentation } from "../../core/open-items.js";
-import { forgetUnfolded, liveRuns, openItemRow, paintDot, paintStatus, stageLine, stagePhrase } from "./open-items.js";
+import { forgetUnfolded, liveRuns, openItemRow, paintStatus, stageLine } from "./open-items.js";
 import { waitsOnYou } from "../../core/reply.js";
 import type { ChainMember, LeadPhase, OpenItemPresentation, OpenItemTarget, SessionState } from "../../core/types.js";
 import type { OpenItem, OpenItems, OpenRun } from "../../tasks/types.js";
@@ -65,12 +65,8 @@ interface DrawerDeps {
 let deps: DrawerDeps;
 
 const lead = $("#status-item");
-const leadDot = $("#status-item-dot");
-const leadTitle = $("#status-item-title");
 const leadState = $("#status-item-state");
-const leadStage = $("#status-item-stage");
 const leadCount = $("#status-item-count");
-const next = $("#status-next");
 
 // --- marks -------------------------------------------------------------------------------
 
@@ -291,10 +287,6 @@ railLoose.dataset.list = "";
 let railLooseRows: HTMLElement[] = [];
 /** The last rail Close's or Stop's refusal, atop its list until the next Close or Stop. */
 let railError: HTMLElement | null = null;
-/** The row the bar leads with: the most urgent until the counter cycles it on,
- *  and again once a different row becomes the most urgent. */
-let shownKey: string | null = null;
-let topKey: string | null = null;
 
 /** Short-circuit: a rebuild replaces every node, and
  *  one landing between mousedown and mouseup swallows the click. */
@@ -350,32 +342,18 @@ function fillRail(): void {
   railSessions.classList.toggle("hidden", !railLooseRows.length);
 }
 
-/** Dot, title, status mark and phrase of the shown row; below md and docked the status glyph and the row count only (index.html, style.css). */
+/** The most urgent row's status glyph and the row count; the tooltip names that row. */
 function paintLead(): void {
-  if (ordered[0]?.key !== topKey) shownKey = topKey = ordered[0]?.key ?? null;
-  const at = Math.max(0, ordered.findIndex((p) => p.key === shownKey));
-  const p = ordered[at];
-  shownKey = p?.key ?? null;
+  const p = ordered[0];
   lead.classList.toggle("hidden", !p);
   lead.classList.toggle("flex", !!p);
-  next.classList.toggle("hidden", ordered.length < 2);
   if (!p) return;
   const ready = sidebarReady();
   lead.toggleAttribute("disabled", !ready);
-  paintDot(leadDot, p);
-  paintStatus(leadState, p);
-  leadTitle.textContent = p.title;
-  leadStage.textContent = stagePhrase(p);
+  paintStatus(leadState, p, false);
   leadCount.textContent = String(ordered.length);
-  lead.title = `${p.title}${p.runName ? ` (${p.runName})` : ""} — ${stageLine(p)}${ready ? "" : "\nLoading the sidebar…"}`;
-  lead.setAttribute("aria-label", `Status: ${ordered.length} open — ${lead.title}`);
-  next.textContent = `${at + 1}/${ordered.length}`;
-}
-
-function cycleLead(): void {
-  const at = ordered.findIndex((p) => p.key === shownKey);
-  shownKey = ordered[(at + 1) % ordered.length]?.key ?? null;
-  paintLead();
+  lead.title = `${ordered.length} open — ${p.title}${p.runName ? ` (${p.runName})` : ""} — ${stageLine(p)}${ready ? "" : "\nLoading the sidebar…"}`;
+  lead.setAttribute("aria-label", `Status: ${lead.title}`);
 }
 
 /** Refill moving only what is out of place: a node taken out and put back loses the focus and the click a press on it began. */
@@ -478,7 +456,6 @@ const showRows = (opener: Element | null): void =>
 export function initDrawer(d: DrawerDeps): void {
   deps = d;
   lead.onclick = () => showRows(lead);
-  next.onclick = cycleLead;
   // Stands down under a modal: it is in the top layer, so the sidebar would open behind it.
   chord("shift+p", () => showRows(document.activeElement), modalOpen);
   window.addEventListener("pagehide", sendAll);

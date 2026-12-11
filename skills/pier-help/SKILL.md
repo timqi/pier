@@ -34,7 +34,7 @@ truth.
 ## Pier
 
 - Pier is one conversation, on the web and in the home chat (below): the
-  bar's lead item opens the sidebar — the open items and what is running;
+  bar's lead, a status glyph and the open count, opens the sidebar — the open items and what is running;
   the ⋯ menu holds the rest. Its current session, the head, runs in `$PIER_HOME/home`,
   which holds memory only: global `MEMORY.md` and daily notes in `memory/`.
 - It splits by hand into named chains, each with its own head, open items

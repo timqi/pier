@@ -57,8 +57,8 @@ export function paintStatus(el: HTMLElement, item: OpenItemPresentation, labelle
   el.replaceChildren(glyph ? icon(glyph, "h-3 w-3") : runningDot(), ...(labelled ? [h("span", "status-label", label)] : []));
 }
 
-/** The topic dot, the same on a row and on the bar's lead item. */
-export function paintDot(dot: HTMLElement, item: OpenItemPresentation): void {
+/** A row's topic dot. */
+function paintDot(dot: HTMLElement, item: OpenItemPresentation): void {
   dot.style.background = item.key.startsWith("item:") ? topicColour(item.problem) : "var(--color-neutral-400)";
   dot.title = item.status;
 }
