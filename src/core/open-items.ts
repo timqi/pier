@@ -151,9 +151,7 @@ export function isOpenItemsSnapshot(value: unknown): value is OpenItemsSnapshot 
     && typeof i.status === "string" && Object.hasOwn(LABELS, i.status) && strings(i.metadata)
     && optional(i, "designSessionId") && optional(i, "waitsIn") && optional(i, "age") && optional(i, "expected") && optional(i, "runName") && (i.direct === undefined || typeof i.direct === "boolean")
     && (i.tree === undefined || (record(i.tree) && Number.isInteger(i.tree.runs) && Number.isInteger(i.tree.running)
-      && (i.tree.queued === undefined || Number.isInteger(i.tree.queued)) && (i.tree.lead === undefined || i.tree.lead === true)
-      && (i.tree.live === undefined || (Array.isArray(i.tree.live) && i.tree.live.every((r: unknown) => record(r) && typeof r.runId === "string"
-        && typeof r.name === "string" && (r.targetSessionId === null || typeof r.targetSessionId === "string") && Number.isFinite(r.startedAt))))))
+      && (i.tree.queued === undefined || Number.isInteger(i.tree.queued)) && (i.tree.lead === undefined || i.tree.lead === true)))
     && Array.isArray(i.runs) && i.runs.every((r: unknown) => record(r) && typeof r.runId === "string" && (r.targetSessionId === null || typeof r.targetSessionId === "string")));
 }
 

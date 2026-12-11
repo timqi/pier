@@ -243,6 +243,8 @@ describe("the open items", () => {
     expect(fix!.tree!.live).toEqual([{ runId: "solo", name: "solo", targetSessionId: "s1", startedAt: 9 }]);
     // Every item's tree in one read.
     expect(r.treeReads).toEqual([["lead2", "s1"]]);
+    // A stored `/status` snapshot keeps the counts its card draws, not the running runs the live sidebar lists.
+    expect(openItemsStatus(r.list(), r.now).snapshot.items[0]!.tree).toEqual({ runs: 7, running: 3, queued: 1, lead: true });
     const tree = itemRunTree(r.store, ["w1", "bash"]);
     expect([tree.total, tree.running]).toEqual([7, 3]);
     expect(tree.runs.map((x) => [x.runId, x.state, x.launched ?? false])).toEqual([

@@ -236,7 +236,7 @@ export interface OpenItemPresentation extends OpenItemTarget {
   expected?: string;
   /** An item's whole run tree — its sessions' runs and the runs they launched — counted, how many of those run and
    *  wait queued (absent in a snapshot older than the count), and `lead` when the item is a lead's; `live` its running runs
-   *  (absent in a snapshot older than the list). */
+   *  on the live sidebar's rows (absent in a snapshot, which no card draws them from). */
   tree?: { runs: number; running: number; queued?: number; lead?: true; live?: LiveRun[] };
 }
 

@@ -229,6 +229,8 @@ export function revivedItems(store: Pick<TaskStore, "itemHistory" | "itemSession
 export const staleNote = (stale: readonly { runId: string; problem: string }[]): string =>
   `[Pier: ${stale.map((s) => `run ${s.runId} ended; open item "${s.problem}" still has its old stage`).join("; ")}. Close it with <done>, or <open> it again with a stage saying waiting on you.]`;
 
+const counted = ({ live: _live, ...tree }: NonNullable<OpenItem["tree"]>) => tree;
+
 /** Complete identities for the model; compact text and Web history share the same presentation.
  *  `unmatched`: `<done>` keys that closed nothing, named in the seed so the head resends the full key. */
 export function openItemsStatus(open: OpenItems, now: number, unmatched: readonly string[] = []): OpenItemsStatus {
@@ -238,7 +240,8 @@ export function openItemsStatus(open: OpenItems, now: number, unmatched: readonl
   const runLabel = (r: OpenRun) => `run ${r.runId}${r.targetSessionId ? ` · session ${r.targetSessionId}` : ""}`;
   const owed = open.items.length ? unmatched : [];
   const snapshot = { version: 1 as const, items: [
-    ...open.items.map((i) => openItemPresentation(i, now)),
+    // A snapshot's card draws the tree's counts; its running runs are the live sidebar's alone.
+    ...open.items.map(({ tree, ...i }) => openItemPresentation(tree ? { ...i, tree: counted(tree) } : i, now)),
     ...unlisted.map((i) => ({ ...openItemPresentation(i, now, `run:${i.runs[0]!.runId}`), direct: true })),
   ], ...(owed.length ? { unmatched: [...owed] } : {}) };
   // The full problem is the key the head's `<done>` names; a run in no item is listed apart, never in a key's place.
