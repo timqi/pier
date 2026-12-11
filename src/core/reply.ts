@@ -173,16 +173,20 @@ const SILENT = new RegExp(`${SILENT_OPENER}([\\s\\S]*?)${tag("</silent>")}`, "gi
  *  `<silent>`, and read back on the head's turn end. Code is content, so a
  *  marker inside a fence or a code span is neither. Each tag holds two groups: its
  *  closed body, then the rest of the reply's last line, up to a `<silent>` on it, after one that starts it and is left unclosed or wrongly closed.
- *  A body never holds its own opener, so a stray one cannot swallow the marker after it. */
+ *  A body, closed or not, holds its own opener only on its first line, and only when its opener starts that line (a stage
+ *  quoting `<open>`): a stray one mid-line or on a later line cannot swallow the marker after it. */
 const MARKER_TAGS = ["open", "done", "note", "topic", "note global"] as const;
 const markerRe = (last: boolean): RegExp => new RegExp(
   MARKER_TAGS.map((t, i) => {
     const opener = tag(`<${t}>`);
     const body = (char: string): string => `(?:(?!${opener})${char})`;
-    const closed = `(${body("[\\s\\S]")}*?)${tag(`</${t.split(" ")[0]!}>`)}[ \\t]*\\n?`;
+    const lineStart = `(?<=(?:^|\\n)[^\\S\\n]*${opener})`;
+    // Openers allowed up to the first line's end, none after: each line-start opener scans its line once, the reply stays linear.
+    const quoting = `${lineStart}[^\\n]*?(?:\\n${body("[\\s\\S]")}*?)?`;
+    const closed = `(${quoting}|${body("[\\s\\S]")}*?)${tag(`</${t.split(" ")[0]!}>`)}[ \\t]*\\n?`;
     // Taken in a lookahead and matched by reference, so a failed match never retries a shorter line: linear in the reply.
     const rest = `\\${String(2 * i + 2)}(?:${SILENT_OPENER}[^\\n]*(?![^\\n]))?`;
-    const unclosed = `(?<=(?:^|\\n)[^\\S\\n]*${opener})(?=((?:(?!${SILENT_OPENER})${body("[^\\n]")})*))${last ? `(?=${rest}\\s*$)\\${String(2 * i + 2)}` : `(?=${rest}(?:\\n|$))`}`;
+    const unclosed = `${lineStart}(?=((?:(?!${SILENT_OPENER})[^\\n])*))${last ? `(?=${rest}\\s*$)\\${String(2 * i + 2)}` : `(?=${rest}(?:\\n|$))`}`;
     return `${opener}(?:${closed}|${unclosed})`;
   }).join("|"),
   "gi",

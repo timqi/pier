@@ -344,7 +344,28 @@ describe("open-item markers", () => {
     expect(performance.now() - started).toBeLessThan(500);
   });
 
-  it("never lets a body hold its own opening tag: a stray opener stays prose", () => {
+  it("reads a line-start marker whose stage quotes its own opener as one marker, stripped whole", () => {
+    const raw = "报告好了。\n\n<done>a → b</done>\n<open>b — waiting on you: 允许派 run 时写带 stage 的 <open> (run hjkpn5vmear1j0r5)</open>\n<silent>x</silent>";
+    expect(openItemMarkers(raw).markers).toEqual([
+      { op: "done", problem: "a", to: "b", whole: "a → b" },
+      { op: "open", problem: "b", stage: "waiting on you: 允许派 run 时写带 stage 的 <open>", runIds: ["hjkpn5vmear1j0r5"] },
+    ]);
+    expect(body(raw)).toBe("报告好了。");
+    expect(openItemMarkers("  <done>k <done> again</done>").markers).toEqual([{ op: "done", problem: "k <done> again" }]);
+    // A line-start stray is the body's first words, so the key takes it in.
+    expect(openItemMarkers("<open> stray <open>a — b</open>").markers).toEqual([{ op: "open", problem: "stray <open>a", stage: "b", runIds: [] }]);
+    // Left unclosed on the reply's last line, the same marker is read to the line's end and named.
+    const unclosed = "报告好了。\n<open>k — write <open> (run x)";
+    expect(openItemMarkers(unclosed)).toMatchObject({
+      markers: [{ op: "open", problem: "k", stage: "write <open>", runIds: ["x"] }], dropped: [], unclosed: ["<open>k — write <open> (run x)"],
+    });
+    expect(body(unclosed)).toBe("报告好了。");
+    expect(openItemMarkers("<done>a <done>b").markers).toEqual([{ op: "done", problem: "a <done>b" }]);
+    // Only on the marker's first line: a line-start stray before a later line's marker stays prose.
+    expect(openItemMarkers("<open> stray\nthen <open>a — b</open>").markers).toEqual([{ op: "open", problem: "a", stage: "b", runIds: [] }]);
+  });
+
+  it("never lets a body hold its own opening tag mid-line: a stray opener stays prose", () => {
     const raw = "写 `<done> 就行。\n\n<open>a — b</open>\n<done>c</done>";
     expect(openItemMarkers(raw).markers).toEqual([
       { op: "open", problem: "a", stage: "b", runIds: [] },
@@ -375,7 +396,7 @@ describe("open-item markers", () => {
   });
 
   it("reads the last line's unclosed marker only where its opener starts the line: a tag named in prose is text", () => {
-    const prose = ["On it.\nShould I <done> gpu prover", "- parsing of <note> is fixed now.", "<done>a</done> <open>b — c", "<done>a <done>b"];
+    const prose = ["On it.\nShould I <done> gpu prover", "- parsing of <note> is fixed now.", "<done>a</done> <open>b — c"];
     for (const raw of prose) {
       expect(openItemMarkers(raw)).toMatchObject({ markers: raw.startsWith("<done>a</done>") ? [{ op: "done", problem: "a" }] : [], notes: [], unclosed: [] });
       expect(splitReply(raw).text).toBe(raw.replace("<done>a</done> ", ""));

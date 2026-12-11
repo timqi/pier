@@ -243,12 +243,14 @@ other thread it is prose. `chatCommand` returns `{ command, args }`.
   spaced em-dash run (` — `, ` —— `), else before the first bare `—`, and the
   stage the text after it.
   `<topic>` and each side of a `<done>` arrow are read the same way.
-- A marker's body never holds its own tag's opener: in `<done>a <done>b</done>`
-  only `<done>b</done>` is a marker. A marker whose opener starts the reply's
-  last non-empty line — only whitespace before it — and that its own closer
-  does not close is read to the line's end or a `<silent>` on it, a wrong
-  closer dropped, and logged;
-  one left open on an earlier line or after other text on its line is text,
+- A marker's body, closed or not, holds its own tag's opener only on its first
+  line, and only when its opener starts that line:
+  `<open>k — write <open> (run x)</open>` there is one marker, and
+  `<open> stray <open>a — b</open>` one keyed `stray <open>a`, while in
+  `text <done>a <done>b</done>` only `<done>b</done>` is. A marker whose opener
+  starts the reply's last non-empty line — only whitespace before it — and that
+  its own closer does not close is read to the line's end or a `<silent>` on
+  it, a wrong closer dropped, and logged; one left open on an earlier line or after other text on its line is text,
   neither read nor stripped: markers are taken out before `<silent>` is.
   An answer cut short — an abort, the provider's length cap (`turn-end`'s
   `partial`) — has that last marker read as none: stripped, never recorded,
