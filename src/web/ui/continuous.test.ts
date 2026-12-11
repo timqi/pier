@@ -27,6 +27,7 @@ beforeEach(async () => {
   doc = installPage();
   vi.stubGlobal("window", { addEventListener: vi.fn(), matchMedia: () => ({ matches: false, addEventListener: vi.fn() }) });
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  vi.stubGlobal("localStorage", { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() });
   drawer = await import("./drawer.js");
   Object.assign(state, { chain: [], current: null, items: null });
   drawer.initDrawer({

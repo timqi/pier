@@ -44,7 +44,7 @@ Sequential workers in this tree, one commit series each; the lead integrates not
 | --- | --- | --- | --- |
 | 1 running runs under an item | built | 5c01f033 | before: `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step1-before-desktop-folded.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step1-before-phone-folded.png`; after: `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step1-after-desktop-folded.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step1-after-desktop-open.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step1-after-phone-folded.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step1-after-phone-open.png` |
 | 2 one sidebar | built | 6bc83228 | before: `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-before-desktop-docked.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-before-desktop-menu.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-before-phone-closed.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-before-phone-open.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-before-phone-menu.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-before-phone-title.png`; after: `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-after-desktop-docked.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-after-desktop-menu.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-after-phone-closed.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-after-phone-open.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-after-phone-menu.png`, `/home/qiqi/.pier/artifacts/2026-12-11-rail-runs-step2-after-phone-title.png` |
-| review goal | not started | | |
+| review goal | clean at b8015c7d after 2 reviews (run b8x8wkscjh9k07hy) | | |
 
 ## Report
 
@@ -58,3 +58,13 @@ Phone/desktop reuse too large for this change, with a recommendation each:
 - **Menus as phone sheets over the drawer.** What: below 640px a row's ⋯ or a slot's menu is `menu.ts`'s bottom sheet,
   a second backdrop over the drawer's scrim. Where: `menu.ts` `isSheet` and the sheet branch of `openPanel`.
   Saves nothing to remove (the bar's ⋯ and pickers still need the sheet). Risk: low. Recommendation: keep.
+
+Left open by the review, none blocking:
+
+- A menu opened over the drawer is appended to `body`, outside the rail's `aria-modal` (`menu.ts`); no screen reader was run.
+- A run sub-row with no session is disabled but looks like its siblings (`open-items.ts`, `style.css`).
+- The lead is a dead button until `GET /api/chains` answers (`chains.ts` `openSidebar`).
+- On a coarse pointer the `● N` mark and the ⋯ take two 44px columns for the row's whole height: at 390px the text column is 198px.
+- Stored `/status` snapshots carry `tree.live`, which no card draws (`core/open-items.ts`).
+- `treeOf` dedupes `running` across an item's sessions but still sums `runs` and `queued` (`tasks/open-items.ts`).
+- Unverified: Safari and iOS, real safe-area insets, a screen reader, `treeCounts` on a production-size ledger.

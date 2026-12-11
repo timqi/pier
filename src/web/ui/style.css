@@ -416,7 +416,7 @@ main:has(#queue-panel:not(.hidden)) #fabs { margin-bottom: 10px; }
 .open-item-meta:not(.hidden) { display: inline; white-space: nowrap; }
 .open-item-meta::before { content: "·"; margin-inline: 0.25rem 0.375rem; color: var(--color-neutral-400); }
 .open-item-phrase:empty { display: none; }
-/* The usual time rides the stage line, not the metadata, so the rail, which hides the metadata, keeps it;
+/* The usual time rides the stage line, not the metadata, so the rail keeps it where it hides the metadata;
    in a narrow rail the phrase gives way first, the time only once the phrase is gone, to an ellipsis.
    Shrink factors summing under 1 absorb only that fraction of the overflow, so the time's is 1 and the phrase's outweighs it. */
 .open-item-expected { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
