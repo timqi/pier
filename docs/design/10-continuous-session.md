@@ -279,7 +279,8 @@ other thread it is prose. `chatCommand` returns `{ command, args }`.
   and a run an item holds stays there (09 §`--item`); the stage starts empty,
   set by the `<open>` the head writes beside the call — its key the run's
   `--name` or `--item`, no run token, so the run is kept — or else the first
-  callback's. A failed write reaches the head
+  callback's. A launch into an item whose stage says `waiting on you`, by
+  `--item` or a run it holds, empties that stage. A failed write reaches the head
   as a `[Pier: …]` note asking for its `<open>`.
 - A reply about an item names it: `<open>`/`<done>` does, any other reply ends
   with `<topic>problem</topic>`, the same key — one written like an `<open>`
@@ -331,6 +332,10 @@ other thread it is prose. `chatCommand` returns `{ command, args }`.
   the turn's markers, gets the note `[Pier: run <id> ended; open item "<key>"
   still has its old stage. Close it with <done>, or <open> it again with a
   stage saying waiting on you.]` (`staleNote`).
+- Any head turn that leaves an item's stage saying `waiting on you` while a
+  run of its sessions is queued or running, named in the turn or not, gets the
+  note `[Pier: open item "<key>" says waiting on you while run <id> runs.
+  <open> it again with the stage its run is at.]` (`staleNote`).
 - A turn's notes go as one `open-items` system input with `turn: true`, mode
   `followUp`: the head answers it in a turn of its own, at once or after the
   running one. It is mode `append` without `turn` when the turn itself was

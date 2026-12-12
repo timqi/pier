@@ -1179,6 +1179,48 @@ describe("the open items", () => {
     expect(r.notes()).toEqual([]);
   });
 
+  it("empties a waiting stage when --item sends a run to its item, and keeps any other", () => {
+    const r = head();
+    for (const id of ["r1", "r2", "r3"]) r.store.saveRun(saved(id, { invokedBySessionId: "h0", targetSessionId: `s-${id}`, state: "succeeded", finishedAt: 1 }));
+    r.end("<open>login — waiting on you: merge? (run r1)</open><open>logout — reviewing (run r2)</open>");
+    r.service.dispatched("h0", [{ id: "r3", name: "merge" }], r.service.openKey("h0", "login"));
+    expect(r.store.openItems("main")).toMatchObject([{ problem: "login", stage: "", runIds: ["r1", "r3"] }, { problem: "logout", stage: "reviewing", runIds: ["r2"] }]);
+  });
+
+  it("empties the waiting stage of every item holding a resumed run's session, their runs kept, and keeps any other", () => {
+    const db = openDb(":memory:");
+    const r = head(new TaskStore(db));
+    for (const id of ["r1", "r2", "r3"]) r.store.saveRun(saved(id, { invokedBySessionId: "h0", targetSessionId: id === "r3" ? "s-r1" : `s-${id}`, state: "succeeded", finishedAt: 1 }));
+    // Two items holding one session, as rows the head's markers would not write.
+    const row = db.prepare("INSERT INTO open_items(chain_id, problem, stage, run_ids, updated_at) VALUES ('main', ?, ?, ?, 1)");
+    row.run("login", "waiting on you: merge?", JSON.stringify(["r1"]));
+    row.run("login docs", "waiting on you: wording?", JSON.stringify(["r3"]));
+    row.run("logout", "reviewing", JSON.stringify(["r2"]));
+    r.store.saveRun(saved("r4", { invokedBySessionId: "h0", targetSessionId: "s-r1", resumedFromRunId: "r1", queuedAt: 2 }));
+    r.service.dispatched("h0", [{ id: "r4", name: "login" }], undefined);
+    r.service.dispatched("h0", [{ id: "r2", name: "logout" }], undefined);
+    expect(r.store.openItems("main")).toMatchObject([
+      { problem: "login", stage: "", runIds: ["r1"] }, { problem: "login docs", stage: "", runIds: ["r3"] }, { problem: "logout", stage: "reviewing", runIds: ["r2"] },
+    ]);
+  });
+
+  it("tells the head, on any of its turns, an item says waiting on you while one of its runs is live", () => {
+    const r = head();
+    r.store.saveRun(saved("r1", { invokedBySessionId: "h0", targetSessionId: "s1", state: "succeeded", finishedAt: 1 }));
+    r.store.saveRun(saved("r2", { invokedBySessionId: "h0", targetSessionId: "s2", state: "succeeded", finishedAt: 1 }));
+    r.end("<open>login — waiting on you: merge? (run r1)</open><open>logout — waiting on you: ship? (run r2)</open>");
+    expect(r.notes()).toEqual([]);
+    // A run on login's session, its stage written again unchanged in the turn that launched it.
+    r.store.saveRun(saved("r3", { invokedBySessionId: "h0", targetSessionId: "s1", queuedAt: 2 }));
+    r.end("<open>login — waiting on you: merge?</open>");
+    const note = `[Pier: open item "login" says waiting on you while run r3 runs. <open> it again with the stage its run is at.]`;
+    expect(r.notes()).toEqual([note]);
+    expect(staleItems(r.store, "Done.", [], "main")).toEqual([{ runId: "r3", problem: "login", running: true }]);
+    r.end("<open>login — merging</open>");
+    expect(staleItems(r.store, "Done.", [], "main")).toEqual([]);
+    expect(r.notes()).toEqual([note]);
+  });
+
   it("opens each member of a head's batch by its own --name, and moves a run --item names out of its other item", () => {
     const r = head();
     for (const id of ["r1", "r2", "r3", "r4"]) r.store.saveRun(saved(id, { invokedBySessionId: "h0", targetSessionId: `s-${id}` }));

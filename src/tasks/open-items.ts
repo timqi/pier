@@ -166,17 +166,21 @@ export function recordOpenItems(store: Pick<TaskStore, "markOpenItems">, text: s
 
 /** A head's launch on its chain's items, written as the run starts (`DISPATCHER` §Launch), each run by its own `name`:
  *  `item`, an open key, takes the runs beside its own, its stage kept, and out of any other item (`claimRuns`); without
- *  it a run an open item holds already stays there, and any other opens the item its `name` keys. Answers whether a row changed. */
+ *  it a run open items hold already stays there, and any other opens the item its `name` keys. A stage `waiting on you`
+ *  is cleared, the item — every item holding the run's session — no longer waiting once a run goes to it. Answers whether a row changed. */
 export function dispatchItem(store: Pick<TaskStore, "itemSession" | "markOpenItems" | "openItems">, chainId: string, sessionId: string, runs: readonly { id: string; name: string }[], item: string | undefined, now: number): boolean {
   let changed = false;
   for (const run of runs) {
     const open = store.openItems(chainId);
     const session = store.itemSession(run.id);
-    if (item === undefined && open.some((i) => i.runIds.some((id) => store.itemSession(id) === session))) continue;
+    const held = item === undefined ? open.filter((i) => i.runIds.some((id) => store.itemSession(id) === session)) : [];
     const key = item ?? run.name;
     const row = open.find((i) => i.problem === key);
-    const marker = { op: "open" as const, problem: key, stage: row?.stage ?? "", runIds: [...(row?.runIds ?? []), run.id] };
-    if (store.markOpenItems([marker], now, sessionId, chainId).changed.some((n) => (n ?? 0) > 0)) changed = true;
+    // A held run's items keep their runs: an `<open>` naming none leaves them as they are.
+    const markers = held.length
+      ? held.filter((i) => WAITING.test(i.stage)).map((i) => ({ op: "open" as const, problem: i.problem, stage: "", runIds: [] }))
+      : [{ op: "open" as const, problem: key, stage: row && !WAITING.test(row.stage) ? row.stage : "", runIds: [...(row?.runIds ?? []), run.id] }];
+    if (markers.length && store.markOpenItems(markers, now, sessionId, chainId).changed.some((n) => (n ?? 0) > 0)) changed = true;
   }
   return changed;
 }
@@ -193,16 +197,22 @@ export const unmatchedNote = (unmatched: readonly string[], keys: readonly strin
   return `[Pier: ${unmatched.map(named).join(", ")} closed no open item. If it meant one of these, resend <done> with that key exactly; if its item is already closed, send nothing:\n${keys.map((k) => `- ${k}`).join("\n")}]`;
 };
 
-/** The items a turn answering `runIds`' results left as they were: one holding a run of a
- *  result's session, no run of its sessions still live, its exact key in none of the turn's markers, `earlier`'s included. */
-export function staleItems(store: Pick<TaskStore, "getRun" | "itemRun" | "itemSession" | "latestRunForTarget" | "openItems">, text: string, runIds: readonly string[], chainId: string, earlier = ""): { runId: string; problem: string }[] {
+/** The items a head's turn left with a stage that is not where they stand: one whose stage says `waiting on you` while a run
+ *  of its sessions is live (`running`, that run), named in the turn or not; else, of a turn answering `runIds`' results, one
+ *  holding a run of a result's session, its exact key in none of the turn's markers, `earlier`'s included. */
+export function staleItems(store: Pick<TaskStore, "getRun" | "itemRun" | "itemSession" | "latestRunForTarget" | "openItems">, text: string, runIds: readonly string[], chainId: string, earlier = ""): StaleItem[] {
   const named = new Set([earlier, text].flatMap((t) => openItemMarkers(t).markers).flatMap((m) => (m.op === "done" ? [m.problem, m.to, m.whole].filter((k) => k !== undefined) : [m.problem])));
-  const live = (id: string) => phaseOf((store.latestRunForTarget(store.itemSession(id)) ?? store.getRun(store.itemRun(id)))?.state ?? "") === "live";
-  return store.openItems(chainId).flatMap((item) => {
+  const current = (id: string) => store.latestRunForTarget(store.itemSession(id)) ?? store.getRun(store.itemRun(id));
+  return store.openItems(chainId).flatMap((item): StaleItem[] => {
+    const live = item.runIds.map(current).find((r) => phaseOf(r?.state ?? "") === "live");
+    if (live) return WAITING.test(item.stage) ? [{ runId: live.id, problem: item.problem, running: true }] : [];
     const runId = named.has(item.problem) ? undefined : runIds.find((r) => item.runIds.some((id) => store.itemSession(id) === store.itemSession(r)));
-    return runId && !item.runIds.some(live) ? [{ runId, problem: item.problem }] : [];
+    return runId ? [{ runId, problem: item.problem }] : [];
   });
 }
+
+/** An item `staleItems` found: its result's run, or with `running` the live run its `waiting on you` stage contradicts. */
+export type StaleItem = { runId: string; problem: string; running?: true };
 
 /** The open items a reply brought back of the ones the user closed while it was written (`closed`, each with its runs
  *  as they were): one under a closed key, or one not open `before` the reply that holds that key as an alias or a run of its sessions. */
@@ -213,9 +223,15 @@ export function revivedItems(store: Pick<TaskStore, "itemHistory" | "itemSession
   return store.openItems(chainId).filter(revived).map((i) => i.problem);
 }
 
-/** The note to the head after it answered a result without updating its item. */
-export const staleNote = (stale: readonly { runId: string; problem: string }[]): string =>
-  `[Pier: ${stale.map((s) => `run ${s.runId} ended; open item "${s.problem}" still has its old stage`).join("; ")}. Close it with <done>, or <open> it again with a stage saying waiting on you.]`;
+/** The note to the head after it answered a result without updating its item, or left an item's stage saying
+ *  `waiting on you` while one of its runs is live (`StaleItem.running`). */
+export const staleNote = (stale: readonly StaleItem[]): string => {
+  const [running, ended] = [stale.filter((s) => s.running), stale.filter((s) => !s.running)];
+  return [
+    ...(ended.length ? [`[Pier: ${ended.map((s) => `run ${s.runId} ended; open item "${s.problem}" still has its old stage`).join("; ")}. Close it with <done>, or <open> it again with a stage saying waiting on you.]`] : []),
+    ...(running.length ? [`[Pier: ${running.map((s) => `open item "${s.problem}" says waiting on you while run ${s.runId} runs`).join("; ")}. <open> it again with the stage its run is at.]`] : []),
+  ].join("\n");
+};
 
 /** Complete identities for the model; compact text and Web history share the same presentation.
  *  `unmatched`: `<done>` keys that closed nothing, named in the seed so the head resends the full key. */

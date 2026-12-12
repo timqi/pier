@@ -243,7 +243,8 @@ export class TaskService {
           const owed = closed.length ? unmatched : [...new Set([...this.unmatchedDone(chainId), ...unmatched])].slice(-5);
           this.unmatched.set(chainId, keys.length ? owed : []);
           if (changed) hub.emitWorkspace({ type: "open-items-changed" });
-          const stale = answered.length ? staleItems(store, text, answered, chainId, earlier) : [];
+          // After the turn's markers and launches are written: any head turn can leave a `waiting on you` beside a live run.
+          const stale = staleItems(store, text, answered, chainId, earlier);
           const notes = [...(unmatched.length && keys.length ? [unmatchedNote(unmatched, keys)] : []), ...(stale.length ? [staleNote(stale)] : [])];
           if (notes.length) {
             const note = notes.join("\n");
