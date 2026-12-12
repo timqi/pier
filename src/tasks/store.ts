@@ -224,6 +224,12 @@ export class TaskStore {
     return this.#many<TaskRun>(`SELECT json FROM task_runs WHERE ${TREE} AND state IN ('queued', 'running')`, all, all);
   }
 
+  /** The newest `limit` runs of `sessionIds`' run tree (`TREE`), the sessions each continued included, newest first. */
+  newestTree(sessionIds: string[], limit: number): TaskRun[] {
+    const all = JSON.stringify([...new Set(sessionIds.flatMap((id) => this.lineage(id)))]);
+    return this.#many<TaskRun>(`SELECT json FROM task_runs WHERE ${TREE} ORDER BY queued_at DESC, rowid DESC LIMIT ?`, all, all, limit);
+  }
+
   /** `sessionId` and every session it continued (handoff.ts), newest first. */
   lineage(sessionId: string): string[] {
     const line = [sessionId];

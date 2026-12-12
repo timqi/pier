@@ -42,7 +42,7 @@ import { saveInbound } from "../core/inbox.js";
 import { MAX_INBOUND_BYTES } from "../core/inbound-file.js";
 import { chainCounts, itemTurns } from "../core/open-items.js";
 import { splitItem } from "../core/identity.js";
-import type { ItemRecord, OpenItem, OpenItems, ParkedMessage } from "../tasks/types.js";
+import type { ItemRecord, ItemRun, OpenItem, OpenItems, ParkedMessage } from "../tasks/types.js";
 import { type SessionFlags, type SessionStateStore } from "./session-state.js";
 import { ACCENTS, DEFAULT_ACCENT, ICON_PLATE, type SettingsStore } from "../settings.js";
 import type { CustomTool } from "../tools.js";
@@ -173,6 +173,8 @@ interface WebDeps {
   closeItem?: (chainId: string, problem: string) => string;
   /** `TaskService.stopItem`: an item row menu's Stop in the sidebar, how many runs it asked to stop. */
   stopItem?: (chainId: string, problem: string) => number;
+  /** `TaskService.itemRuns`: an item row menu's run list in the sidebar. */
+  itemRuns?: (chainId: string, problem: string) => ItemRun[];
   /** The session a task run's own session was launched from, for the chain its `‹` returns to. */
   invokedBy?: (sessionId: string) => string | undefined;
   /** `TaskStore.markOpenItems` with no marker: the head a message stamped `[item: <key>]`
@@ -247,6 +249,7 @@ export function createServer(
     itemHistory,
     closeItem,
     stopItem,
+    itemRuns,
     itemSent,
     invokedBy,
     channelOf,
@@ -708,6 +711,19 @@ export function createServer(
     try {
       const stopped = stopItem?.(chainId, problem) ?? 0;
       return stopped ? c.json({ stopped }) : c.json({ error: `nothing of "${problem}" is running or queued` }, 409);
+    } catch (err) {
+      if (err instanceof ItemNotFound) return c.json({ error: err.message }, 404);
+      throw err;
+    }
+  });
+
+  // An item row menu's run list in the sidebar, read when the menu's status line is picked.
+  guarded(app, "GET", "/api/continuous/items/:chain/:problem/runs", 400, async (c) => {
+    const chainId = c.req.param("chain");
+    const problem = c.req.param("problem");
+    if (!chains.get(chainId)) return c.json({ error: `chain: no chain ${chainId}` }, 404);
+    try {
+      return c.json(itemRuns?.(chainId, problem) ?? []);
     } catch (err) {
       if (err instanceof ItemNotFound) return c.json({ error: err.message }, 404);
       throw err;

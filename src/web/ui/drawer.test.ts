@@ -368,7 +368,7 @@ it("leaves every chain's earlier members off the list and the badge", () => {
 /** A Close's Undo window running out (drawer.ts UNDO_MS). */
 const lapse = () => vi.advanceTimersByTime(5000);
 const undoOf = (li: { querySelector: (s: string) => unknown }) => fake(li.querySelector(".item-undo"));
-type Entry = { label: string; hint?: string; disabled?: boolean; onSelect: () => void };
+type Entry = { label: string; hint?: string; disabled?: boolean; separatorBefore?: boolean; onSelect: () => void };
 /** The sidebar row's menu as its ⋯ opens it, the ⋯ focused first: the menu hands the focus back to it. */
 const menuOf = (li: ReturnType<typeof item>): Entry[] => {
   const more = li.querySelector(".item-more")!;
@@ -630,8 +630,9 @@ it("gives an item row one menu of its item view, Mark done and Stop", async () =
   more.onclick?.();
   const [anchor, entries, title] = menu.openMenu.mock.calls[0]! as [unknown, Entry[], string];
   expect([anchor, title]).toEqual([more, "auth"]);
-  // The whole status line first, read not picked; one count, the tree's running and queued, for Mark done and Stop alike.
-  expect(entries.map(({ label, hint, disabled }) => [label, hint, disabled])).toEqual([["Running", undefined, true],
+  // The whole status line first, picked to list the item's runs — not counted there, the list showing a session once;
+  // one count, the tree's running and queued, for Mark done and Stop alike.
+  expect(entries.map(({ label, hint, disabled }) => [label, hint, disabled])).toEqual([["Running", "runs", false],
     ["Item view", "its conversation", undefined], ["Mark done", "stops 4 runs", undefined], ["Stop\u2026", "4 active", false]]);
   // The menu opened over the drawer left it open; Item view is a pick that closes it.
   expect(sidebar.closeSidebar).not.toHaveBeenCalled();
@@ -646,7 +647,7 @@ it("gives an item row one menu of its item view, Mark done and Stop", async () =
   more.dispatchEvent(onMore);
   expect([onMore.defaultPrevented, menu.openMenu.mock.calls.length]).toEqual([false, 2]);
   // Nothing running: Stop is shown, not offered, and Mark done says nothing of runs.
-  expect(menuOf(railItem("item:a/idle")).map((e) => [e.label, e.hint, e.disabled])).toEqual([["Needs you", undefined, true],
+  expect(menuOf(railItem("item:a/idle")).map((e) => [e.label, e.hint, e.disabled])).toEqual([["Needs you", "runs", false],
     ["Item view", "its conversation", undefined], ["Mark done", undefined, undefined], ["Stop\u2026", "nothing active", true]]);
   // A queued run is stopped too: a worker's item asks for its run alone.
   expect(menuOf(railItem("item:a/next")).at(-1)).toMatchObject({ hint: "1 active", disabled: false });
@@ -716,6 +717,49 @@ it("gives an item row one menu of its item view, Mark done and Stop", async () =
   expect(railLoose()).toEqual(["solo"]);
   await vi.waitFor(() => expect(asked).toEqual(["POST /api/continuous/items/a/idle/close"]));
   vi.useRealTimers();
+});
+
+// The menu's status line lists the item's runs, a session's newest a row, lead first; a pick opens that run's session.
+it("lists an item's lead and workers from its status line, each opening its session", async () => {
+  const c = { id: "a", name: "Main", archived: false };
+  const asked: string[] = [];
+  const runs = [run("L1", { name: "auth lead", targetSessionId: "lead1" }), { ...run("L0", { name: "auth lead", state: "succeeded", targetSessionId: "lead0" }), handedOff: true },
+    { ...run("w1", { name: "build", state: "succeeded", targetSessionId: "ws1" }), worker: true },
+    { ...run("w2", { name: "queued one", state: "queued", targetSessionId: null }), worker: true }];
+  let answer: { ok: boolean; status: number; json: () => Promise<unknown> } = { ok: true, status: 200, json: async () => runs };
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => { asked.push(url); return answer; }));
+  open = { items: [{ problem: "auth", stage: "", status: "running", runs: [], chain: c, tree: { runs: 3, running: 1, queued: 1, lead: true } },
+    { problem: "own", stage: "", status: "waiting on you", runs: [], chain: c }], unlisted: [] };
+  drawer.renderDrawer();
+  // An item with no run counted has nothing to list: its status line is read, not picked.
+  expect(menuOf(item("item:a/own"))[0]).toMatchObject({ label: "Needs you", disabled: true });
+  const more = item("item:a/auth").querySelector(".item-more")!;
+  const line = menuOf(item("item:a/auth"))[0]!;
+  more.setAttribute("aria-expanded", "true");
+  line.onSelect();
+  // Drawn at once, filled when the read lands.
+  expect((menu.openMenu.mock.lastCall![1] as Entry[]).map((e) => [e.label, e.disabled])).toEqual([["Loading runs\u2026", true]]);
+  await vi.waitFor(() => expect(menu.openMenu).toHaveBeenCalledTimes(4));
+  expect(asked).toEqual(["/api/continuous/items/a/auth/runs"]);
+  const [anchor, entries, title] = menu.openMenu.mock.lastCall! as [unknown, Entry[], string];
+  expect([anchor, title]).toEqual([more, "auth"]);
+  // The lead's session before its handoff named so, the workers after a separator; a run with no session yet is read, not picked.
+  expect(entries.map((e) => [e.label, e.hint, e.disabled, !!e.separatorBefore])).toEqual([["auth lead", "lead \u00b7 running", false, false],
+    ["auth lead", "handed off", false, false], ["build", "succeeded", false, true], ["queued one", "queued", true, false]]);
+  entries[2]!.onSelect();
+  expect(openItem).toHaveBeenCalledWith({ problem: "auth", runs: [{ runId: "w1", targetSessionId: "ws1" }], direct: true }, "a");
+  expect(sidebar.closeSidebar).toHaveBeenCalled();
+  // A refused read is said in the menu's place; a menu closed before the read lands is left closed.
+  answer = { ok: false, status: 404, json: async () => ({ error: 'no open item "auth"' }) };
+  menuOf(item("item:a/auth"))[0]!.onSelect();
+  await vi.waitFor(() => expect((menu.openMenu.mock.lastCall![1] as Entry[])[0]!.label).toBe('no open item "auth"'));
+  answer = { ok: true, status: 200, json: async () => runs };
+  menuOf(item("item:a/auth"))[0]!.onSelect();
+  const calls = menu.openMenu.mock.calls.length;
+  more.removeAttribute("aria-expanded");
+  await vi.waitFor(() => expect(asked).toHaveLength(3));
+  await new Promise((r) => setTimeout(r, 0));
+  expect(menu.openMenu).toHaveBeenCalledTimes(calls);
 });
 
 // A held finger on an item row opens its menu and eats the click its release makes; a mouse's press or a moved finger does not.

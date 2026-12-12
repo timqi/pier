@@ -3,19 +3,26 @@
 import { Check, CircleAlert, Ellipsis, X, type IconNode } from "lucide";
 import { openItemDestination, openItemGroups, UNMATCHED_DONE } from "../../core/open-items.js";
 import { waitsOnYou } from "../../core/reply.js";
-import type { OpenItemPresentation, OpenItemsSnapshot, OpenItemTarget } from "../../core/types.js";
+import { TASK_RUN_STATES, type OpenItemPresentation, type OpenItemsSnapshot, type OpenItemTarget, type TaskRunState } from "../../core/types.js";
+import type { ItemRun } from "../../tasks/types.js";
+import type { Fetched } from "./api.js";
 import { h, onHold } from "./dom.js";
 import { icon } from "./icons.js";
 import { closeMenu, openMenu, type MenuItem } from "./menu.js";
 import { eatNextClick } from "./row-gestures.js";
+import { stateGlyph } from "./turn-activity.js";
 
 interface Actions {
   openItem: (target: OpenItemTarget) => void;
   currentId?: string | null;
   grouped?: boolean;
   /** A live row's (the sidebar's), giving an item row its ⋯: the menu's Item view, Mark done — which stops its runs
-   *  too — and Stop, the item's queued and running runs, a lead's with its workers. */
-  menu?: { view: (problem: string) => void; markDone?: (item: OpenItemPresentation) => void; stop?: (item: OpenItemPresentation) => void };
+   *  too — and Stop, the item's queued and running runs, a lead's with its workers; `runs` reads the item's runs its
+   *  status line lists, `openRun` opens one's session. */
+  menu?: {
+    view: (problem: string) => void; markDone?: (item: OpenItemPresentation) => void; stop?: (item: OpenItemPresentation) => void;
+    runs?: (item: OpenItemPresentation) => Promise<Fetched<ItemRun[]>>; openRun?: (item: OpenItemPresentation, run: ItemRun) => void;
+  };
   /** The sidebar's, with more than one bot: the bot an item row belongs to, its face beside the title, its name the face's tooltip. */
   bot?: { name: string; face: HTMLElement };
   /** The sidebar's: how long the row has been in its status, `12m`; a card's rows are a snapshot and have none. */
@@ -139,7 +146,10 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
     main.onclick = () => a.openItem(item);
     if (more) {
       more.setAttribute("aria-label", `Actions for ${item.title}`);
-      more.onclick = () => a.menu && openMenu(more, itemMenu(item, a.menu, a.time), item.title);
+      more.onclick = () => {
+        listing++;
+        if (a.menu) openMenu(more, itemMenu(item, a.menu, more, a.time), item.title);
+      };
     }
   });
   updates.get(li)!(p, actions);
@@ -164,18 +174,43 @@ function rowMenu(main: HTMLElement, more: HTMLElement): void {
 
 const runsWord = (n: number): string => `${n} run${n === 1 ? "" : "s"}`;
 
-/** A live item row's menu: its whole status line, read there on a phone that has no tooltip, then the item's conversation,
- *  Mark done, and Stop, offered while any of its runs runs or waits queued. */
-function itemMenu(item: OpenItemPresentation, a: NonNullable<Actions["menu"]>, time?: string): MenuItem[] {
+/** A live item row's menu: its whole status line, read there on a phone that has no tooltip and opening its runs, then the
+ *  item's conversation, Mark done, and Stop, offered while any of its runs runs or waits queued. */
+function itemMenu(item: OpenItemPresentation, a: NonNullable<Actions["menu"]>, more: HTMLElement, time?: string): MenuItem[] {
   const live = liveRuns(item);
+  const runs = !!(a.runs && a.openRun && item.tree?.runs);
+  const hint = [time, runs ? "runs" : ""].filter(Boolean).join(" · ");
   return [
-    { label: [item.statusLabel || RUNNING, stageOf(item)].filter(Boolean).join(" · "), ...(time ? { hint: time } : {}), disabled: true, onSelect: () => {} },
+    { label: [item.statusLabel || RUNNING, stageOf(item)].filter(Boolean).join(" · "), status: item.status, ...(hint ? { hint } : {}),
+      disabled: !runs, onSelect: () => void runsMenu(item, a, more) },
     { label: "Item view", hint: "its conversation", onSelect: () => { closeMenu(); a.view(item.problem); } },
     ...(a.markDone ? [{ label: "Mark done", ...(live ? { hint: `stops ${runsWord(live)}` } : {}), onSelect: () => { closeMenu(); a.markDone?.(item); } }] : []),
     ...(a.stop ? [{ label: "Stop\u2026", hint: live ? `${live} active` : "nothing active", disabled: !live, separatorBefore: true,
       onSelect: () => { closeMenu(); a.stop?.(item); } }] : []),
   ];
 }
+
+/** Which status line's pick the run list answers: a later pick or menu, or a closed one, drops an earlier read. */
+let listing = 0;
+
+/** The item's runs in the menu's place, a session's newest run a row — lead first, its sessions before a handoff so named,
+ *  then its workers after a separator — each opening that session; a run with no session yet is read, not picked. Drawn at
+ *  once, filled when the read lands. */
+async function runsMenu(item: OpenItemPresentation, a: NonNullable<Actions["menu"]>, more: HTMLElement): Promise<void> {
+  const asked = ++listing;
+  const said = (label: string): MenuItem[] => [{ label, disabled: true, onSelect: () => {} }];
+  openMenu(more, said("Loading runs…"), item.title);
+  const got = await a.runs!(item);
+  if (asked !== listing || more.getAttribute("aria-expanded") !== "true") return;
+  if (!got.ok) return openMenu(more, said(got.error), item.title);
+  openMenu(more, got.value.length ? got.value.map((r, i): MenuItem => ({
+    label: r.name, glyph: isRunState(r.state) ? stateGlyph(r.state) : h("span", "w-3 flex-none"),
+    hint: r.handedOff ? "handed off" : !r.worker && r.targetSessionId && item.tree?.lead ? `lead · ${r.state}` : r.state, separatorBefore: i > 0 && r.worker && !got.value[i - 1]!.worker,
+    disabled: !r.targetSessionId, onSelect: () => { closeMenu(); a.openRun!(item, r); },
+  })) : said("No runs"), item.title);
+}
+
+const isRunState = (state: string): state is TaskRunState => (TASK_RUN_STATES as readonly string[]).includes(state);
 
 function moreButton(): HTMLElement {
   const b = h("button", "item-more flex h-8 w-8 flex-none items-center justify-center rounded-full text-neutral-500 hover:bg-neutral-200", icon(Ellipsis));

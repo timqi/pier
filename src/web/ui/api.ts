@@ -167,7 +167,7 @@ export function cutShort(err: unknown): boolean {
 
 /** What a read got: the value, or the sentence to show for not having it,
  *  with what was thrown when the read did not get as far as a refusal. */
-type Fetched<T> = { ok: true; value: T } | { ok: false; error: string; cause?: unknown };
+export type Fetched<T> = { ok: true; value: T } | { ok: false; error: string; cause?: unknown };
 
 /** A refusal keeps the server's own sentence, and a request that never
  *  answered is a result, not a rejection into a `void` call (§5). */

@@ -9,7 +9,7 @@ import { EventHub } from "../core/hub.js";
 import { Router } from "../core/router.js";
 import { fakeSession } from "../core/session.testkit.js";
 import { NOT_IN_LEDGER, TASK_RUN_STATES, type AgentFactory, type LedgerRun, type TaskRunState } from "../core/types.js";
-import { itemUnfinished, openItems, openItemsStatus, openStatus, recordOpenItems, staleItems, unmatchedNote, type OpenItemReads } from "./open-items.js";
+import { itemRuns, itemUnfinished, openItems, openItemsStatus, openStatus, recordOpenItems, staleItems, unmatchedNote, type OpenItemReads } from "./open-items.js";
 import { TaskService } from "./service.js";
 import { TaskStore } from "./store.js";
 import type { Goal, OpenItems, OpenRun, TaskDefinition, TaskRun } from "./types.js";
@@ -243,6 +243,13 @@ describe("the open items", () => {
     expect(openItemsStatus(r.list(), r.now).snapshot.items[0]!.tree).toEqual({ runs: 7, running: 3, queued: 1, lead: true });
     expect(itemUnfinished(r.store, ["w1", "bash"]).map((x) => x.id).sort()).toEqual(["L2", "bash", "w2", "w3"]);
     expect(itemUnfinished(r.store, ["gone"])).toEqual([]);
+    // Its menu's list: a session's newest run a row, the item's own sessions' first (across the handoff), then the workers,
+    // a run with no session as itself, the probe that found nothing left out.
+    // The lead's session before its handoff is told from the current one.
+    expect(itemRuns(r.store, ["w1", "bash"]).map((x) => [x.runId, x.state, x.worker, x.handedOff])).toEqual([["bash", "running", undefined, undefined],
+      ["L2", "running", undefined, undefined], ["L1b", "succeeded", undefined, true], ["w3", "queued", true, undefined],
+      ["w2", "running", true, undefined], ["w1", "succeeded", true, undefined]]);
+    expect(itemRuns(r.store, ["gone"])).toEqual([]);
     // An item naming a run and the ones it launched: the launcher's tree holds them too, each counted once —
     // a run on the launched session, the one queued after it there and a session-less run.
     r.save(saved("p", { targetSessionId: "sp", queuedAt: 11, startedAt: 11 }), saved("c", { invokedBySessionId: "sp", targetSessionId: "sc", queuedAt: 12, startedAt: 12 }),
@@ -260,14 +267,26 @@ describe("the open items", () => {
     expect([["p", "c", "b"], ["c"], ["n"]].map((ids) => itemUnfinished(r.store, ids).length)).toEqual(rows.map(([, live]) => live));
   });
 
+  // The tree is read newest first and capped; the item's own run is read past the cap, so the lead keeps its row.
+  it("lists a lead outlived by more workers than its menu reads", () => {
+    const r = rig();
+    r.save(saved("L", { lead: true, targetSessionId: "lead", queuedAt: 1, startedAt: 1 }),
+      ...Array.from({ length: 120 }, (_, i) => saved(`w${i}`, { invokedBySessionId: "lead", targetSessionId: `ws${i}`, queuedAt: 2 + i })));
+    const rows = itemRuns(r.store, ["L"]);
+    expect(rows[0]).toMatchObject({ runId: "L", targetSessionId: "lead" });
+    expect(rows[0]!.worker).toBeUndefined();
+    expect([rows.length, rows[1]!.runId]).toEqual([101, "w119"]);
+  });
+
   // Every sidebar refresh reads it: each of its statements searches the ledger by index, never scans it.
-  it("reads every item's run tree by index", () => {
+  it("reads every item's run tree, and its menu's list, by index", () => {
     const db = openDb(":memory:");
     onTestFinished(() => db.close());
     const prepared: string[] = [];
     const prepare = db.prepare.bind(db);
     vi.spyOn(db, "prepare").mockImplementation((sql: string) => { prepared.push(sql); return prepare(sql); });
     new TaskStore(db).treeCounts([{ sessions: ["s"], runIds: ["r"] }]);
+    new TaskStore(db).newestTree(["s"], 5);
     const reads = prepared.filter((sql) => sql.includes("FROM task_runs"));
     expect(reads.length).toBeGreaterThanOrEqual(2);
     for (const sql of reads) expect(JSON.stringify(prepare(`EXPLAIN QUERY PLAN ${sql}`).all())).not.toContain("SCAN task_runs");
@@ -293,6 +312,9 @@ describe("the open items", () => {
     expect(service.stopItem("main", "fix")).toBe(1);
     expect(cancel.mock.calls.map(([id]) => id)).toEqual(["solo"]);
     expect(() => service.stopItem("main", "feat")).toThrow(ItemNotFound);
+    // Its menu's list: the lead, then every worker, finished ones too.
+    expect(service.itemRuns("main", "feature").map((r) => [r.runId, r.worker])).toEqual([["L1", undefined], ["w0", true], ["w2", true], ["w1", true]]);
+    expect(() => service.itemRuns("main", "feat")).toThrow(ItemNotFound);
     expect(() => service.stopItem("other", "feature")).toThrow('no open item "feature"');
   });
 

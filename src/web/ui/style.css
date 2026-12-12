@@ -432,10 +432,12 @@ html[data-theme="dark"] .open-item-bot .bot-face[data-emoji] { filter: drop-shad
 .open-item-time { margin-inline-start: 0.5rem; }
 .open-item-time:empty { display: none; }
 .open-item-state:not(:empty) + .open-item-phrase:not(:empty)::before { content: "\00b7"; margin-inline: 0.3125rem; color: var(--color-neutral-400); }
-.open-item-state[data-status="waiting on you"] { color: var(--color-amber-700); }
-.open-item-state[data-status="wrapping up"] { color: var(--color-emerald-700); }
-.open-item-state[data-status="stopped"] { color: var(--color-red-700); }
-.open-item-state:is([data-status="queued"], [data-status="running"]) { color: var(--color-neutral-500); }
+:is(.open-item-state, .menu-status)[data-status="waiting on you"] { color: var(--color-amber-700); }
+:is(.open-item-state, .menu-status)[data-status="wrapping up"] { color: var(--color-emerald-700); }
+:is(.open-item-state, .menu-status)[data-status="stopped"] { color: var(--color-red-700); }
+:is(.open-item-state, .menu-status)[data-status="queued"], .open-item-state[data-status="running"] { color: var(--color-neutral-500); }
+/* The item menu's status line: running in the sky of the row's mark, as a run card's label is. */
+.menu-status[data-status="running"] { color: var(--color-sky-700); }
 .open-item-state[data-status="running"] { font-weight: 400; }
 .running-dot { outline: 1px solid var(--color-neutral-500); outline-offset: 2px; }
 /* With a mouse the ⋯ floats over the row's right end on hover or focus, and while its menu is open, the text under it

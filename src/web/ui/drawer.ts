@@ -2,7 +2,7 @@
 // the open items, then the live sessions no item holds, one row each — counted in the
 // bar by the lead, the most urgent row's status mark, which opens the sidebar on it.
 
-import { refused } from "./api.js";
+import { getJson, refused } from "./api.js";
 import { botFace, closeSidebar, openSidebar, sidebarDocked, sidebarReady } from "./chains.js";
 import { $, agoLabel, h } from "./dom.js";
 import { closeMenu } from "./menu.js";
@@ -12,7 +12,7 @@ import { openItemPresentation, since } from "../../core/open-items.js";
 import { liveRuns, openItemRow, paintMark, stageLine } from "./open-items.js";
 import { waitsOnYou } from "../../core/reply.js";
 import type { ChainMember, LeadPhase, OpenItemPresentation, OpenItemTarget, SessionState } from "../../core/types.js";
-import type { OpenItem, OpenItems, OpenRun } from "../../tasks/types.js";
+import type { ItemRun, OpenItem, OpenItems, OpenRun } from "../../tasks/types.js";
 import type { ChainInfo } from "../types.js";
 
 /** GET /api/sessions row: summary + live workspace state. */
@@ -268,7 +268,13 @@ function rowsOf({ ordered, chainOf, times }: Listed): { items: HTMLElement[]; lo
       openItem: (target) => { leave(); deps.openItem(target, chain?.id); },
       menu: { view: (problem) => toView(problem, chain?.id),
         ...(chain ? { markDone: (item: OpenItemPresentation) => closeItem(item, chain.id),
-          stop: (item: OpenItemPresentation) => void stopItem(item, chain.id) } : {}) },
+          stop: (item: OpenItemPresentation) => void stopItem(item, chain.id),
+          runs: (item: OpenItemPresentation) => getJson<ItemRun[]>(
+            `/api/continuous/items/${encodeURIComponent(chain.id)}/${encodeURIComponent(item.problem)}/runs`, "Could not list the item's runs"),
+          openRun: (item: OpenItemPresentation, r: ItemRun) => {
+            leave();
+            deps.openItem({ problem: item.problem, runs: [{ runId: r.runId, targetSessionId: r.targetSessionId }], direct: true }, chain.id);
+          } } : {}) },
       bot: botOf(chain),
       time: times.get(p.key),
       ...(chain?.archived ? { reopen: () => { leave(); deps.reopen(chain.id, p.problem); } } : {}),

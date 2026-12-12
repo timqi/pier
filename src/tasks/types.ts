@@ -346,6 +346,14 @@ export interface OpenItem {
   tree?: { runs: number; running: number; queued: number; lead?: true };
 }
 
+/** One row of an item's run list (`itemRuns`), a session's newest run; `worker`: launched by one of the item's sessions —
+ *  a lead's worker — rather than one of those sessions' own; `handedOff`: on a session one of the item's own continued
+ *  from (handoff.ts), a lead's before its handoff. */
+export interface ItemRun extends LedgerRun {
+  worker?: true;
+  handedOff?: true;
+}
+
 /** An open item's chain as a row names it; an archived chain's items still show. */
 export interface ItemChain {
   id: string;

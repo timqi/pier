@@ -7,7 +7,7 @@ import { NOT_IN_LEDGER, NOTHING_OPEN, RUNS_IN_NO_ITEM, TASK_RUN_STATES, type Ope
 import { logger } from "../log.js";
 import { ledgerRun } from "./callbacks.js";
 import type { TaskStore } from "./store.js";
-import type { OpenItem, OpenItems, OpenRun, TaskRun } from "./types.js";
+import type { ItemRun, OpenItem, OpenItems, OpenRun, TaskRun } from "./types.js";
 
 const log = logger("tasks");
 
@@ -263,6 +263,27 @@ export function itemUnfinished(store: Pick<TaskStore, "getRun" | "itemRun" | "un
   const tree = sessions.length ? store.unfinishedTree(sessions) : [];
   const alone = named.filter((r) => !r.targetSessionId && (r.state === "queued" || r.state === "running") && !tree.some((t) => t.id === r.id));
   return [...alone, ...tree];
+}
+
+/** The most runs `itemRuns` reads; one row a session, so it lists fewer. */
+const ITEM_RUNS_READ = 100;
+
+/** An item's runs as its row menu lists them: one row a session, its newest run, the item's own sessions' first and then
+ *  the ones they launched (`worker`), each newest first; a run with no session as itself. The item's named runs are always
+ *  read, past the tree's newest `ITEM_RUNS_READ`, so a lead outlived by its workers keeps its row. */
+export function itemRuns(store: Pick<TaskStore, "getRun" | "itemRun" | "lineage" | "newestTree">, runIds: readonly string[]): ItemRun[] {
+  const { named, sessions } = itemSessions(store, runIds);
+  const current = new Set(sessions);
+  const own = new Set(sessions.flatMap((id) => store.lineage(id)));
+  const tree = sessions.length ? store.newestTree(sessions, ITEM_RUNS_READ) : [];
+  const extra = named.filter((r) => !tree.some((t) => t.id === r.id));
+  const seen = new Set<string>();
+  const rows = [...extra, ...tree].sort((a, b) => b.queuedAt - a.queuedAt)
+    .filter((r) => !r.targetSessionId || (!seen.has(r.targetSessionId) && !!seen.add(r.targetSessionId)));
+  const worker = (r: TaskRun): boolean => !extra.includes(r) && !own.has(r.targetSessionId ?? "");
+  const handedOff = (r: TaskRun): boolean => !!r.targetSessionId && own.has(r.targetSessionId) && !current.has(r.targetSessionId);
+  return [...rows.filter((r) => !worker(r)), ...rows.filter(worker)]
+    .map((r) => ({ ...ledgerRun(r), ...(worker(r) ? { worker: true as const } : {}), ...(handedOff(r) ? { handedOff: true as const } : {}) }));
 }
 
 /** An item's named runs, each resolved to the run standing for it (`TaskStore.itemRun`), and their sessions. */

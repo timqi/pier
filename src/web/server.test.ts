@@ -37,7 +37,7 @@ import type {
 import { CUSTOM_TOOL_RULES, normalizeCustomTools } from "../tools.js";
 import { TaskService } from "../tasks/service.js";
 import { TaskStore } from "../tasks/store.js";
-import type { ItemRecord, OpenItems, TaskDefinition, TaskRun } from "../tasks/types.js";
+import type { ItemRecord, ItemRun, OpenItems, TaskDefinition, TaskRun } from "../tasks/types.js";
 import { ACCENTS, ICON_PLATE, SettingsStore } from "../settings.js";
 import { UpdateCheck } from "../update.js";
 import { openDb } from "../db.js";
@@ -2519,6 +2519,7 @@ describe("the continuous conversation's routes", () => {
       itemHistory?: (problem: string, chainId: string) => ItemRecord | undefined;
       closeItem?: (chainId: string, problem: string) => string;
       stopItem?: (chainId: string, problem: string) => number;
+      itemRuns?: (chainId: string, problem: string) => ItemRun[];
       itemSent?: (item: string, sessionId: string) => void;
       invokedBy?: (sessionId: string) => string | undefined;
       openCount?: (chainId: string) => number;
@@ -2622,6 +2623,23 @@ describe("the continuous conversation's routes", () => {
     const nowhere = await app.request("/api/continuous/items/c9/x/stop", { method: "POST" });
     expect([nowhere.status, await nowhere.json()]).toEqual([404, { error: "chain: no chain c9" }]);
     expect(stopItem).toHaveBeenCalledTimes(3);
+  });
+
+  it("lists the runs of the item the menu names, 404 for none", async () => {
+    const runs: ItemRun[] = [{ runId: "L1", name: "lead", state: "running", targetSessionId: "s1", cwd: null, queuedAt: 1, finishedAt: null },
+      { runId: "w1", name: "build", state: "succeeded", targetSessionId: "s2", cwd: null, queuedAt: 2, finishedAt: 3, worker: true }];
+    const itemRuns = vi.fn((_chain: string, problem: string): ItemRun[] => {
+      if (problem === "gone") throw new ItemNotFound('no open item "gone"');
+      return runs;
+    });
+    const { app } = chainRig(undefined, undefined, { itemRuns });
+    const res = await app.request(`/api/continuous/items/main/${encodeURIComponent("sign in")}/runs`);
+    expect([res.status, await res.json()]).toEqual([200, runs]);
+    expect(itemRuns).toHaveBeenCalledWith("main", "sign in");
+    const gone = await app.request("/api/continuous/items/main/gone/runs");
+    expect([gone.status, await gone.json()]).toEqual([404, { error: 'no open item "gone"' }]);
+    const nowhere = await app.request("/api/continuous/items/c9/x/runs");
+    expect([nowhere.status, await nowhere.json()]).toEqual([404, { error: "chain: no chain c9" }]);
   });
 
   it("answers an item's rows across its sessions oldest first, the head's up to its cursor, and 404 for no item", async () => {
