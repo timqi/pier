@@ -292,10 +292,16 @@ railHeadLabel.id = "rail-items-head"; // the section's `aria-labelledby`
 /** `N need you`: each press takes the focus to the next item row waiting on you, round to the first. */
 const railNeed = h("button", "rail-need");
 railNeed.setAttribute("type", "button");
+/** The row the last press went to: a pointer's press focuses the button itself, so the focus cannot say it. */
+let needLast = "";
 railNeed.onclick = () => {
-  const waiting = ordered.filter((p) => !p.direct && waitsOnYou(p.status)).map((p) => rowNodes.get(p.key)?.querySelector<HTMLElement>(".session-open"));
-  const to = waiting[(waiting.indexOf(document.activeElement as HTMLElement) + 1) % waiting.length];
-  if (to) reveal(to).focus({ preventScroll: true });
+  const after = ordered.findIndex((p) => p.key === needLast);
+  const waiting = ordered.filter((p) => !p.direct && waitsOnYou(p.status));
+  const next = waiting.find((p) => ordered.indexOf(p) > after) ?? waiting[0];
+  const to = next && rowNodes.get(next.key)?.querySelector<HTMLElement>(".session-open");
+  if (!to) return;
+  needLast = next.key;
+  reveal(to).focus({ preventScroll: true });
 };
 /** Sticky over the rows, so `N need you` stays in reach when the bots scroll away. */
 const railHead = h("p", "rail-head", railHeadLabel, railNeed);

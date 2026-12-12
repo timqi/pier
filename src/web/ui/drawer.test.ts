@@ -867,7 +867,27 @@ it("leads with the most urgent row and cycles `N need you` through the rows wait
   listOf(["running", "waiting on you", "stopped", "waiting on you"]);
   expect([need().classList.contains("hidden"), need().textContent]).toEqual([false, "2 need you"]);
   const focused = () => doc.activeElement?.closest("li")?.dataset.rowKey;
-  expect([0, 1, 2].map(() => { need().onclick?.(); return focused(); })).toEqual(["item:p1", "item:p3", "item:p1"]);
+  // A pointer's press focuses the button before its click: the cycle goes on from the row it went to last.
+  expect([0, 1, 2].map(() => { need().focus(); need().onclick?.(); return focused(); })).toEqual(["item:p1", "item:p3", "item:p1"]);
   listOf(["running", "waiting on you"]);
   expect(need().textContent).toBe("1 needs you");
+});
+
+// The rows' times age each minute while the sidebar is on screen, and not while it is shut.
+it("repaints the rows' times each minute only while the sidebar is on screen", async () => {
+  vi.useFakeTimers({ now: 1_000, toFake: ["setInterval", "Date"] });
+  vi.resetModules();
+  drawer = await import("./drawer.js");
+  drawer.initDrawer({ sessions: () => sessions, currentId: () => current, chain: () => chain,
+    chains: () => chains, listFailed: () => listFailed, open: () => open, openItem, itemView, reopen });
+  open = { items: [{ problem: "auth", stage: "", status: "running", runs: [run("r", { queuedAt: 1_000 })] }], unlisted: [] };
+  drawer.renderDrawer();
+  const time = () => item("item:auth").querySelector(".open-item-time")!.textContent;
+  expect(time()).toBe("<1m");
+  vi.advanceTimersByTime(3 * 60_000);
+  expect(time()).toBe("<1m");
+  vi.spyOn(Object.getPrototypeOf(rail()) as { getClientRects: () => object[] }, "getClientRects").mockReturnValue([{}]);
+  vi.advanceTimersByTime(60_000);
+  expect(time()).toBe("4m");
+  vi.useRealTimers();
 });

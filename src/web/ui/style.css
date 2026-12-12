@@ -407,8 +407,9 @@ main:has(#queue-panel:not(.hidden)) #fabs { margin-bottom: 10px; }
 .open-item:has([aria-current]) { background: var(--color-indigo-50); }
 .open-item:has([aria-current]) .open-item-title { color: var(--color-indigo-700); }
 .open-item-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-weight: 400; line-height: 1.35; }
-.open-item[data-status="waiting on you"] .open-item-title { font-weight: 600; }
-/* A row held to 44px for a thumb centres its lines there, the dot still on the title's first. */
+/* Bold by a stroke, not a weight: a heavier weight is wider and can wrap the title to a second line as the row starts waiting. */
+.open-item[data-status="waiting on you"] .open-item-title { -webkit-text-stroke: 0.035em currentColor; }
+/* A row held to 44px for a thumb centres its lines there, the mark still on the title's first. */
 .open-item .session-open { flex-wrap: wrap; align-content: center; }
 /* A status mark (open-items.ts `paintMark`), one shape per status so it reads without its colour, centred on the
    title's first line: a still sky dot ringed while running, a grey ring queued, an amber alert, a green check, a red cross. */
@@ -424,12 +425,13 @@ main:has(#queue-panel:not(.hidden)) #fabs { margin-bottom: 10px; }
 .open-item-bot .bot-face { --face: 0.875rem; }
 /* At 14px an emoji at the face's half size is a speck: it fills the face, unclipped, no disc, in ink where it draws monochrome. */
 .open-item-bot .bot-face[data-emoji] { overflow: visible; border-radius: 0; background: none; font-size: var(--face); color: var(--color-neutral-700); }
+/* With no disc, a dark emoji (⚓, 🏋) sinks into the dark chrome: a light halo keeps its outline. */
+html[data-theme="dark"] .open-item-bot .bot-face[data-emoji] { filter: drop-shadow(0 0 0.5px rgb(255 255 255 / 0.8)); }
 .open-item-line { margin-top: 1px; }
 .open-item-phrase { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .open-item-time { margin-inline-start: 0.5rem; }
 .open-item-time:empty { display: none; }
 .open-item-state:not(:empty) + .open-item-phrase:not(:empty)::before { content: "\00b7"; margin-inline: 0.3125rem; color: var(--color-neutral-400); }
-/* `Done` is green though its dot has no ring: the work ended, the head's to close. */
 .open-item-state[data-status="waiting on you"] { color: var(--color-amber-700); }
 .open-item-state[data-status="wrapping up"] { color: var(--color-emerald-700); }
 .open-item-state[data-status="stopped"] { color: var(--color-red-700); }
@@ -455,6 +457,8 @@ main:has(#queue-panel:not(.hidden)) #fabs { margin-bottom: 10px; }
   :is(.open-item .session-open, .open-item .item-more, .open-item .item-undo, .open-item .open-item-reopen, .rail-need, #status-item, #chat-title, #chat-menu) { min-height: 44px; min-width: 44px; }
   /* The hold is the row's menu, not the platform's selection or callout; a mouse still selects its text. */
   .open-item .session-open { -webkit-touch-callout: none; user-select: none; }
+  /* A row with no ⋯ keeps its time in the ⋯ rows' column, left of the 44px ⋯ and its 2px gap. */
+  .open-item:not(:has(.item-more)) .open-item-time { margin-inline-end: calc(44px + 2px); }
 }
 /* The bot grid (chains.ts): a face over a one-line
    name, as many to a line as fit. Hover is the neutral plate; the current slot's

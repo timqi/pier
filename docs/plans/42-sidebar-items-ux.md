@@ -131,6 +131,8 @@
 - 各选项并排（用户据此选定）：`/home/qiqi/.pier/artifacts/2026-12-12-sidebar-items-ux-variants.png`
 - 原型（不是实现，仅供参照）：`/home/qiqi/.pier/workspace/scratch/sidebar-ux/prototype.patch`，harness `cur/src/web/ui/harness.ts`，量测脚本 `run.mjs`，同目录。
 - 构建后：重放 12 步，1280×800 细指针与 390×844 粗指针每步挪动 0 行、变高 0 行（构建前桌面最多挪 6 行、5 步重排）；截图 `/home/qiqi/.pier/artifacts/2026-12-13-sidebar-items-ux-{before,after}-{desktop,phone}[-dark].png`、头像特写 `…-{before,after}-faces.png`、菜单 `…-after-menu.png`。
-- emoji 头像：去掉圆底、字形撑满 14 px，单色绘制时用墨色；尺寸不变、无 pill。
+- emoji 头像：去掉圆底、字形撑满 14 px，单色绘制时用墨色；尺寸不变、无 pill。暗色主题下加一圈浅色描边光晕，深色 emoji（⚓、🏋）才可辨。
+- 「标题 600 字重」落地为 `-webkit-text-stroke` 加粗：600 更宽，临界长度的标题变为等你时会折成两行，违反行高不变量（实测 52 个长度中 1 个）；描边不改排版。
+- 手机上没有 ⋯ 的行（Sessions）时间也落在 ⋯ 左侧那一列，与 Items 对齐。
 - 已验证（仅 Chromium 无头与其移动端模拟）：暗色主题截图；lead 聚焦最急的行；`N need you` 在等你的行间循环；方向键遍历与构建前一致；悬停时标题不动、⋯ 盖住头像与时间；粗指针下行、⋯、`N need you`、lead 均为 44 px。
 - 未验证：Safari / iOS 真机、屏幕阅读器朗读、真实实例上的数据；「不稳定」的体感只由上面的重放代表，没有在线上实例录到。
