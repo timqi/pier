@@ -3,7 +3,7 @@
 // Read-only; in a git checkout a changed file is shown whole with its changes
 // toned inline, never a bare patch.
 
-import { ArrowDown, ArrowUp, FoldVertical, Funnel, GitBranch, X, type IconNode } from "lucide";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronUp, Download, FoldVertical, Funnel, GitBranch, X, type IconNode } from "lucide";
 import { icon } from "./icons.js";
 import type { ChainList } from "../types.js";
 import { getJson, mustGetJson } from "./api.js";
@@ -174,6 +174,7 @@ function createFilesDialog(root: HTMLDialogElement): Show {
   let mdSource = false; // for the dialog's life: a reviewer who asked for source keeps it
   let htmlPreview: string | null = null; // previewKey of the one page Preview was picked for; any other opens on source
   let collapsedAll = false;
+  let compareOpen = false; // below md the compare band folds to one line, for the dialog's life
   let savedExpanded: string[] = []; // what "collapse all" will restore
   const expanded = new Set<string>();
   let selectedPath: string | null = null;
@@ -195,12 +196,18 @@ function createFilesDialog(root: HTMLDialogElement): Show {
   // flex-nowrap: two chips and a ✕ is one line at every width, and the head's
   // wrap exists for a tab row this view does not have.
   const header = h("header", "pagehead flex-nowrap");
-  const compare = h("div", `${BAND} flex-col items-stretch gap-1.5 px-3 py-2.5`);
+  const compare = h("div", `${BAND} flex-col items-stretch gap-1.5 px-3 py-2.5 max-md:py-1`);
   const tree = h("div", "min-h-0 flex-1 overflow-y-auto px-1.5 py-1.5");
-  const left = h("aside", `${PANE} w-64 flex-none text-[13px] leading-5 max-md:h-1/2 max-md:w-full`, compare, tree);
+  // Below md the panes lose their card: one page fills the screen edge to edge.
+  const FULL_BLEED = "max-md:rounded-none max-md:border-0";
+  const left = h("aside", `${PANE} ${FULL_BLEED} w-64 flex-none text-[13px] leading-5 max-md:min-h-0 max-md:w-full max-md:flex-1`, compare, tree);
   /** The viewer's own title band — outside the scroller, so a path over code
    *  needs no sticky layer and the pane's material stays one surface. */
-  const bar = h("div", `${BAND} flex-wrap gap-2 px-4 py-2.5 font-mono text-[12px] text-neutral-500`);
+  const bar = h("div", `${BAND} flex-wrap gap-2 px-4 py-2.5 font-mono text-[12px] text-neutral-500 max-md:gap-1 max-md:px-1 max-md:py-0`);
+  const back = h("button", "icon-btn md:hidden max-md:h-11 max-md:w-11", icon(ChevronLeft, "h-4.5 w-4.5")) as HTMLButtonElement;
+  back.type = "button";
+  back.title = "Back to the files";
+  back.setAttribute("aria-label", "Back to the files");
   const viewer = h("div", "h-full min-w-0 overflow-auto");
   // pointer-events: only the marks catch clicks — the strip sits over the
   // viewer's scrollbar, which must stay draggable through it.
@@ -210,8 +217,53 @@ function createFilesDialog(root: HTMLDialogElement): Show {
   const stage = h("div", "relative min-h-0 flex-1", viewer, minimap);
   // min-h-0: stacked below md the pane is a column item, whose auto minimum
   // is its content — without this it grows past the view and nothing scrolls.
-  const right = h("section", `${PANE} min-h-0 min-w-0 flex-1`, bar, stage);
-  root.append(header, h("div", "flex min-h-0 flex-1 gap-3 px-4 pb-4 pt-1 max-md:flex-col", left, right));
+  const right = h("section", `${PANE} ${FULL_BLEED} min-h-0 min-w-0 flex-1 max-md:hidden`, bar, stage);
+  root.append(header, h("div", "flex min-h-0 flex-1 gap-3 px-4 pb-4 pt-1 max-md:flex-col max-md:p-0", left, right));
+
+  /** Below md the tree and the viewer are a page each, the viewer shown while
+   *  a file or a message is open in it; above md both always are. */
+  let viewing = false;
+  /** A same-URL history entry stands for the viewer page, so the system's back
+   *  returns to the tree; the router listens to `hashchange`, which it never fires. */
+  let pushed = false;
+  const ours = (): boolean => pushed && (history.state as { pierFiles?: boolean } | null)?.pierFiles === true;
+  const showPage = (next: boolean): void => {
+    viewing = next;
+    left.classList.toggle("max-md:hidden", next);
+    right.classList.toggle("max-md:hidden", !next);
+    if (next && !pushed && matchMedia("(width < 48rem)").matches) {
+      history.pushState({ pierFiles: true }, "");
+      pushed = true;
+    }
+  };
+  /** ‹, Esc and Android's back: the entry is spent, and popstate shows the tree. */
+  const leaveViewer = (): void => {
+    if (ours()) return history.back();
+    pushed = false;
+    showPage(false);
+  };
+  back.onclick = leaveViewer;
+  // iOS's swipe back. On the tree the entry outlived its viewer (a link to a
+  // folder), so back means what it would have without it: leave Files.
+  window.addEventListener("popstate", () => {
+    if (!pushed || !root.open) return;
+    pushed = false;
+    if (viewing) showPage(false);
+    else root.close();
+  });
+  // Esc at the key, as Charter takes it: Chrome stops letting `cancel` be
+  // refused on a second Esc with no click between.
+  const inViewer = (): boolean => viewing && matchMedia("(width < 48rem)").matches;
+  root.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Escape" || ev.isComposing || !inViewer()) return;
+    ev.preventDefault();
+    leaveViewer();
+  });
+  root.addEventListener("cancel", (ev) => {
+    if (!inViewer()) return;
+    ev.preventDefault();
+    leaveViewer();
+  });
 
   /** Two route families, one question: what git knows about this root
    *  (web/explorer.ts) and what is on disk under it (web/fs.ts). */
@@ -226,6 +278,16 @@ function createFilesDialog(root: HTMLDialogElement): Show {
   /** A whole pane's worth of nothing — the Console's placeholder, centred. */
   const placeholder = (text: string): HTMLElement =>
     h("div", "flex h-full items-center justify-center p-6", empty(text));
+
+  /** A message in the viewer's place, under the path it is about or none,
+   *  brought forward on a phone rather than left behind the tree. */
+  const say = (text: string, path?: string): void => {
+    clearDiffChrome();
+    viewer.classList.remove("flex", "flex-col");
+    setTitle(path);
+    viewer.replaceChildren(placeholder(text));
+    showPage(true);
+  };
 
   /** The changed-only filter is a git question; without a repo it is not in
    *  force, so nothing may be described as hidden by it. */
@@ -265,7 +327,7 @@ function createFilesDialog(root: HTMLDialogElement): Show {
       Number(b.dir) - Number(a.dir) ||
       (newestFirst && !a.dir ? b.name.localeCompare(a.name) : label(a).localeCompare(label(b))));
     if (pendingSelect && parentOf(pendingSelect) === path && !names.has(basename(pendingSelect))) {
-      viewer.replaceChildren(placeholder(`No such file: ${pendingSelect}`));
+      say(`No such file: ${pendingSelect}`, pendingSelect);
       pendingSelect = null;
     }
     return list.map((e) =>
@@ -338,11 +400,13 @@ function createFilesDialog(root: HTMLDialogElement): Show {
       pendingSelect = null;
       selectedPath = path;
       markSelected(row);
+      showPage(true);
       void view(path);
     }
     row.onclick = () => {
       markSelected(row);
       selectedPath = path;
+      showPage(true);
       void view(path);
     };
     return row;
@@ -361,13 +425,14 @@ function createFilesDialog(root: HTMLDialogElement): Show {
   /** The band over the viewer: which file, what changed in it, what may be
    *  done with it. Empty when nothing is open. */
   function setTitle(path?: string, download = false, ...extra: HTMLElement[]): void {
-    // An empty band is a rule drawn for nothing; both classes, because `hidden`
-    // and `flex` are one property and neither reliably outranks the other.
-    bar.classList.toggle("hidden", !path);
-    bar.classList.toggle("flex", !!path);
-    if (!path) return bar.replaceChildren();
+    // An empty band is a rule drawn for nothing; a phone's still holds the way back.
+    bar.classList.toggle("md:hidden", !path);
+    if (!path) return bar.replaceChildren(back);
     const change = changes.get(path);
-    const parts: HTMLElement[] = [h("span", "min-w-0 truncate", path)];
+    // Sized from nothing, so a phone truncates the name before it wraps the tail.
+    const name = h("span", "min-w-0 flex-1 basis-0 truncate md:hidden", basename(path));
+    name.title = path;
+    const parts: HTMLElement[] = [back, h("span", "min-w-0 truncate max-md:hidden", path), name];
     if (change) {
       parts.push(h("span", `flex-none font-semibold ${STATUS_TONE[change.status] ?? ""}`, change.status));
       parts.push(...countChips(change.add, change.del));
@@ -375,12 +440,21 @@ function createFilesDialog(root: HTMLDialogElement): Show {
     const tail = h("div", "ml-auto flex flex-none items-center gap-2");
     tail.append(...extra);
     if (download) {
-      const dl = document.createElement("a");
-      dl.className = "btn flex-none text-[12px]";
-      dl.href = fsApi("file", { path, download: "1" });
-      dl.download = basename(path);
+      // A phone's band has room for the glyph, not the word.
+      const link = (cls: string): HTMLAnchorElement => {
+        const a = document.createElement("a");
+        a.className = cls;
+        a.href = fsApi("file", { path, download: "1" });
+        a.download = basename(path);
+        return a;
+      };
+      const dl = link("btn flex-none text-[12px] max-md:hidden");
       dl.textContent = "Download";
-      tail.append(dl);
+      const glyph = link("icon-btn md:hidden max-md:h-11 max-md:w-11");
+      glyph.title = "Download";
+      glyph.setAttribute("aria-label", "Download");
+      glyph.append(icon(Download, "h-4.5 w-4.5"));
+      tail.append(dl, glyph);
     }
     bar.replaceChildren(...parts, tail);
   }
@@ -485,7 +559,7 @@ function createFilesDialog(root: HTMLDialogElement): Show {
    *  loads from disk beside it; a URL opens in a new tab (markdownBox). */
   function mdPane(text: string, path: string): HTMLElement {
     const box = markdownBox(text);
-    box.className = "md mx-auto max-w-3xl px-6 py-5 text-sm leading-relaxed";
+    box.className = "md mx-auto max-w-3xl px-6 py-5 text-sm leading-relaxed max-md:px-4";
     void highlightCode(box);
     addCodeCopy(box);
     const dir = `${cwd}/${parentOf(path)}`; // resolveRef drops the empty segments
@@ -812,14 +886,38 @@ function createFilesDialog(root: HTMLDialogElement): Show {
       adds += c.add;
       dels += c.del;
     }
+    const tally = (): HTMLElement[] => [
+      h("span", "flex-none text-[11px] text-neutral-400", `${changes.size} changed file${changes.size === 1 ? "" : "s"}`),
+      ...countChips(adds, dels),
+    ];
+    // Below md the band folds to one line, the diff and its tally, and unfolds
+    // to the picker and the filters: the list page is the tree's.
+    const toggleCompare = (): void => {
+      compareOpen = !compareOpen;
+      renderCompare();
+    };
+    const summary = h("button", "flex w-full cursor-pointer items-center gap-1.5 pl-0.5 text-left md:hidden",
+      h("span", "min-w-0 truncate font-mono text-[12px] text-neutral-600", diffLabel()),
+      ...tally(),
+      icon(ChevronDown, "ml-auto h-4 w-4 text-neutral-400"));
+    summary.setAttribute("aria-expanded", "false");
+    summary.onclick = toggleCompare;
+    const refold = h("button", "icon-btn md:hidden", icon(ChevronUp, "h-4 w-4"));
+    refold.title = "Fold the diff";
+    refold.setAttribute("aria-label", "Fold the diff");
+    refold.setAttribute("aria-expanded", "true");
+    refold.onclick = toggleCompare;
+    const folded = compareOpen ? "" : "max-md:hidden";
+    picker.className += ` ${folded}`;
     compare.replaceChildren(
+      ...(compareOpen ? [] : [summary]),
       picker,
-      h("div", "flex items-center gap-1.5 pl-0.5",
-        h("span", "text-[11px] text-neutral-400", `${changes.size} changed file${changes.size === 1 ? "" : "s"}`),
-        ...countChips(adds, dels),
+      h("div", `flex items-center gap-1.5 pl-0.5 ${folded}`,
+        ...tally(),
         h("span", "ml-auto"),
         funnel,
-        fold));
+        fold,
+        ...(compareOpen ? [refold] : [])));
   }
 
   /** Written on every change, not on close: the view is an overlay and its ✕
@@ -908,7 +1006,7 @@ function createFilesDialog(root: HTMLDialogElement): Show {
       git = await mustGetJson<GitInfo>(api("git", {}), "could not read this repository");
       renderHeader(); // the branch may have moved too
     } catch (err) {
-      viewer.replaceChildren(placeholder(String(err)));
+      say(String(err));
     }
   }
 
@@ -933,18 +1031,19 @@ function createFilesDialog(root: HTMLDialogElement): Show {
     viewer.classList.remove("flex", "flex-col");
     setTitle();
     viewer.replaceChildren(placeholder("Select a file."));
+    showPage(false);
     if (!cwd) {
       git = { branch: null, refs: [], commits: [], worktrees: [] };
       renderCompare();
       tree.replaceChildren();
-      viewer.replaceChildren(placeholder("No folder yet — pick one from the chip above."));
+      say("No folder yet — pick one from the chip above.");
       return;
     }
     try {
       git = await mustGetJson<GitInfo>(api("git", {}), "could not read this repository");
     } catch (err) {
       git = { branch: null, refs: [], commits: [], worktrees: [] };
-      viewer.replaceChildren(placeholder(String(err)));
+      say(String(err));
     }
     // The diff this session last chose here, when it still resolves.
     const saved = readPrefs(sessionKey);
@@ -962,6 +1061,9 @@ function createFilesDialog(root: HTMLDialogElement): Show {
     viewer.classList.remove("flex", "flex-col");
     setTitle();
     viewer.replaceChildren(placeholder("Select a file."));
+    showPage(false);
+    if (ours()) history.back(); // a close by ✕ leaves no dead step behind it
+    pushed = false;
     selectedRow?.classList.remove("bg-indigo-50", "font-medium", "text-indigo-700");
     selectedPath = null;
     selectedRow = null;

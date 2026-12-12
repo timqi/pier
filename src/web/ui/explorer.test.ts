@@ -4,12 +4,29 @@
 // HTML page previewed only when asked, sandboxed off Pier's origin.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { button, installPage, type FakeDocument } from "./dom.testkit.js";
+import { button, installPage, labelled, type FakeDocument } from "./dom.testkit.js";
 import { pathTarget, resolveRef } from "./explorer.js";
 
 // The sanitizer and the highlighter want a real DOM; what they add is theirs to test.
 vi.mock("dompurify", () => ({ default: { sanitize: (html: string) => html } }));
 vi.mock("./highlight.js", () => ({ highlightCode: async () => {}, langFor: async () => null, lineEl: (t: string) => Object.assign(document.createElement("span"), { textContent: t }) }));
+
+/** What the phone's page history reads: the width, a history stack, popstate. */
+function stubBrowser(phone = false): { depth: () => number } {
+  const states: unknown[] = [null];
+  let pop: (() => void) | undefined;
+  vi.stubGlobal("matchMedia", () => ({ matches: phone }));
+  vi.stubGlobal("window", { addEventListener: (type: string, f: () => void) => { if (type === "popstate") pop = f; } });
+  vi.stubGlobal("history", {
+    get state() { return states.at(-1); },
+    pushState: (state: unknown) => states.push(state),
+    back: () => {
+      states.pop();
+      pop?.();
+    },
+  });
+  return { depth: () => states.length };
+}
 
 describe("pathTarget", () => {
   it("opens a path under the session's cwd in the project, the path selected", () => {
@@ -75,6 +92,7 @@ describe("a document in Files", () => {
     doc = installPage();
     vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
     vi.stubGlobal("requestAnimationFrame", (f: () => void) => f());
+    stubBrowser();
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       urls.push(url);
       const q = new URLSearchParams(url.slice(url.indexOf("?") + 1));
@@ -244,6 +262,47 @@ describe("a document in Files", () => {
     expect(dialog.querySelector("audio")).toBeNull();
     expect(dialog.textContent).toContain("This browser cannot play this audio");
   });
+
+  it("is a page per pane on a phone: a file opens the viewer, back, Esc and ‹ return to the tree", async () => {
+    const browser = stubBrowser(true);
+    const dialog = doc.querySelector("#files-dialog")!;
+    const onPhone = (sel: string) => !dialog.querySelector(sel)!.classList.contains("max-md:hidden");
+    explorer.openFiles({ id: "s", cwd: "/w" }, "/w");
+    await settled();
+    expect([onPhone("aside"), onPhone("section"), browser.depth()]).toEqual([true, false, 1]);
+    const pick = async () => {
+      button(dialog, "guide.md")!.onclick!(null as never);
+      await settled();
+      expect([onPhone("aside"), onPhone("section"), browser.depth()]).toEqual([false, true, 2]);
+    };
+    await pick();
+    labelled(dialog, "Back to the files")!.onclick!(null as never);
+    expect([onPhone("aside"), onPhone("section"), browser.depth()]).toEqual([true, false, 1]);
+    await pick();
+    (history as { back: () => void }).back(); // the system's back gesture
+    expect([onPhone("aside"), onPhone("section"), dialog.open]).toEqual([true, false, true]);
+    await pick();
+    const esc = new Event("keydown", { cancelable: true });
+    dialog.dispatchEvent(Object.assign(esc, { key: "Escape", isComposing: false }));
+    expect([esc.defaultPrevented, onPhone("aside"), dialog.open, browser.depth()]).toEqual([true, true, true, 1]);
+    await pick();
+    dialog.close(); // ✕ spends the viewer's entry too
+    await settled();
+    expect(browser.depth()).toBe(1);
+  });
+
+  it("says a git error under no file's name, on the viewer page", async () => {
+    repo = true;
+    explorer.openFiles({ id: "s", cwd: "/w" }, "/w", "docs/next.md");
+    await settled();
+    const dialog = doc.querySelector("#files-dialog")!;
+    vi.mocked(fetch).mockImplementation(async () => Response.json({ error: "git broke" }, { status: 500 }));
+    explorer.openFiles({ id: "s", cwd: "/w" }, "/w"); // the same folder again: git is re-read
+    await settled();
+    const bar = dialog.querySelector("section")!.children[0]!;
+    expect(bar.textContent).not.toContain("next.md");
+    expect(dialog.textContent).toContain("git broke");
+  });
 });
 
 describe("Pier's home in Files", () => {
@@ -259,6 +318,7 @@ describe("Pier's home in Files", () => {
     vi.resetModules();
     doc = installPage();
     vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
+    stubBrowser();
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       if (url === "/api/chains") return Response.json({ chains: [{ id: "61f51e91", name: "security" }, { id: "main", name: "Main" }] });
       if (url.startsWith("/api/explorer/git")) return Response.json({ branch: null, refs: [], commits: [], worktrees: [] });

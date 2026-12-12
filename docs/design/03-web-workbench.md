@@ -699,7 +699,15 @@ Settings is an overlay route: it opens over its origin, and ✕ or Esc returns t
   audio or video file (SVG excepted) is `inline` unless `download=1`, and only
   a file shown whole is held to the size cap (413) — audio, video and every
   `download=1` stream past it. On a phone the dialog is full-screen, inside the
-  safe-area insets, tree above viewer.
+  safe-area insets, its panes edge to edge without their card, and the tree and
+  the viewer are a page each: the compare band folds to one line (the diff, its
+  tally, a chevron that unfolds the picker and the filters, for the dialog's
+  life); picking a file opens the viewer, whose band is one line — ‹ back to
+  the tree, the file's name, Rendered/Source, a download glyph — where above md
+  it names the whole path; a message with no file (no folder, a git error, a
+  missing path) opens the viewer page too, under no file's name. The viewer
+  page is a same-URL history entry: the system's back, Esc and ‹ all return to
+  the tree, and ✕ spends the entry; a back on the tree leaves Files.
 
   The Agent nav, drawn from one `GET /api/packages` answer. The management
   unit is the **package** (a source); its resources are the extensions and
