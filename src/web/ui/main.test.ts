@@ -63,7 +63,7 @@ vi.mock("./item-view.js", () => ({
 }));
 vi.mock("./version.js", () => ({ initVersion: vi.fn() }));
 vi.mock("./drawer.js", () => ({
-  initDrawer: (deps: typeof h.drawer) => { h.drawer = deps; }, renderDrawer: vi.fn(),
+  initDrawer: (deps: typeof h.drawer) => { h.drawer = deps; }, renderDrawer: vi.fn(), sidebarShown: vi.fn(),
 }));
 vi.mock("./turn-activity.js", () => ({
   activityThinking: vi.fn(), activityToolEnd: vi.fn(), activityToolStart: vi.fn(),

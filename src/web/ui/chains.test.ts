@@ -53,6 +53,7 @@ let running: string[] = [];
 const go = vi.fn();
 const refresh = vi.fn();
 const retitle = vi.fn();
+const shown = vi.fn();
 let chains: typeof import("./chains.js");
 const confirm = vi.fn(() => true);
 /** The sidebar's `pier.rail` and whether the viewport docks it (≥ 64rem). */
@@ -77,7 +78,7 @@ beforeEach(async () => {
   running = [];
   chains = await import("./chains.js");
   chains.initChains({ list: () => list, current: () => current, go, refresh, anchor: () => document.querySelector("#chat-title")!, docked: retitle,
-    running: (id) => running.includes(id) });
+    running: (id) => running.includes(id), shown });
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
@@ -543,6 +544,27 @@ it("opens the drawer over a scrim, the page inert and the focus in it, and close
   expect(rail.hasAttribute("data-open")).toBe(false);
   expect(go).toHaveBeenLastCalledWith("ops");
   expect(page().some((el) => el.inert)).toBe(false);
+});
+
+// The rows' times and `N need you`'s cycle start over each time the sidebar comes on screen (drawer.ts `sidebarShown`).
+it("tells the rows each time the sidebar comes on screen, and not while it stays", () => {
+  chains.renderChains();
+  chords.get("b")!();
+  expect(shown).not.toHaveBeenCalled();
+  chords.get("b")!();
+  expect(shown).toHaveBeenCalledTimes(1);
+  chains.openSidebar(null);
+  expect(shown).toHaveBeenCalledTimes(1);
+  chords.get("b")!();
+  chains.openSidebar(null);
+  expect(shown).toHaveBeenCalledTimes(2);
+  docked = false;
+  chains.openSidebar(null);
+  chains.openSidebar(null);
+  expect(shown).toHaveBeenCalledTimes(3);
+  chains.closeSidebar();
+  chords.get("b")!();
+  expect(shown).toHaveBeenCalledTimes(4);
 });
 
 // A slot's menu and Appearance open over the drawer, on body, and leave it open; their Escape is theirs.

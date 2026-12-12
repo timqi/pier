@@ -59,7 +59,7 @@ import { h, noteDownloads } from "./dom.js";
 import { initHeader, noteTurnMeta, renderHeader, resetHeaderState, setHeaderState } from "./session-header.js";
 import { initTheme } from "./theme.js";
 import { initVersion } from "./version.js";
-import { initDrawer, renderDrawer, type SessionInfo } from "./drawer.js";
+import { initDrawer, renderDrawer, sidebarShown, type SessionInfo } from "./drawer.js";
 import { itemMissing, itemTurnsUrl, renderItem, type ItemTurns } from "./item-view.js";
 import { refreshSuggestions } from "./suggestions.js";
 import { setOpenTopics, setViewTopics } from "./topics.js";
@@ -962,6 +962,7 @@ initChains({
   anchor: () => document.getElementById("chat-title")!,
   docked: renderHeader,
   running: (id) => openItems?.items.some((i) => i.chain?.id === id && i.status === "running") ?? false,
+  shown: sidebarShown,
 });
 // A head keeps the charter it opened with: the pane says so where it is on screen.
 onCharterSaved((id, head) => {

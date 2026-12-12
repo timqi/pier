@@ -294,9 +294,10 @@ const railNeed = h("button", "rail-need");
 railNeed.setAttribute("type", "button");
 /** The row the last press went to: a pointer's press focuses the button itself, so the focus cannot say it. */
 let needLast = "";
+const waitingRows = (): OpenItemPresentation[] => ordered.filter((p) => !p.direct && waitsOnYou(p.status));
 railNeed.onclick = () => {
   const after = ordered.findIndex((p) => p.key === needLast);
-  const waiting = ordered.filter((p) => !p.direct && waitsOnYou(p.status));
+  const waiting = waitingRows();
   const next = waiting.find((p) => ordered.indexOf(p) > after) ?? waiting[0];
   const to = next && rowNodes.get(next.key)?.querySelector<HTMLElement>(".session-open");
   if (!to) return;
@@ -363,7 +364,7 @@ const standing = (error: HTMLElement | null): HTMLElement | null =>
 /** `Items · N` over the item rows, or `Nothing open`; `Sessions · M` over the loose rows, hidden with none. */
 function fillRail(): void {
   const items = ordered.filter((p) => !p.direct).length;
-  const need = ordered.filter((p) => !p.direct && waitsOnYou(p.status)).length;
+  const need = waitingRows().length;
   railHeadLabel.textContent = items ? `Items \u00b7 ${items}` : "Items";
   railNeed.textContent = `${need} need${need === 1 ? "s" : ""} you`;
   railNeed.classList.toggle("hidden", !need);
@@ -509,12 +510,23 @@ const reveal = (control: HTMLElement): HTMLElement => {
   return control;
 };
 
+/** Past the render key's minute: the rows' times read now. */
+const repaint = (): void => { drawn = ""; renderDrawer(); };
+
+/** The sidebar came on screen (chains.ts): its times read now, and `N need you` starts again at the first waiting row. */
+export function sidebarShown(): void {
+  needLast = "";
+  repaint();
+}
+
 /** The lead and ⌘⇧P: the sidebar with the focus on the lead's row, the most urgent. */
-const showRows = (opener: Element | null): void =>
+const showRows = (opener: Element | null): void => {
+  repaint();
   openSidebar(opener, () => {
     const to = rowNodes.get(mostUrgent(ordered)?.key ?? "")?.querySelector<HTMLElement>(".session-open");
     return to ? reveal(to) : null;
   });
+};
 
 export function initDrawer(d: DrawerDeps): void {
   deps = d;
@@ -522,7 +534,7 @@ export function initDrawer(d: DrawerDeps): void {
   // Stands down under a modal: it is in the top layer, so the sidebar would open behind it.
   chord("shift+p", () => showRows(document.activeElement), modalOpen);
   window.addEventListener("pagehide", sendAll);
-  // The rows' times age while the sidebar is on screen; a shut one catches up within a minute of opening.
+  // The rows' times age while the sidebar is on screen, at most a minute old; a shut one is repainted as it opens.
   setInterval(() => { if (railItems.getClientRects().length) renderDrawer(); }, 60_000);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") sendAll(); });
 }

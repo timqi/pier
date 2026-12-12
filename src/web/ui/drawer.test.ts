@@ -148,7 +148,7 @@ it("lists the items, then the rows no item holds under their own head, short tit
   expect(["item:原始完整问题", "item:merged", "item:auth", "run:q", "session:free"].map(time)).toEqual(["10m", "", "5m", "10m", "10m"]);
   expect(sections().querySelectorAll(".open-item-status, .open-item-meta, .open-item-expected, .running-dot")).toHaveLength(0);
   // The usual time and the metadata are the tooltip's and the label's, never a line of their own.
-  expect(item("item:auth").querySelector("button")!.getAttribute("aria-label")).toBe("auth · in progress · 2 active · usually ~8m");
+  expect(item("item:auth").querySelector("button")!.getAttribute("aria-label")).toBe("auth · in progress · 2 active · 5m · usually ~8m");
   expect(item("item:gone").querySelector(".session-open")!.title).toContain(NOT_IN_LEDGER);
   expect(sections().querySelectorAll(".row-status")).toHaveLength(0);
   expect(sections().querySelectorAll(".topic-dot")).toHaveLength(0);
@@ -842,11 +842,22 @@ it("keeps every row in its place and its status line full through all five statu
   expect([...orders]).toEqual(["item:p0,item:p1,item:p2,item:p3,run:q"]);
   // The one motion: a mark comes in on the render its row starts waiting on you, not on a row's first nor the next.
   const entering = () => rail().querySelectorAll(".item-mark[data-enter]").map((m) => m.closest("li")!.dataset.rowKey);
+  const played = () => rail().querySelectorAll(".item-mark").forEach((m) => m.dispatchEvent(new Event("animationend")));
+  played();
   listOf(["running", "waiting on you"]);
   expect(entering()).toEqual([]);
   listOf(["waiting on you", "waiting on you"]);
   expect(entering()).toEqual(["item:p0"]);
+  // A re-render within the motion, its status unchanged (`sessions-changed` after `open-items-changed`), lets it play out.
   open!.items[0]!.stage = "waiting on you: merge?";
+  drawer.renderDrawer();
+  expect(entering()).toEqual(["item:p0"]);
+  played();
+  open!.items[0]!.stage = "waiting on you: ship?";
+  drawer.renderDrawer();
+  expect(entering()).toEqual([]);
+  // A row new to the list waiting on you is a first render, whatever the rows beside it did.
+  open!.items.push({ problem: "fresh", stage: "", status: "waiting on you", runs: [] });
   drawer.renderDrawer();
   expect(entering()).toEqual([]);
 });
@@ -869,6 +880,11 @@ it("leads with the most urgent row and cycles `N need you` through the rows wait
   const focused = () => doc.activeElement?.closest("li")?.dataset.rowKey;
   // A pointer's press focuses the button before its click: the cycle goes on from the row it went to last.
   expect([0, 1, 2].map(() => { need().focus(); need().onclick?.(); return focused(); })).toEqual(["item:p1", "item:p3", "item:p1"]);
+  // The sidebar shut and shown again: the first press goes to the first waiting row.
+  need().onclick?.();
+  drawer.sidebarShown();
+  need().onclick?.();
+  expect(focused()).toBe("item:p1");
   listOf(["running", "waiting on you"]);
   expect(need().textContent).toBe("1 needs you");
 });
@@ -889,5 +905,20 @@ it("repaints the rows' times each minute only while the sidebar is on screen", a
   vi.spyOn(Object.getPrototypeOf(rail()) as { getClientRects: () => object[] }, "getClientRects").mockReturnValue([{}]);
   vi.advanceTimersByTime(60_000);
   expect(time()).toBe("4m");
+  // Shown again, or opened on its rows by the lead: the times read then, not at the next tick.
+  vi.setSystemTime(Date.now() + 30_000);
+  drawer.sidebarShown();
+  expect(time()).toBe("5m");
+  vi.setSystemTime(Date.now() + 60_000);
+  lead().onclick?.();
+  expect(time()).toBe("6m");
   vi.useRealTimers();
+});
+
+// A screen reader hears the time a sighted reader sees at the row's end; a card's rows have none.
+it("says the row's time in its aria-label", () => {
+  vi.spyOn(Date, "now").mockReturnValue(6 * 60_000);
+  open = { items: [{ problem: "auth", stage: "", status: "running", runs: [run("r", { queuedAt: 60_000 })] }], unlisted: [] };
+  drawer.renderDrawer();
+  expect(item("item:auth").querySelector(".session-open")!.getAttribute("aria-label")).toBe("auth · in progress · 5m");
 });

@@ -26,6 +26,8 @@ interface ChainsDeps {
   docked: () => void;
   /** An item open in the chain is running, as the open items say. */
   running: (id: string) => boolean;
+  /** The sidebar came on screen: the drawer opened, or ⌘B showed the docked rail again. */
+  shown: () => void;
 }
 
 let deps: ChainsDeps;
@@ -267,6 +269,7 @@ export function toggleSidebar(): void {
   if (localStorage.getItem(RAIL) === "off") localStorage.removeItem(RAIL);
   else localStorage.setItem(RAIL, "off");
   renderChains();
+  if (sidebarDocked()) deps.shown();
   if (held) (sidebarDocked() ? rail.querySelector<HTMLElement>("[aria-current]") : deps.anchor())?.focus();
 }
 
@@ -296,6 +299,7 @@ export function openSidebar(opener: Element | null, to = (): HTMLElement | null 
     if (localStorage.getItem(RAIL) === "off") {
       localStorage.removeItem(RAIL);
       renderChains();
+      deps.shown();
     }
     return to()?.focus({ preventScroll: true });
   }
@@ -310,6 +314,7 @@ export function openSidebar(opener: Element | null, to = (): HTMLElement | null 
     rail.setAttribute("aria-modal", "true");
     scrim.hidden = false;
     if (opener?.getAttribute("aria-controls") === rail.id) opener.setAttribute("aria-expanded", "true");
+    deps.shown();
   }
   (to() ?? rail.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true });
 }

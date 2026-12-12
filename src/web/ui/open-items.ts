@@ -81,6 +81,8 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
     return existing;
   }
   const mark = h("span", "item-mark");
+  // Off once played, so a sidebar shown again does not replay it.
+  mark.addEventListener("animationend", () => mark.removeAttribute("data-enter"));
   const title = h("span", "open-item-title min-w-0 flex-1 text-sm text-neutral-900");
   const face = h("span", "open-item-bot");
   const word = h("span", "open-item-state flex-none font-medium");
@@ -106,7 +108,9 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
     title.textContent = item.title;
     phrase.textContent = stagePhrase(item);
     // Never empty, so no status change moves the rows under it. A grouped card's `Waiting on you` head already says it, as IM's does.
-    word.textContent = a.grouped && waitsOnYou(item.status) && phrase.textContent ? "" : item.statusLabel || (phrase.textContent ? "" : RUNNING);
+    word.textContent = item.statusLabel;
+    if (a.grouped && waitsOnYou(item.status) && phrase.textContent) word.textContent = "";
+    if (!word.textContent && !phrase.textContent) word.textContent = RUNNING;
     word.dataset.status = item.status;
     time.textContent = a.time ?? "";
     const to = openItemDestination(item);
@@ -125,10 +129,11 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
     reopen.onclick = a.reopen ?? null;
     const was = mark.dataset.status;
     paintMark(mark, item);
-    // A row's one motion: its mark comes in on the render it starts waiting on you, never on its first.
-    mark.toggleAttribute("data-enter", !!was && was !== item.status && waitsOnYou(item.status));
+    // A row's one motion: its mark comes in on the render it starts waiting on you, never on its first; a re-render in the
+    // same status leaves a motion under way.
+    if (was !== item.status) mark.toggleAttribute("data-enter", !!was && waitsOnYou(item.status));
     mark.title = a.grouped ? statusWord(item) : stateWords(item);
-    main.setAttribute("aria-label", [item.title, stateWords(item), a.bot?.name ?? "", item.expected ?? "", leaves ? OPENS_SESSION.toLowerCase() : ""].filter(Boolean).join(" · "));
+    main.setAttribute("aria-label", [item.title, stateWords(item), a.time ?? "", a.bot?.name ?? "", item.expected ?? "", leaves ? OPENS_SESSION.toLowerCase() : ""].filter(Boolean).join(" · "));
     if (to.session && to.session === a.currentId) main.setAttribute("aria-current", "page");
     else main.removeAttribute("aria-current");
     main.onclick = () => a.openItem(item);
