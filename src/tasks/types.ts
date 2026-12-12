@@ -346,20 +346,6 @@ export interface OpenItem {
   tree?: { runs: number; running: number; queued: number; lead?: true };
 }
 
-/** One run of an item's tree (`TaskStore.runTree`), as the item view lists it; `launched`: a
- *  run one of the item's sessions launched — a lead's worker — rather than one of those sessions' own. */
-export interface TreeRun extends LedgerRun {
-  launched?: true;
-}
-
-/** An item's run tree as its view lists it (`itemRunTree`): the newest runs, `total` and `running` counting every run
- *  past the list's cap. */
-export interface RunTree {
-  runs: TreeRun[];
-  total: number;
-  running: number;
-}
-
 /** An open item's chain as a row names it; an archived chain's items still show. */
 export interface ItemChain {
   id: string;

@@ -34,7 +34,7 @@ import { acquireInstanceLock } from "./lock.js";
 import { parseWebParams, runWeb } from "./websearch/run.js";
 import { logger } from "./log.js";
 import { abnormalNote, runResultText, runSource } from "./tasks/callbacks.js";
-import { itemRunTree, openItemsStatus } from "./tasks/open-items.js";
+import { openItemsStatus } from "./tasks/open-items.js";
 import { registerTaskRoutes } from "./tasks/routes.js";
 import { TaskService } from "./tasks/service.js";
 import { TaskStore } from "./tasks/store.js";
@@ -436,7 +436,6 @@ app.route("/", createServer({
   leads: () => taskStore.leads(),
   openItems: () => tasks.openItems(),
   itemHistory: (problem, chainId) => taskStore.itemHistory(chainId, problem),
-  runTree: (runIds) => itemRunTree(taskStore, runIds),
   closeItem: (chainId, problem) => tasks.closeItem(chainId, problem, Date.now(), true),
   stopItem: (chainId, problem) => tasks.stopItem(chainId, problem),
   invokedBy: (id) => taskStore.creatorOf(id)?.invokedBySessionId ?? undefined,

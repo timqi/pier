@@ -52,10 +52,8 @@ export const namesKey = (done: string, key: string): boolean => key === done || 
 /** The error of a run that cannot continue after a restart: not a result, not a cancel. */
 export const INTERRUPTED = "Pier restarted while the run was active";
 
-/** The most runs `TaskStore.runTree` lists; its counts go past it. */
-export const RUN_TREE_CAP = 200;
-
-/** A run tree's rows (`TaskStore.runTree`): bound twice to the tree's sessions. */
+/** A run tree's rows, bound twice to the tree's sessions: every run targeting one of them, and every run those launched —
+ *  a lead's workers, the whole tree since workers never delegate; a probe that found nothing is none. */
 const TREE = `(json_extract(json, '$.targetSessionId') IN (SELECT value FROM json_each(?))
   OR json_extract(json, '$.invokedBySessionId') IN (SELECT value FROM json_each(?)))
   AND NOT (state = 'succeeded' AND json_extract(json, '$.matched') IS 0)`;
@@ -194,7 +192,7 @@ export class TaskStore {
     return counts;
   }
 
-  /** Each item's run tree in one call — its `sessions`' trees, as `runTree` lists one, and the session-less runs it names,
+  /** Each item's run tree in one call — its `sessions`' trees, as `TREE` selects one, and the session-less runs it names,
    *  `runIds` — each run counted once however many of them hold it. */
   treeCounts(items: { sessions: string[]; runIds: string[] }[]): { runs: number; running: number; queued: number }[] {
     const lineages = new Map([...new Set(items.flatMap((i) => i.sessions))].map((id) => [id, this.lineage(id)]));
@@ -220,17 +218,7 @@ export class TaskStore {
     return trees.map((t) => t.count);
   }
 
-  /** The runs behind `sessionIds`' items, newest first: every run targeting one of them or a session it
-   *  continued (handoff.ts), and every run those launched — a lead's workers, the whole tree since workers
-   *  never delegate; a probe that found nothing is none. At most `RUN_TREE_CAP` listed, `total` and `running` counting all. */
-  runTree(sessionIds: string[]): { runs: TaskRun[]; total: number; running: number } {
-    const all = JSON.stringify([...new Set(sessionIds.flatMap((id) => this.lineage(id)))]);
-    const runs = this.#many<TaskRun>(`SELECT json FROM task_runs WHERE ${TREE} ORDER BY queued_at DESC, rowid DESC LIMIT ${RUN_TREE_CAP}`, all, all);
-    const { total, running } = this.sql(`SELECT COUNT(*) AS total, coalesce(sum(state = 'running'), 0) AS running FROM task_runs WHERE ${TREE}`).get(all, all) as { total: number; running: number };
-    return { runs, total, running };
-  }
-
-  /** Every queued or running run of `sessionIds`' run tree, as `runTree` selects it but past its cap. */
+  /** Every queued or running run of `sessionIds`' run tree (`TREE`), the sessions each continued (handoff.ts) included. */
   unfinishedTree(sessionIds: string[]): TaskRun[] {
     const all = JSON.stringify([...new Set(sessionIds.flatMap((id) => this.lineage(id)))]);
     return this.#many<TaskRun>(`SELECT json FROM task_runs WHERE ${TREE} AND state IN ('queued', 'running')`, all, all);

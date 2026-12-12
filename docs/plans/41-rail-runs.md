@@ -66,7 +66,6 @@ Left open by the review, none blocking:
 
 - A menu opened over the drawer is appended to `body`, outside the rail's `aria-modal` (`menu.ts`); no screen reader was run.
 - On a coarse pointer the `● N` mark and the ⋯ take two 44px columns for the row's whole height: at 390px the text column is 198px.
-- The item view's total counts a named session-less run twice once its launcher's tree passes 200 runs and the run is not among the newest: `itemRunTree` looks for it in the capped list (`tasks/open-items.ts`).
 - Unverified: Safari and iOS, real safe-area insets, a screen reader.
 - No test covers `main.ts` setting and clearing `listFailed`; any failed read of `refreshSessions` sets it.
 - A disabled lead shows no `title` on hover in desktop browsers: its loading or failed reason reaches only the `aria-label`.

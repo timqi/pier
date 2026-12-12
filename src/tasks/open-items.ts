@@ -7,7 +7,7 @@ import { NOT_IN_LEDGER, NOTHING_OPEN, RUNS_IN_NO_ITEM, TASK_RUN_STATES, type Ope
 import { logger } from "../log.js";
 import { ledgerRun } from "./callbacks.js";
 import type { TaskStore } from "./store.js";
-import type { OpenItem, OpenItems, OpenRun, RunTree, TaskRun } from "./types.js";
+import type { OpenItem, OpenItems, OpenRun, TaskRun } from "./types.js";
 
 const log = logger("tasks");
 
@@ -148,21 +148,6 @@ export function openItems<C extends { id: string; members: string[] }>(store: Op
   }));
 }
 
-/** Every run behind an item holding `runIds`, newest first (`TaskStore.runTree`): its sessions' own runs, the ones
- *  they launched marked `launched`, and a run with no session as itself. */
-export function itemRunTree(store: Pick<TaskStore, "getRun" | "itemRun" | "lineage" | "runTree">, runIds: readonly string[]): RunTree {
-  const { named, sessions } = itemSessions(store, runIds);
-  const own = new Set(sessions.flatMap((id) => store.lineage(id)));
-  const tree = sessions.length ? store.runTree(sessions) : { runs: [], total: 0, running: 0 };
-  const alone = named.filter((r) => !r.targetSessionId && !tree.runs.some((t) => t.id === r.id));
-  const launched = (r: TaskRun): boolean => !alone.includes(r) && !own.has(r.targetSessionId ?? "");
-  return {
-    runs: [...alone, ...tree.runs].map((r) => ({ ...ledgerRun(r), ...(launched(r) ? { launched: true as const } : {}) })),
-    total: alone.length + tree.total,
-    running: alone.filter((r) => r.state === "running").length + tree.running,
-  };
-}
-
 /** The head's reply's markers, written by `sessionId`, which every item the reply is about records
  *  — a marker's, its topic's, the one holding a run of the results it answers (`runIds`) — so the
  *  item's view finds its rows after a reload. Answers whether a row changed, the keys its `<done>`s
@@ -255,7 +240,8 @@ export function openItemsStatus(open: OpenItems, now: number, unmatched: readonl
   return { text: openItemsText(snapshot), seed, snapshot, sessions };
 }
 
-/** Every queued or running run of the tree `itemRunTree` lists, uncapped: what an item's Stop cancels. */
+/** Every queued or running run behind an item holding `runIds` — its sessions' run trees and a run with no session as
+ *  itself: what an item's Stop cancels. */
 export function itemUnfinished(store: Pick<TaskStore, "getRun" | "itemRun" | "unfinishedTree">, runIds: readonly string[]): TaskRun[] {
   const { named, sessions } = itemSessions(store, runIds);
   const tree = sessions.length ? store.unfinishedTree(sessions) : [];

@@ -9,7 +9,7 @@ import { EventHub } from "../core/hub.js";
 import { Router } from "../core/router.js";
 import { fakeSession } from "../core/session.testkit.js";
 import { NOT_IN_LEDGER, TASK_RUN_STATES, type AgentFactory, type LedgerRun, type TaskRunState } from "../core/types.js";
-import { itemRunTree, itemUnfinished, openItems, openItemsStatus, openStatus, recordOpenItems, staleItems, unmatchedNote, type OpenItemReads } from "./open-items.js";
+import { itemUnfinished, openItems, openItemsStatus, openStatus, recordOpenItems, staleItems, unmatchedNote, type OpenItemReads } from "./open-items.js";
 import { TaskService } from "./service.js";
 import { TaskStore } from "./store.js";
 import type { Goal, OpenItems, OpenRun, TaskDefinition, TaskRun } from "./types.js";
@@ -241,12 +241,8 @@ describe("the open items", () => {
     expect(r.treeReads).toEqual([[{ sessions: ["lead2"], runIds: ["bash"] }, { sessions: ["s1"], runIds: [] }]]);
     // A stored `/status` snapshot keeps the counts its card draws.
     expect(openItemsStatus(r.list(), r.now).snapshot.items[0]!.tree).toEqual({ runs: 7, running: 3, queued: 1, lead: true });
-    const tree = itemRunTree(r.store, ["w1", "bash"]);
-    expect([tree.total, tree.running]).toEqual([7, 3]);
-    expect(tree.runs.map((x) => [x.runId, x.state, x.launched ?? false])).toEqual([
-      ["bash", "running", false], ["w3", "queued", true], ["w2", "running", true], ["L2", "running", false], ["L1b", "succeeded", false], ["w1", "succeeded", true], ["L1", "succeeded", false],
-    ]);
-    expect(itemRunTree(r.store, ["gone"])).toEqual({ runs: [], total: 0, running: 0 });
+    expect(itemUnfinished(r.store, ["w1", "bash"]).map((x) => x.id).sort()).toEqual(["L2", "bash", "w2", "w3"]);
+    expect(itemUnfinished(r.store, ["gone"])).toEqual([]);
     // An item naming a run and the ones it launched: the launcher's tree holds them too, each counted once —
     // a run on the launched session, the one queued after it there and a session-less run.
     r.save(saved("p", { targetSessionId: "sp", queuedAt: 11, startedAt: 11 }), saved("c", { invokedBySessionId: "sp", targetSessionId: "sc", queuedAt: 12, startedAt: 12 }),
@@ -255,13 +251,13 @@ describe("the open items", () => {
     const pair = r.list().items[2]!.tree!;
     expect([pair.runs, pair.running, pair.queued]).toEqual([4, 3, 1]);
     // A second item on one of those sessions counts it too, and a probe that found nothing, named by a third, is that item's alone:
-    // each row's total and what its Stop cancels are the item view's and the Stop's own.
+    // each row's live count is what its Stop cancels.
     r.save(saved("n", { invokedBySessionId: "sp", state: "succeeded", matched: false, queuedAt: 15, finishedAt: 15 }));
     r.item("twin", "", ["c"], 4);
     r.item("probe", "", ["n"], 5);
     const rows = r.list().items.slice(2).map((i) => [i.tree!.runs, i.tree!.running + i.tree!.queued]);
     expect(rows).toEqual([[4, 4], [2, 2], [1, 0]]);
-    expect([["p", "c", "b"], ["c"], ["n"]].map((ids) => [itemRunTree(r.store, ids).total, itemUnfinished(r.store, ids).length])).toEqual(rows);
+    expect([["p", "c", "b"], ["c"], ["n"]].map((ids) => itemUnfinished(r.store, ids).length)).toEqual(rows.map(([, live]) => live));
   });
 
   // Every sidebar refresh reads it: each of its statements searches the ledger by index, never scans it.
@@ -300,13 +296,11 @@ describe("the open items", () => {
     expect(() => service.stopItem("other", "feature")).toThrow('no open item "feature"');
   });
 
-  it("lists an item's newest 200 runs and counts them all", () => {
+  it("counts and stops every run of a long tree", () => {
     const r = rig();
     r.save(...Array.from({ length: 250 }, (_, i) => saved(`s${i}`, { targetSessionId: "lead1", state: i < 3 ? "running" : "succeeded", queuedAt: i + 1 })));
     r.item("long lead", "", ["s0"], 1);
-    const tree = itemRunTree(r.store, ["s0"]);
-    expect([tree.runs.length, tree.runs[0]!.runId, tree.total, tree.running]).toEqual([200, "s249", 250, 3]);
-    // Stop's runs go past the list's cap: the running ones are the oldest.
+    // The running ones are the oldest.
     expect(itemUnfinished(r.store, ["s0"]).map((x) => x.id).sort()).toEqual(["s0", "s1", "s2"]);
     expect(r.list().items[0]!.tree).toEqual({ runs: 250, running: 3, queued: 0 });
   });
