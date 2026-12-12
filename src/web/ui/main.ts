@@ -59,7 +59,7 @@ import { h, noteDownloads } from "./dom.js";
 import { initHeader, noteTurnMeta, renderHeader, resetHeaderState, setHeaderState } from "./session-header.js";
 import { initTheme } from "./theme.js";
 import { initVersion } from "./version.js";
-import { initDrawer, renderDrawer, sidebarShown, type SessionInfo } from "./drawer.js";
+import { enterState, initDrawer, renderDrawer, sidebarShown, type SessionInfo } from "./drawer.js";
 import { itemMissing, itemTurnsUrl, renderItem, type ItemTurns } from "./item-view.js";
 import { refreshSuggestions } from "./suggestions.js";
 import { setOpenTopics, setViewTopics } from "./topics.js";
@@ -553,7 +553,7 @@ function setState(state: SessionState): void {
   const ended = currentState === "streaming" && state === "idle";
   currentState = state;
   const s = sessions.find((x) => x.id === currentId);
-  if (s) s.state = state;
+  if (s) enterState(s, state);
   renderDrawer();
   renderHeader();
   updateComposer();
@@ -695,7 +695,7 @@ function connectWorkspace(): void {
       void refreshSessions();
       return;
     }
-    s.state = e.state;
+    enterState(s, e.state);
     renderDrawer();
     // The `‹` wears the head's dot.
     if (e.sessionId === headId()) renderHeader();

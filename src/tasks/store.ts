@@ -608,10 +608,10 @@ export class TaskStore {
   }
 
   /** One chain's open items in creation order — an upsert keeps its place, a
-   *  reopened item takes the end as if new (`openItem`); `runIds` as main wrote them. */
-  openItems(chainId: string): { problem: string; stage: string; runIds: string[]; openedAt?: number }[] {
-    return (this.sql("SELECT problem, stage, run_ids, opened_at FROM open_items WHERE chain_id = ? AND closed_at IS NULL ORDER BY rowid").all(chainId) as { problem: string; stage: string; run_ids: string; opened_at: number | null }[])
-      .map((r) => ({ problem: r.problem, stage: r.stage, runIds: JSON.parse(r.run_ids) as string[], ...(r.opened_at === null ? {} : { openedAt: r.opened_at }) }));
+   *  reopened item takes the end as if new (`openItem`); `runIds` as main wrote them; `updatedAt` when its stage last changed. */
+  openItems(chainId: string): { problem: string; stage: string; runIds: string[]; updatedAt: number; openedAt?: number }[] {
+    return (this.sql("SELECT problem, stage, run_ids, updated_at, opened_at FROM open_items WHERE chain_id = ? AND closed_at IS NULL ORDER BY rowid").all(chainId) as { problem: string; stage: string; run_ids: string; updated_at: number; opened_at: number | null }[])
+      .map((r) => ({ problem: r.problem, stage: r.stage, runIds: JSON.parse(r.run_ids) as string[], updatedAt: r.updated_at, ...(r.opened_at === null ? {} : { openedAt: r.opened_at }) }));
   }
 
   /** Open before closed; among open rows the one keyed `problem` first, among closed ones a row
@@ -691,7 +691,8 @@ export class TaskStore {
     const { changed, absorbed } = this.claimRuns(chainId, m.problem, m.runIds, now);
     const prior = (this.sql("DELETE FROM open_items WHERE chain_id = ? AND problem = ? AND closed_at IS NOT NULL RETURNING aliases, sessions").all(chainId, m.problem) as { aliases: string; sessions: string }[])[0];
     const upserted = Number(this.sql(`INSERT INTO open_items(chain_id, problem, stage, run_ids, updated_at, aliases, sessions, opened_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(chain_id, problem) DO UPDATE SET stage = excluded.stage, updated_at = excluded.updated_at,
+      ON CONFLICT(chain_id, problem) DO UPDATE SET stage = excluded.stage,
+        updated_at = CASE WHEN stage = excluded.stage THEN updated_at ELSE excluded.updated_at END,
         run_ids = CASE WHEN json_array_length(excluded.run_ids) = 0 THEN run_ids ELSE excluded.run_ids END`)
       .run(chainId, m.problem, m.stage, JSON.stringify(m.runIds), now, prior?.aliases ?? "[]", prior?.sessions ?? "[]", now).changes);
     // A key an `<open>` writes is its own item: no row, its own included, holds it as an alias — a reopened
@@ -777,7 +778,7 @@ export class TaskStore {
     for (const row of this.openItems(chainId)) {
       if (row.problem === problem || !row.runIds.some(claimed)) continue;
       const kept = row.runIds.filter((id) => !claimed(id));
-      if (kept.length) this.sql("UPDATE open_items SET run_ids = ?, updated_at = ? WHERE chain_id = ? AND problem = ?").run(JSON.stringify(kept), now, chainId, row.problem);
+      if (kept.length) this.sql("UPDATE open_items SET run_ids = ? WHERE chain_id = ? AND problem = ?").run(JSON.stringify(kept), chainId, row.problem);
       else if (!renamed) this.sql("UPDATE open_items SET problem = ?, aliases = json_insert(aliases, '$[#]', problem) WHERE chain_id = ? AND problem = ?").run(problem, chainId, row.problem);
       else {
         this.sql("UPDATE open_items SET closed_at = ?, updated_at = ? WHERE chain_id = ? AND problem = ?").run(now, now, chainId, row.problem);

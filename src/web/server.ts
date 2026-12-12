@@ -351,9 +351,14 @@ export function createServer(
   // `modified` is for the row's tooltip and orders nothing.
   const leadOf = (lead: { phase: LeadPhase; runLive: boolean } | undefined) =>
     (lead ? { phase: lead.phase, ...(lead.runLive ? { runLive: true } : {}) } : {});
+  const streamingSince = (id: string) => {
+    const at = router.stateOf(id) === "streaming" ? router.stateSince(id) : undefined;
+    return at === undefined ? {} : { streamingSince: at };
+  };
   const present = (s: SessionSummary, own: SessionFlags | undefined, active: Map<string, number>, lead: ReturnType<NonNullable<WebDeps["leads"]>>) => ({
     ...s,
     state: router.stateOf(s.id) ?? "idle",
+    ...streamingSince(s.id),
     unread: own?.unread ?? false,
     channel: channelOf?.(s.id) ?? "web",
     activeRuns: active.get(s.id) ?? 0,

@@ -435,10 +435,10 @@ describe("the open items", () => {
     const status = openItemsStatus(open, now);
     // An ended goal's ask is the waiting item's second line, not repeated below it.
     expect(status.snapshot.items.map((i) => [i.stage, i.metadata])).toEqual([
-      // A waiting item reads how long it has waited, never "succeeded … ago".
+      // A waiting item reads how long it has waited, since its goal ended, not its root run; never "succeeded … ago".
       // A live goal's review runs elsewhere: its own time stands beside its wording.
-      ["worker building", ["review 3/3", "elapsed 40m"]], ["1m · decision", []],
-      ["1m · review cap reached · findings remain", []], ["worker building", ["succeeded 1m ago", "review clean"]],
+      ["worker building", ["review 3/3", "elapsed 40m"]], ["<1m · decision", []],
+      ["<1m · review cap reached · findings remain", []], ["worker building", ["succeeded 1m ago", "review clean"]],
       ["worker building", ["succeeded 1m ago", "failed: no verdict"]], ["worker building", ["succeeded 1m ago"]],
       ["worker building", ["succeeded 1m ago", "merged"]],
     ]);
@@ -499,6 +499,39 @@ describe("the open items", () => {
       "goal wait", "<1m · decision", "",
       "rail", "in the design session · <1m · lead proposed two layouts",
     ].join("\n"));
+  });
+
+  // A wait starts at the latest of what could have raised it, not when its run started or ended alone.
+  it("dates a wait from its stage's write, its goal's end or its session's turn end, whichever came last", () => {
+    const r = rig();
+    const now = r.now;
+    r.save(
+      saved("w-stage", { targetSessionId: "s-stage", state: "succeeded", finishedAt: now - 10 * MIN }),
+      saved("w-goal", { targetSessionId: "s-goal", state: "succeeded", finishedAt: now - 10 * MIN }),
+      saved("d1", { design: true, targetSessionId: "s-d1", state: "succeeded", finishedAt: now - 20 * MIN }),
+      saved("live", { targetSessionId: "s-live", state: "running", finishedAt: null }),
+    );
+    r.goal("w-goal", { outcome: "decision", finishedAt: now - 4 * MIN });
+    r.item("stage wait", "waiting on you: merge?", ["w-stage"], now - 3 * MIN);
+    // A write whose stage asks nothing leaves the goal's question as old as the goal's end.
+    r.item("goal wait", "worker building", ["w-goal"], now - MIN);
+    r.item("rail", "lead proposed two layouts", ["d1"], now - 30 * MIN);
+    r.item("live", "waiting on you: stale", ["live"], now - MIN);
+    // The user answered in the design session, whose turn ended 2m ago.
+    const lead = fakeSession("s-d1");
+    r.router.attach({ channelId: "web", conversationId: "s-d1" }, lead);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now - 5 * MIN);
+    lead.setState("streaming");
+    clock.mockReturnValue(now - 2 * MIN);
+    lead.setState("idle");
+    clock.mockRestore();
+    expect(r.list().items.map((i) => [i.problem, i.status, i.waitingSince])).toEqual([
+      ["stage wait", "waiting on you", now - 3 * MIN],
+      ["goal wait", "waiting on you", now - 4 * MIN],
+      ["rail", "waiting on you", now - 2 * MIN],
+      ["live", "running", undefined],
+    ]);
+    expect(openItemsStatus(r.list(), now).text).toContain("stage wait\n3m · merge?");
   });
 
   // A design exists on the list only through the head's item: no marker, no row; its newest run failed, stopped.
@@ -814,7 +847,7 @@ describe("the open items", () => {
       const r = rig();
       recordOpenItems(r.store, `<open>发 1.0.0 版本 — 已发${runs}</open>`, 1, "h1", "main");
       expect(recordOpenItems(r.store, "<open>发 1.0.0 版本 → 发 1.0.1 版本 — x (run r)</open>\n<done>发 1.0.0 版本 → 发 1.0.1 版本</done>", 2, "h1", "main").unmatched).toEqual([]);
-      expect(r.store.openItems("main")).toEqual([{ problem: "发 1.0.1 版本", stage: "x", runIds: ["r"], openedAt: 1 }]);
+      expect(r.store.openItems("main")).toEqual([{ problem: "发 1.0.1 版本", stage: "x", runIds: ["r"], updatedAt: 2, openedAt: 1 }]);
       expect(r.store.itemHistory("main", "发 1.0.1 版本")?.aliases.sort()).toEqual(["发 1.0.0 版本", "发 1.0.0 版本 → 发 1.0.1 版本"]);
     }
   });
@@ -888,9 +921,19 @@ describe("the open items", () => {
     const r = rig();
     recordOpenItems(r.store, "<open>k — a (run r1, r2)</open>", 1, "h1", "main");
     recordOpenItems(r.store, "<open>k — b</open>", 2, "h1", "main");
-    expect(r.store.openItems("main")).toEqual([{ problem: "k", stage: "b", runIds: ["r1", "r2"], openedAt: 1 }]);
+    expect(r.store.openItems("main")).toEqual([{ problem: "k", stage: "b", runIds: ["r1", "r2"], updatedAt: 2, openedAt: 1 }]);
     recordOpenItems(r.store, "<open>k — b (run r2)</open>", 3, "h1", "main");
     expect(r.store.openItems("main")[0]?.runIds).toEqual(["r2"]);
+  });
+
+  it("moves an item's updatedAt only when its stage changes, not on a restated <open> or runs claimed off it", () => {
+    const r = rig();
+    recordOpenItems(r.store, "<open>k — waiting on you: merge? (run r1, r2)</open>", 1, "h1", "main");
+    recordOpenItems(r.store, "<open>k — waiting on you: merge?</open>", 2, "h1", "main");
+    recordOpenItems(r.store, "<open>j — x (run r2)</open>", 3, "h1", "main");
+    expect(r.store.openItems("main").map((i) => [i.problem, i.runIds, i.updatedAt])).toEqual([["k", ["r1"], 1], ["j", ["r2"], 3]]);
+    recordOpenItems(r.store, "<open>k — waiting on you: release?</open>", 4, "h1", "main");
+    expect(r.store.openItems("main")[0]?.updatedAt).toBe(4);
   });
 
   it("gives a renamed item its old key's runs when the rename's <open> names none", () => {
@@ -899,7 +942,7 @@ describe("the open items", () => {
       r.save(saved("r1", { targetSessionId: "s1" }));
       recordOpenItems(r.store, "<open>old — a (run r1)</open>", 1, "h1", "main");
       recordOpenItems(r.store, rename, 2, "h1", "main");
-      expect(r.store.openItems("main")).toEqual([{ problem: "new", stage: "b", runIds: ["r1"], openedAt: 1 }]);
+      expect(r.store.openItems("main")).toEqual([{ problem: "new", stage: "b", runIds: ["r1"], updatedAt: 2, openedAt: 1 }]);
       // Its live run is the item's, not one in no item.
       expect(r.list()).toMatchObject({ items: [{ problem: "new", status: "running" }], unlisted: [] });
     }
@@ -907,7 +950,7 @@ describe("the open items", () => {
     const r = rig();
     recordOpenItems(r.store, "<open>old — a (run r1)</open><open>new — b (run r2)</open>", 1, "h1", "main");
     recordOpenItems(r.store, "<done>old → new</done><open>new — c</open>", 2, "h1", "main");
-    expect(r.store.openItems("main")).toEqual([{ problem: "new", stage: "c", runIds: ["r2"], openedAt: 1 }]);
+    expect(r.store.openItems("main")).toEqual([{ problem: "new", stage: "c", runIds: ["r2"], updatedAt: 2, openedAt: 1 }]);
   });
 
   it("records the turn's earlier markers before its answer's, and counts both and a <done>'s whole as named", () => {
@@ -926,7 +969,7 @@ describe("the open items", () => {
     const r = rig();
     warn.mockClear();
     recordOpenItems(r.store, "Working.\n\n<open>a — b (run r1)</parameter>", 1, "h1", "main");
-    expect(r.store.openItems("main")).toEqual([{ problem: "a", stage: "b", runIds: ["r1"], openedAt: 1 }]);
+    expect(r.store.openItems("main")).toEqual([{ problem: "a", stage: "b", runIds: ["r1"], updatedAt: 1, openedAt: 1 }]);
     expect(warn).toHaveBeenCalledWith("open items: read a marker with no closing tag: <open>a — b (run r1)</parameter>");
   });
 

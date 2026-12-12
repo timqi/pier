@@ -24,6 +24,8 @@ export interface SessionInfo {
   modified?: number;
   title?: string;
   state: SessionState;
+  /** While streaming: when its turn started, once the server has seen it start (`Router.stateSince`). */
+  streamingSince?: number;
   /** Turn finished, no client has viewed it yet (server-side, all clients agree). */
   unread: boolean;
   /** The IM channel that owns it, or `"web"` for everything else. */
@@ -73,6 +75,16 @@ const leadCount = $("#status-item-count");
 /** A session Pi has not persisted yet has no transcript to date; its creation
  *  is the last thing that happened to it. Tooltip only. */
 const lastActive = (s: SessionInfo): number => s.modified ?? s.createdAt;
+
+/** A `state` event moves a listed session in place: a turn seen starting is timed from now until the next list says when. */
+export function enterState(s: SessionInfo, state: SessionState): void {
+  if (state !== "streaming") delete s.streamingSince;
+  else if (s.state !== "streaming") s.streamingSince = Date.now();
+  s.state = state;
+}
+
+/** A row's time: a streaming session's turn start, else its last activity. */
+const rowSince = (s: SessionInfo): number => (s.state === "streaming" ? s.streamingSince : undefined) ?? lastActive(s);
 
 /** The server marks only a turn the operator sent into, or the conversation's
  *  (web/server.ts), so the flag is the whole rule here. */
@@ -181,9 +193,10 @@ function botOf(chain: OpenItem["chain"]): { name: string; face: HTMLElement } | 
   return { name: chain.archived ? `${chain.name} · archived` : chain.name, face: botFace({ name: chain.name, accent: bot?.accent, glyph: bot?.glyph }) };
 }
 
-/** Since when an item has been in its status: its newest run's queueing while that run is live, its end once over;
- *  with no run, the item's opening. */
+/** Since when an item has been in its status: its wait's start while it waits on you, its newest run's queueing while
+ *  that run is live, its end once over; with no run, the item's opening. */
 function itemSince(i: OpenItem): number | undefined {
+  if (i.waitingSince !== undefined) return i.waitingSince;
   const newest = i.runs.reduce<OpenRun | undefined>((a, r) => (!a || r.queuedAt > a.queuedAt ? r : a), undefined);
   if (!newest?.queuedAt) return i.openedAt; // a run gone from the ledger is queued at 0
   return newest.state === "queued" || newest.state === "running" ? newest.queuedAt : newest.finishedAt ?? newest.queuedAt;
@@ -228,7 +241,7 @@ function listed(now: number): Listed & { sessions: SessionInfo[]; dropped: strin
   const times = new Map([
     ...open.items.map((i): [string, string] => [itemKey(i.problem, i.chain?.id), time(itemSince(i))]),
     ...open.unlisted.map((r): [string, string] => [`run:${r.runId}`, time(r.queuedAt)]),
-    ...sessions.map((s): [string, string] => [`session:${s.id}`, time(lastActive(s))]),
+    ...sessions.map((s): [string, string] => [`session:${s.id}`, time(rowSince(s))]),
   ]);
   const ordered = [
     ...open.items.map((i) => itemRow(i, now)).filter((p) => !closing.has(p.key)),

@@ -922,3 +922,23 @@ it("says the row's time in its aria-label", () => {
   drawer.renderDrawer();
   expect(item("item:auth").querySelector(".session-open")!.getAttribute("aria-label")).toBe("auth · in progress · 5m");
 });
+
+// A row's time is how long it has been in its status: a wait from when it began, a stream from its turn's start.
+it("times a waiting item from its wait and a streaming session from its turn, a state event timing a turn it saw start", () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(30 * 60_000);
+  open = { items: [{ problem: "asks", stage: "waiting on you: merge?", status: "waiting on you", waitingSince: 27 * 60_000,
+    runs: [run("r", { state: "succeeded", queuedAt: 60_000, finishedAt: 20 * 60_000 })] }], unlisted: [] };
+  sessions = [row("live", { state: "streaming", modified: 30 * 60_000, streamingSince: 22 * 60_000 }), row("idle", { modified: 0 })];
+  drawer.renderDrawer();
+  const time = (key: string) => item(key).querySelector(".open-item-time")!.textContent;
+  expect([time("item:asks"), time("session:live")]).toEqual(["3m", "8m"]);
+  // A list older than the turn: the event's arrival is its start, until the next list says when.
+  const idle = sessions[1]!;
+  drawer.enterState(idle, "streaming");
+  expect(idle).toMatchObject({ state: "streaming", streamingSince: 30 * 60_000 });
+  clock.mockReturnValue(31 * 60_000);
+  drawer.enterState(idle, "streaming");
+  expect(idle.streamingSince).toBe(30 * 60_000);
+  drawer.enterState(sessions[0]!, "idle");
+  expect(sessions[0]).not.toHaveProperty("streamingSince");
+});

@@ -54,12 +54,20 @@ export function openStatus(
   return { status: runs.every(landed) ? "wrapping up" : "stopped" };
 }
 
+/** Since when a `waiting on you` item has waited: the latest of what ends `running` or raises the question — a run's
+ *  or its goal's end, a held session's turn end, the item's last write while its stage asks. */
+function waitingSince({ stage, runs }: Unrated, writtenAt: number, idleSince: (sessionId: string) => number | undefined): number | undefined {
+  const ends = runs.flatMap((r) => [r.finishedAt, r.goal?.finishedAt, r.targetSessionId ? idleSince(r.targetSessionId) : undefined]);
+  const at = [...ends, WAITING.test(stage) ? writtenAt : undefined].filter((t): t is number => typeof t === "number");
+  return at.length ? Math.max(...at) : undefined;
+}
+
 /** The store reads the list is joined against. */
 export type OpenItemReads = Pick<TaskStore, "creationTitles" | "getRun" | "goalOf" | "itemRun" | "latestRunForTarget" | "inFlightRuns" | "leads" | "workerCounts" | "treeCounts" | "openItems">;
 
 /** Each of `chains`' items, in their order, beside the chain they were read for; `members`: that chain, newest first.
  *  `usual`: how long a live run's kind usually takes (`OpenRun.usual`); a lead's carries its tree's oldest live run's with one. */
-export function openItems<C extends { id: string; members: string[] }>(store: OpenItemReads, router: Pick<Router, "stateOf">, chains: readonly C[], usual: (run: TaskRun) => number | undefined = () => undefined): (OpenItems & { chain: C })[] {
+export function openItems<C extends { id: string; members: string[] }>(store: OpenItemReads, router: Pick<Router, "stateOf" | "stateSince">, chains: readonly C[], usual: (run: TaskRun) => number | undefined = () => undefined): (OpenItems & { chain: C })[] {
   const ledger = (run: TaskRun): OpenRun => {
     const ms = phaseOf(run.state) === "live" ? usual(run) : undefined;
     return { ...ledgerRun(run), ...(ms === undefined ? {} : { usual: ms }) };
@@ -71,14 +79,14 @@ export function openItems<C extends { id: string; members: string[] }>(store: Op
   const each = chains.map((chain) => {
     const { id: chainId, members } = chain;
     const tracked = new Set<string>();
-    const items = store.openItems(chainId).map((row): Unrated => {
+    const items = store.openItems(chainId).map((row): Unrated & { updatedAt: number } => {
       const named = row.runIds.map((id): OpenRun => {
         // A worker's run stands for its lead, a replaced session's for the newest (TaskStore.itemRun).
         const own = store.getRun(store.itemRun(id));
         tracked.add(own?.targetSessionId ?? own?.id ?? id);
         return own ? ledger(newest(own.targetSessionId) ?? own) : { runId: id, name: id, state: NOT_IN_LEDGER, targetSessionId: null, cwd: null, queuedAt: 0, finishedAt: null };
       }).filter((r, i, all) => all.findIndex((o) => o.runId === r.runId) === i);
-      return { problem: row.problem, stage: row.stage, runs: named, ...(row.openedAt === undefined ? {} : { openedAt: row.openedAt }) };
+      return { problem: row.problem, stage: row.stage, runs: named, updatedAt: row.updatedAt, ...(row.openedAt === undefined ? {} : { openedAt: row.openedAt }) };
     });
     const unlisted = inFlight.filter((r) => members.includes(r.invokedBySessionId ?? "") && !tracked.has(r.targetSessionId ?? r.id)).map(ledger);
     return { chain, items, unlisted };
@@ -120,17 +128,21 @@ export function openItems<C extends { id: string; members: string[] }>(store: Op
       ...(titles.get(r.targetSessionId ?? "") ? { title: titles.get(r.targetSessionId!) } : {}),
       ...(workers ? { workers: { ...workers } } : {}),
       ...(ms === undefined ? {} : { usual: ms }),
-      ...(goal ? { goal: { step: goal.step, round: goal.round, cap: goal.cap, outcome: goal.outcome, reason: goal.reason, createdAt: goal.createdAt } } : {}),
+      ...(goal ? { goal: { step: goal.step, round: goal.round, cap: goal.cap, outcome: goal.outcome, reason: goal.reason, createdAt: goal.createdAt, finishedAt: goal.finishedAt } } : {}),
     };
   };
   const session = { streaming: (id: string) => router.stateOf(id) === "streaming", designOpen: (id: string) => awaiting.has(id) };
+  const idleSince = (id: string) => (router.stateOf(id) === "idle" ? router.stateSince(id) : undefined);
   return each.map(({ chain, items, unlisted }) => ({
     chain,
     items: items.map((i) => {
-      const rated = { ...i, runs: i.runs.map(joined) };
+      const { updatedAt, ...item } = i;
+      const rated = { ...item, runs: i.runs.map(joined) };
       const title = i.runs.map((r) => titles.get(r.targetSessionId ?? "")).find(Boolean);
       const tree = { ...trees.get(i)!, ...(i.runs.some(leadOf) ? { lead: true as const } : {}) };
-      return { ...rated, ...openStatus(rated, session), ...(title ? { title } : {}), ...(tree.runs ? { tree } : {}) };
+      const status = openStatus(rated, session);
+      const since = status.status === "waiting on you" ? waitingSince(rated, updatedAt, idleSince) : undefined;
+      return { ...rated, ...status, ...(since === undefined ? {} : { waitingSince: since }), ...(title ? { title } : {}), ...(tree.runs ? { tree } : {}) };
     }),
     unlisted: unlisted.map(joined),
   }));

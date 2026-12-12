@@ -2,7 +2,7 @@
 // in what shape. Everything an IM user sees that is not a delta comes through
 // here, so the mapping is a contract, not an implementation detail.
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EventHub } from "./hub.js";
 import { openItemMarkers } from "./reply.js";
 import { Router, SkillAmbiguous } from "./router.js";
@@ -693,6 +693,22 @@ describe("busy", () => {
     release();
     await new Promise((r) => setTimeout(r, 0));
     expect(router.busy()).toEqual([]);
+  });
+
+  // The sidebar's times: a turn's start while streaming, its end once idle (web/server.ts, tasks/open-items.ts).
+  it("stateSince() answers when the session entered its state, a retry's repeated streaming keeping the turn's start", async () => {
+    await router.ensure(KEY);
+    expect(router.stateSince("s1")).toBeUndefined();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1_000);
+    fake.setState("streaming");
+    clock.mockReturnValue(2_000);
+    fake.emit({ type: "state", state: "streaming" });
+    expect(router.stateSince("s1")).toBe(1_000);
+    clock.mockReturnValue(3_000);
+    fake.setState("idle");
+    clock.mockRestore();
+    expect(router.stateSince("s1")).toBe(3_000);
+    expect(router.stateSince("other")).toBeUndefined();
   });
 });
 

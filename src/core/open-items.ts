@@ -23,6 +23,7 @@ interface Item {
   runs: Run[];
   waitsIn?: string;
   openedAt?: number;
+  waitingSince?: number;
   tree?: OpenItemPresentation["tree"];
 }
 
@@ -77,10 +78,10 @@ export function openItemPresentation(i: Item, now: number, key = `item:${i.probl
   const asked = waiting && !i.waitsIn && !/\bwaiting on you\b/i.test(i.stage) ? i.runs.map((r) => (r.goal ? goalAsk(r.goal) : "")).find(Boolean) ?? "" : "";
   // Reversed first: of runs queued together, the later named is the newer.
   const runs = [...i.runs].reverse().sort((a, b) => b.queuedAt - a.queuedAt);
-  // A waiting item has waited since its newest run ended; that run's "succeeded … ago" would contradict the ask.
+  // A waiting item has waited since tasks says, else since its newest run ended; that run's "succeeded … ago" would contradict the ask.
   const newest = runs[0];
-  const waited = waiting && newest && newest.state !== NOT_IN_LEDGER && newest.finishedAt !== null
-    ? since(newest.finishedAt, now) : "";
+  const waitedSince = i.waitingSince ?? (newest && newest.state !== NOT_IN_LEDGER ? newest.finishedAt : null);
+  const waited = waiting && waitedSince !== null ? since(waitedSince, now) : "";
   const stage = [waiting && i.waitsIn ? "in the design session" : "", waited, asked || question].filter(Boolean).join(" · ");
   // An ended root's time is no news while its goal's review runs elsewhere: the goal's own elapsed time stands for it.
   const reviewing = (r: Run): boolean => r.goal?.outcome === null && r.state !== "running" && r.state !== "queued";

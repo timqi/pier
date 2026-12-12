@@ -44,6 +44,8 @@ interface Attached {
   /** Bumped with activeAt; the sweep compares it across its await, where a
    *  clock cannot tell a same-millisecond dispatch from none. */
   touched: number;
+  /** The state its `state` events last moved it to, and when: a retry's repeated `streaming` keeps the turn's start. */
+  entered?: { state: SessionState; at: number };
   /** So eviction stops listening instead of leaking the closure that holds the session. */
   unsubscribe: () => void;
   /** The system input that opened the running turn; `null` until its first input enters. */
@@ -269,6 +271,12 @@ export class Router {
     return this.bySession.get(sessionId)?.session.state;
   }
 
+  /** Since when a live session has been in `stateOf`'s state; undefined before its first turn since it attached. */
+  stateSince(sessionId: string): number | undefined {
+    const attached = this.bySession.get(sessionId);
+    return attached?.entered?.state === attached?.session.state ? attached?.entered?.at : undefined;
+  }
+
   /** Current in-memory model of a live session (undefined when not attached). */
   modelOf(sessionId: string): ModelRef | undefined {
     return this.bySession.get(sessionId)?.session.model;
@@ -342,6 +350,7 @@ export class Router {
         if (payload.type === "state") {
           // Every turn passes here, so it also proves liveness to the sweeper.
           attached.activeAt = Date.now();
+          if (attached.entered?.state !== payload.state) attached.entered = { state: payload.state, at: attached.activeAt };
           attached.touched += 1;
           this.hub.emitWorkspace({
             type: "session-state",

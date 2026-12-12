@@ -528,6 +528,19 @@ describe("workbench server", () => {
     expect((await Promise.all(requests)).map((res) => res.status)).toEqual([200, 200]);
   });
 
+  // A streaming row's time is its turn's, not its transcript's last write.
+  it("lists a streaming session with its turn's start, and an idle one without", async () => {
+    const { app, session, router } = setup();
+    router.attach({ channelId: "web", conversationId: "s1" }, session);
+    const row = async () => ((await (await app.request("/api/sessions")).json()) as { streamingSince?: number }[])[0]!;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(5_000);
+    session.setState("streaming");
+    clock.mockRestore();
+    expect((await row()).streamingSince).toBe(5_000);
+    session.setState("idle");
+    expect(await row()).not.toHaveProperty("streamingSince");
+  });
+
   it("marks a session unread when an operator's turn settles, until a client acks", async () => {
     const { app, session, hub, router, state } = setup();
     router.attach({ channelId: "web", conversationId: "s1" }, session);

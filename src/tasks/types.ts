@@ -311,7 +311,7 @@ export interface OpenRun extends LedgerRun {
    *  a lead's run's, its tree's oldest live run's that has one. */
   usual?: number;
   workers?: Record<TaskRunState, number>;
-  goal?: Pick<Goal, "step" | "round" | "cap" | "outcome" | "reason" | "createdAt">;
+  goal?: Pick<Goal, "step" | "round" | "cap" | "outcome" | "reason" | "createdAt" | "finishedAt">;
 }
 
 /** Where an open item stands (`openStatus`, tasks/open-items.ts), first match:
@@ -336,6 +336,8 @@ export interface OpenItem {
   waitsIn?: string;
   /** When its first `<open>` was written, kept across stage updates and renames, started again by a reopen; absent on an item older than the record. */
   openedAt?: number;
+  /** While it waits on you: since when (`waitingSince`, tasks/open-items.ts). */
+  waitingSince?: number;
   /** The chain the item belongs to: on every row `TaskService.openItems` answers. */
   chain?: ItemChain;
   /** Its whole run tree counted — every run of its sessions and every run they launched, a lead's
