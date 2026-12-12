@@ -420,7 +420,7 @@ other thread it is prose. `chatCommand` returns `{ command, args }`.
   | waiting on an ended goal, stage without `waiting on you` | `Needs you · <wait> · decision: <reason>`, `… · review cap reached · findings remain`; the goal wording leaves the metadata |
   | waiting, answered in the design session (`waitsIn`) | `Needs you in the design session · <wait>`, then ` · <stage>` when there is one |
   | running / queued | the stage; queued as `Queued · <stage>` |
-  | wrapping up / stopped | `Wrapping up · <stage>` / `Stopped · <stage>` |
+  | wrapping up / stopped | `Done · <stage>` / `Stopped · <stage>` |
 
   Grouped cards and IM's `Waiting on you` group omit `Needs you`, keeping `in the design session`.
 - A single queued/running run reads `elapsed <age>` from queuedAt, none when it was queued within a minute of the item's opening or reads its `open <age>`, which stands for both; an ended run reads `<state> <age> ago`, replaced while its goal is live by the goal's wording and `elapsed <age>` from the goal's creation (`review 1/1 · elapsed 40m`); a waiting item whose newest run ended reads none, its `<wait>` (`2h`, the age since that run ended) on the second line instead; multiple runs read `N runs · <newest run's time>`.

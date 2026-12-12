@@ -23,18 +23,12 @@ interface Actions {
   reopen?: () => void;
 }
 
-/** A status's word, the mark's tooltip and the row's `aria-label`; `stopped` is a run that failed, was cancelled or interrupted. */
-const STATUS: Record<OpenItemPresentation["status"], string> = {
-  "waiting on you": "waiting on you",
-  running: "in progress",
-  queued: "queued",
-  "wrapping up": "wrapping up",
-  stopped: "failed",
-};
+/** The status in the tooltips and the `aria-label`: core's `statusLabel`, the row's own word, lowercased mid-sentence; it names no run in progress. */
+const statusWord = (item: OpenItemPresentation): string => (item.statusLabel || "in progress").toLowerCase();
 
 /** The status word, then the stage as worded: the tooltips'. */
 export const stageLine = (item: OpenItemPresentation): string =>
-  [STATUS[item.status], item.stage].filter(Boolean).join(" · ");
+  [statusWord(item), item.stage].filter(Boolean).join(" · ");
 
 /** The stage as one short phrase, the row's line under its title: a wait's place and age leave
  *  (the tooltip keeps them) and the first clause stays, a question with its mark. */
@@ -52,7 +46,7 @@ export const liveRuns = (item: OpenItemPresentation): number => (item.tree?.runn
 
 /** The status and that count in words: the dot's tooltip, the row's `aria-label`. */
 const stateWords = (item: OpenItemPresentation): string =>
-  [STATUS[item.status], liveRuns(item) ? `${liveRuns(item)} active` : ""].filter(Boolean).join(" · ");
+  [statusWord(item), liveRuns(item) ? `${liveRuns(item)} active` : ""].filter(Boolean).join(" · ");
 
 /** A row's topic dot, the bar's lead's too: filled in the topic's colour, its state a still ring in the status colours —
  *  sky while a run is in flight, amber while it waits on you, red once its run failed with none left, none otherwise. */
@@ -82,11 +76,13 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
   const dot = h("span", "open-item-dot h-2 w-2 flex-none rounded-full");
   const title = h("span", "open-item-title min-w-0 flex-1 text-sm text-neutral-900");
   const tag = chainChip();
-  const phrase = h("span", "open-item-phrase block min-w-0 text-xs text-neutral-600");
+  const word = h("span", "open-item-state flex-none font-medium");
+  const phrase = h("span", "open-item-phrase min-w-0 text-neutral-600");
   const reopen = h("button", "open-item-reopen cursor-pointer text-xs text-indigo-700 hover:underline", "Open its bot");
   reopen.setAttribute("type", "button");
   const main = h("button", "session-open flex w-full min-w-0 items-start gap-2 text-left", dot,
-    h("span", "open-item-text min-w-0 flex-1", h("span", "flex items-start gap-1.5", title, tag), phrase));
+    h("span", "open-item-text min-w-0 flex-1", h("span", "flex items-start gap-1.5", title, tag),
+      h("span", "open-item-line flex min-w-0 items-baseline text-xs", word, phrase)));
   main.setAttribute("type", "button");
   const column = h("div", "min-w-0 flex-1", main);
   const li = h("li", "open-item", column);
@@ -99,10 +95,13 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
   updates.set(li, (item, a) => {
     li.dataset.rowKey = item.key;
     title.textContent = item.title;
+    // A grouped card's `Waiting on you` head already says it, as IM's does.
+    word.textContent = a.grouped && waitsOnYou(item.status) ? "" : item.statusLabel;
+    word.dataset.status = item.status;
     phrase.textContent = stagePhrase(item);
     const to = openItemDestination(item);
     const leaves = !!to.session && to.session !== a.currentId;
-    // Two title lines and the stage's phrase; the head's full wording, the usual time, the metadata, the age and the
+    // The title, the status word and the stage's phrase; the head's full wording, the usual time, the metadata, the age and the
     // whole run tree stay one hover away.
     const full = [item.title !== item.problem ? item.problem : item.runName ?? "", [stageLine(item), item.expected ?? ""].filter(Boolean).join(" · "),
       [item.age, ...item.metadata, item.tree && treeWords(item)].filter(Boolean).join(" · "), leaves ? OPENS_SESSION : ""];
@@ -117,7 +116,7 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
     else if (reopen.parentElement !== column) column.append(reopen);
     reopen.onclick = a.reopen ?? null;
     paintDot(dot, item);
-    dot.title = a.grouped ? STATUS[item.status] : stateWords(item);
+    dot.title = a.grouped ? statusWord(item) : stateWords(item);
     main.setAttribute("aria-label", [item.title, stateWords(item), item.expected ?? "", leaves ? OPENS_SESSION.toLowerCase() : ""].filter(Boolean).join(" · "));
     if (to.session && to.session === a.currentId) main.setAttribute("aria-current", "page");
     else main.removeAttribute("aria-current");

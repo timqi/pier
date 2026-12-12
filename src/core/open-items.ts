@@ -27,7 +27,7 @@ interface Item {
 }
 
 const LABELS: Record<Item["status"], string> = {
-  running: "", queued: "Queued", "waiting on you": "Needs you", "wrapping up": "Wrapping up", stopped: "Stopped",
+  running: "", queued: "Queued", "waiting on you": "Needs you", "wrapping up": "Done", stopped: "Stopped",
 };
 
 export function goalText(g: Omit<Goal, "createdAt">): string {

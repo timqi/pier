@@ -77,11 +77,13 @@ it("replays fixed status rows as one control each, titled by the problem, the ru
   chat.renderSnapshot([{ role: "system", text: "compact original text", origin }], "idle", []);
   expect(card().textContent).toContain("Waiting on you · 1");
   expect(card().querySelector(".open-item-phrase")!.textContent).toBe("merge only this branch?");
+  // Its group's head says it waits on you, as IM's does: the row carries no `Needs you`.
+  expect(card().querySelector(".open-item-state")!.textContent).toBe("");
   // The state is the topic dot's ring, as in the sidebar; the metadata is the tooltip's.
   expect(card().querySelector(".open-item-dot")!.dataset.state).toBe("waiting");
   expect(card().querySelector(".open-item")!.querySelectorAll("button").length).toBe(1);
   expect(card().querySelector(".open-item-title")!.textContent).toBe("original problem");
-  expect(card().querySelector(".session-open")!.title).toBe("Stable title\nwaiting on you · merge only this branch?\nelapsed 2m");
+  expect(card().querySelector(".session-open")!.title).toBe("Stable title\nneeds you · merge only this branch?\nelapsed 2m");
   expect(isOpenItemsSnapshot({ version: 1, items: [{ ...p, runName: 7 }] })).toBe(false);
   card().querySelector(".session-open")!.onclick?.();
   expect(openItem).toHaveBeenCalledWith(p);
@@ -101,7 +103,8 @@ it("replays fixed status rows as one control each, titled by the problem, the ru
     openItemPresentation({ problem: status, title: status, stage: "", runs: [], status, ...(status === "running" ? { tree: { runs: 3, running: 2, queued: 0 } } : {}) }, 0));
   chat.appendSystemInput("status", { kind: "chat-command", command: "status", statusSnapshot: { version: 1, items: others } });
   expect([...card().querySelectorAll(".open-item-dot")].map((m) => [m.dataset.state, m.textContent, m.title]))
-    .toEqual([["active", "", "in progress"], ["active", "", "queued"], [undefined, "", "wrapping up"], ["failed", "", "failed"]]);
+    .toEqual([["active", "", "in progress"], ["active", "", "queued"], [undefined, "", "done"], ["failed", "", "stopped"]]);
+  expect([...card().querySelectorAll(".open-item-state")].map((w) => w.textContent)).toEqual(["", "Queued", "Done", "Stopped"]);
   vi.restoreAllMocks();
 });
 

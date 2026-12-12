@@ -89,14 +89,14 @@ it("leads with the most urgent row's dot and the row count, and is absent with n
   expect(shown("#status-item-state")).toBe("");
   expect(doc.querySelector("#status-item-state")!.dataset.state).toBe("waiting");
   expect(doc.querySelector("#status-item-state")!.hasAttribute("title")).toBe(false);
-  expect(lead().title).toBe("3 open — done — waiting on you · turn finished — not viewed yet");
+  expect(lead().title).toBe("3 open — done — needs you · turn finished — not viewed yet");
   expect(lead().getAttribute("aria-label")).toBe(`Status: ${lead().title}`);
   sessions = [];
   doc.querySelector("#status-item-state")!.classList.add("h-2"); // index.html's size
   open = { items: [{ problem: "a", stage: "", status: "stopped", runs: [] }], unlisted: [] };
   drawer.renderDrawer();
   // A failed run with nothing left in flight: the red badge on the topic's dot; the element keeps its own size.
-  expect([shown("#status-item-count"), lead().title]).toEqual(["1", "1 open — a — failed"]);
+  expect([shown("#status-item-count"), lead().title]).toEqual(["1", "1 open — a — stopped"]);
   expect(doc.querySelector("#status-item-state")!.dataset.state).toBe("failed");
   expect(doc.querySelector("#status-item-state")!.style.background).toBe(topicColour("a"));
   expect(doc.querySelector("#status-item-state")!.className).toContain("h-2");
@@ -133,19 +133,22 @@ it("lists the items, then the rows no item holds under their own head, short tit
   expect(railRows()).toEqual(["原始完整问题", "merged", "gone", "auth"]);
   expect(railLoose()).toEqual(["free", "Queued one", "queued"]);
   // An item is titled by its problem, its topic tags' name; the runs' name is the tooltip's.
-  expect(lead().title).toBe("7 open — 原始完整问题 (稳定标题) — waiting on you · 10m · 是否合并？授权只限本分支。");
+  expect(lead().title).toBe("7 open — 原始完整问题 (稳定标题) — needs you · 10m · 是否合并？授权只限本分支。");
   // The question's first clause is the second line; the wait and the rest are the tooltip's.
   const dot = (key: string) => item(key).querySelector(".open-item-dot")!;
   const phrase = (key: string) => item(key).querySelector(".open-item-phrase")!.textContent;
   expect(phrase("item:原始完整问题")).toBe("是否合并？");
   expect(phrase("item:auth")).toBe("实现中");
+  // The status label before the phrase tells waiting, done and stopped apart at a glance; a row in progress has none.
+  const word = (key: string) => item(key).querySelector(".open-item-state")!.textContent;
+  expect(["item:原始完整问题", "item:merged", "item:gone", "item:auth", "run:q"].map(word)).toEqual(["Needs you", "Done", "Stopped", "", "Queued"]);
   // The state is the topic dot's ring, no mark of its own and no count: active, waiting on you, failed, or plain.
   expect(["item:原始完整问题", "item:merged", "item:gone", "item:auth", "session:free", "run:q", "session:queued"].map((k) => dot(k).dataset.state))
     .toEqual(["waiting", undefined, "failed", "active", "waiting", "active", "active"]);
-  expect([dot("item:merged").title, dot("item:gone").title]).toEqual(["wrapping up", "failed"]);
+  expect([dot("item:merged").title, dot("item:gone").title]).toEqual(["done", "stopped"]);
   expect([dot("item:auth").textContent, dot("item:auth").title]).toEqual(["", "in progress · 2 active"]);
   expect(dot("run:q").title).toBe("queued");
-  expect(dot("item:原始完整问题").title).toBe("waiting on you");
+  expect(dot("item:原始完整问题").title).toBe("needs you");
   expect(sections().querySelectorAll(".open-item-status, .open-item-meta, .open-item-expected, .running-dot")).toHaveLength(0);
   // The usual time and the metadata are the tooltip's and the label's, never a line of their own.
   expect(item("item:auth").querySelector("button")!.getAttribute("aria-label")).toBe("auth · in progress · 2 active · usually ~8m");
@@ -156,9 +159,9 @@ it("lists the items, then the rows no item holds under their own head, short tit
   expect(phrase("session:free")).toBe("turn finished — not viewed yet");
   // An item's row has its menu's ⋯ beside the row's one control; a run's or a session's has nothing else.
   expect(sections().querySelectorAll(".open-item").map((li) => li.querySelectorAll("button").length)).toEqual([2, 2, 2, 2, 1, 1, 1]);
-  expect(item("item:原始完整问题").querySelector(".session-open")!.title).toBe("稳定标题\nwaiting on you · 10m · 是否合并？授权只限本分支。");
+  expect(item("item:原始完整问题").querySelector(".session-open")!.title).toBe("稳定标题\nneeds you · 10m · 是否合并？授权只限本分支。");
   expect(item("item:auth").querySelector(".session-open")!.title).toBe("auth review\nin progress · 实现中 · usually ~8m\nopen 10m \u00b7 elapsed 5m \u00b7 7 runs behind this item, 2 active \u2014 its own and the ones they launched");
-  expect(item("item:merged").querySelector(".session-open")!.title).toBe("wrapping up · restart pending");
+  expect(item("item:merged").querySelector(".session-open")!.title).toBe("done · restart pending");
   item("item:原始完整问题").querySelector(".session-open")!.onclick?.();
   expect(openItem).toHaveBeenCalledWith(expect.objectContaining({ problem: "原始完整问题" }), undefined);
   // A pick closes the drawer it was made in, and any menu over it.
@@ -224,7 +227,7 @@ it("says where a design's wait is answered: the phrase when nothing else is, the
   const phrase = (key: string) => item(key).querySelector(".open-item-phrase")!.textContent;
   expect(phrase("item:rail")).toBe("two layouts");
   expect(phrase("item:bare")).toBe("in the design session");
-  expect(item("item:rail").querySelector(".session-open")!.title).toBe("r\nwaiting on you · in the design session · 2h · two layouts");
+  expect(item("item:rail").querySelector(".session-open")!.title).toBe("r\nneeds you · in the design session · 2h · two layouts");
 });
 
 // An item's click lands in the conversation, so no item row is current, even on its own run's or wait's session.
@@ -260,7 +263,7 @@ it("marks a row whose click opens a session, never an item's, which lands in the
   expect(main.getAttribute("aria-label")).toBe("work · in progress");
   expect(main.title.split("\n")).toEqual(["w", "in progress", expect.stringMatching(/^elapsed /)]);
   expect(item("session:solo").querySelector(".session-open")!.getAttribute("aria-label")).toMatch(/opens its session$/);
-  expect(item("item:ask").querySelector(".session-open")!.getAttribute("aria-label")).toBe("ask · waiting on you");
+  expect(item("item:ask").querySelector(".session-open")!.getAttribute("aria-label")).toBe("ask · needs you");
   main.onclick?.();
   expect(openItem).toHaveBeenCalledWith(expect.objectContaining({ problem: "work" }), undefined);
 });
@@ -520,8 +523,8 @@ it("says an item's runs in flight in its dot's tooltip and shape, no count on it
   drawer.renderDrawer();
   const dot = (key: string) => item(key).querySelector(".open-item-dot")!;
   expect(["item:idle", "item:retried", "item:one", "item:lined", "item:asks"].map((k) => [dot(k).dataset.state, dot(k).textContent, dot(k).getAttribute("title")]))
-    .toEqual([[undefined, "", "wrapping up"], ["active", "", "failed · 1 active"], ["active", "", "in progress · 1 active"], ["active", "", "in progress · 2 active"],
-      ["waiting", "", "waiting on you · 2 active"]]);
+    .toEqual([[undefined, "", "done"], ["active", "", "stopped · 1 active"], ["active", "", "in progress · 1 active"], ["active", "", "in progress · 2 active"],
+      ["waiting", "", "needs you · 2 active"]]);
   expect(item("item:idle").querySelector(".session-open")!.title).toContain("3 runs behind this item, 0 active");
   // The dot is part of the row's one control; nothing under the row.
   expect(dot("item:lined").parentElement).toBe(item("item:lined").querySelector(".session-open"));

@@ -396,8 +396,8 @@ main:has(#queue-panel:not(.hidden)) #fabs { margin-bottom: 10px; }
 @media (pointer: coarse) { .fab { width: 44px; height: 44px; } }
 /* One row vocabulary for the sidebar's rows (chain rows below share it):
    hover and focus a neutral plate, the current one the command list's
-   selection tint. A status row is its topic dot, one title line, then the stage's phrase
-   when it has one; its ⋯ waits for hover or focus with a fine pointer. */
+   selection tint. A status row is its topic dot, its title, then its status word and the stage's phrase
+   when it has either; its ⋯ waits for hover or focus with a fine pointer. */
 :root { --row-hover: var(--color-neutral-100); }
 /* One gutter: a row's plate is 0.5rem in from the
    edge, its dot 0.5rem inside that, its text at 1.5rem — the chain rows' line. */
@@ -406,12 +406,20 @@ main:has(#queue-panel:not(.hidden)) #fabs { margin-bottom: 10px; }
 .open-item:has(.session-open:hover), .open-item:focus-within { background: var(--row-hover); }
 .open-item:has([aria-current]) { background: var(--color-indigo-50); }
 .open-item:has([aria-current]) .open-item-title { color: var(--color-indigo-700); }
-/* Two lines whatever the title's length, so every row's stage starts at the same height. */
-.open-item-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; min-height: 2.7em; font-weight: 500; line-height: 1.35; }
+.open-item-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-weight: 500; line-height: 1.35; }
+/* A row held to 44px for a thumb centres its lines there, the dot still on the title's first. */
+.open-item .session-open { flex-wrap: wrap; align-content: center; }
 /* Centred on the title's 19px line. */
 .open-item-dot { margin-top: 0.34375rem; }
-.open-item-phrase { margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.open-item-phrase:empty { display: none; }
+.open-item-line { margin-top: 1px; }
+.open-item-line:has(> .open-item-state:empty):has(> .open-item-phrase:empty) { display: none; }
+.open-item-phrase { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.open-item-state:not(:empty) + .open-item-phrase:not(:empty)::before { content: "\00b7"; margin-inline: 0.3125rem; color: var(--color-neutral-400); }
+/* `Done` is green though its dot has no ring: the work ended, the head's to close. */
+.open-item-state[data-status="waiting on you"] { color: var(--color-amber-700); }
+.open-item-state[data-status="wrapping up"] { color: var(--color-emerald-700); }
+.open-item-state[data-status="stopped"] { color: var(--color-red-700); }
+.open-item-state[data-status="queued"] { color: var(--color-neutral-500); }
 /* A topic dot's fill is its topic (open-items.ts `paintDot`), the bar's lead's too; its state one still ring in the
    status colours: sky active, amber waiting on you, red failed, none otherwise. The offset is the gap between fill and
    ring, transparent so it is whatever surface the dot sits on (row plate, hover, current, card) and a same-hue fill
