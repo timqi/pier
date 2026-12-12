@@ -185,7 +185,7 @@ export type SystemInputOrigin = {
 } | {
   /** Pier's note on the head's open items: a `<done>` that closed nothing or an
    *  answered run's item left stale, the user closing an item, a compaction's
-   *  list, a run gone late or quiet; appended without a turn unless `turn`. */
+   *  list; appended without a turn unless `turn`. */
   kind: "open-items";
   /** Sent as a follow-up that opens a head turn of its own (tasks/service.ts). */
   turn?: true;

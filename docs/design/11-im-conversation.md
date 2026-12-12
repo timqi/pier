@@ -166,7 +166,7 @@ thread half only for the home chat; any other is refused.
 | a task callback / delegation | main flow: nothing (logged at debug) unless the run failed, was cancelled or interrupted, which is posted as in a thread; the status card and the web timeline carry the rest. A thread of the home chat: the system note (`noteBody` digest, `↩ task callback` · `▶ delegated task`, each followed outside the emphasis by the run's `tier · model id · reasoning` where recorded), before the turn it triggers |
 | the seed | `↺ new session · <reason>` over the digest's first lines (`originLabel`, `session-seed`) |
 | a chat command's answer | `/<command>` label, the text **whole** (bounded: the open-items text, `stopped`, `nothing running`, the skill lines); `originLabel`, `chat-command` |
-| a note on the head's open items | `▤ open items` over the digest (`originLabel`, `open-items`): a miss, a stale item or a late run, before the turn it opens, the receipt on the note (`turn`); the user's close and the compaction's list, no turn |
+| a note on the head's open items | `▤ open items` over the digest (`originLabel`, `open-items`): a miss or a stale item, before the turn it opens, the receipt on the note (`turn`); the user's close and the compaction's list, no turn |
 | a failure | `⚠ failed` note |
 | a turn or agent run resumed | restart system input in the transcript and the note the chat gets before the reply |
 | a turn that could not resume | ledger note to its chat; log for web/task keys |

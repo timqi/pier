@@ -8,7 +8,6 @@ import { MODEL_TIERS, type AgentFactory, type BackgroundRun, type LedgerRun, typ
 import { ChatCommandRefused, ItemNotFound, type MainChain } from "../core/chain.js";
 import type { Chains } from "../core/chains.js";
 import type { EventHub } from "../core/hub.js";
-import { userLanguage, withLanguage } from "../core/identity.js";
 import type { Router } from "../core/router.js";
 import { logger } from "../log.js";
 import { AgentTaskRunner, type Restart } from "./agent.js";
@@ -16,7 +15,7 @@ import { DESIGN_FINAL, ledgerRun, LEAD_TURN, MILESTONE, NOTIFY, runModel, settle
 import type { Milestone } from "./outbox.js";
 import { TaskDefinitions, requiredString } from "./definitions.js";
 import { TaskExecution } from "./execution.js";
-import { expectations, HISTORY_MS, kindOf, lateLine, lateNote, lateness, type Expected, type Lateness } from "./expected.js";
+import { expectations, HISTORY_MS, kindOf } from "./expected.js";
 import { TaskGoals, type Worktree } from "./goals.js";
 import { TaskGroups } from "./groups.js";
 import { assertNotReplaced, planHandoff, type Handoff } from "./handoff.js";
@@ -48,9 +47,8 @@ type Waiter = (run: TaskRun) => void;
 
 const TIER_ORDER: StatsRow["tier"][] = [...MODEL_TIERS, "named"];
 
-/** How often the kinds' history is read again, and how often running runs are checked against it. */
+/** How often the kinds' history is read again. */
 const EXPECTED_TTL_MS = 10 * 60_000;
-const LATE_SWEEP_MS = 60_000;
 
 /** Never a shell; a failure throws the tool's own first line, `git <args>: …` or `wt: …`. */
 const exec = (tool: "git" | "wt", cwd: string, args: string[]): Promise<string> => new Promise((done, reject) => {
@@ -144,12 +142,8 @@ export class TaskService {
   private readonly closedMidTurn = new Map<string, { key: string; runIds: string[] }[]>();
   /** Per chain, the last note on the head's markers: the same note again opens no turn. In memory only. */
   private readonly lastNote = new Map<string, string>();
-  private readonly agent: AgentTaskRunner;
-  /** The kinds' expected times (expected.ts) and when they were read. */
-  private expected: { at: number; kinds: Map<string, Expected> } | null = null;
-  /** Per running run a head launched, what its head was told it is: each reason once. In memory only: a restart may tell again. */
-  private readonly toldLate = new Map<string, Set<Lateness["why"]>>();
-  private lateSweptAt = 0;
+  /** The kinds' usual times (expected.ts) and when they were read. */
+  private expected: { at: number; kinds: Map<string, number> } | null = null;
   /** Seams a test replaces: git and wt are never run by one. */
   worktree = worktree;
   addWorktree = addWorktree;
@@ -200,8 +194,8 @@ export class TaskService {
       }),
       startMember: (run) => this.runs.start(run),
     }, (group) => this.hub.emitWorkspace({ type: "task-group-changed", groupId: group.id }), unreachable, headOf, this.milestone);
-    this.agent = new AgentTaskRunner(factory, router, store, this.messages, (run) => this.changed(run));
-    this.execution = new TaskExecution(store, this.definitions, this.callbacks, this.agent, {
+    const agent = new AgentTaskRunner(factory, router, store, this.messages, (run) => this.changed(run));
+    this.execution = new TaskExecution(store, this.definitions, this.callbacks, agent, {
       runChild: (taskId, parent) => this.run(taskId, parent.input, "task", parent.id, {
         invokedBySessionId: parent.invokedBySessionId,
         sourceSessionId: parent.sourceSessionId,
@@ -559,7 +553,7 @@ export class TaskService {
     const kinds = this.expectedKinds(Date.now());
     const each = openItems(this.store, this.router, rows.map((c) => ({
       id: c.id, members: this.instance.continuous.members(c.id).map((m) => m.sessionId), named: { id: c.id, name: c.name, archived: c.archivedAt !== null },
-    })), (run) => kinds.get(kindOf(run))?.p50).map(({ chain, items, unlisted }) => ({ items: items.map((i) => ({ ...i, chain: chain.named })), unlisted }));
+    })), (run) => kinds.get(kindOf(run))).map(({ chain, items, unlisted }) => ({ items: items.map((i) => ({ ...i, chain: chain.named })), unlisted }));
     return { items: each.flatMap((o) => o.items), unlisted: each.flatMap((o) => o.unlisted) };
   }
 
@@ -820,7 +814,6 @@ export class TaskService {
       this.sweep("run callbacks", () => this.callbacks.recover(now));
       this.sweep("group callbacks", () => this.groups.recover(now));
       this.sweep("messages", () => this.messages.retryUndelivered(now));
-      this.sweep("late runs", () => this.lateRuns(now));
     } finally {
       this.ticking = false;
     }
@@ -833,51 +826,11 @@ export class TaskService {
     this.router.reportTo(sessionId, `${what} could not be delivered — ${why}`);
   }
 
-  private expectedKinds(now: number): Map<string, Expected> {
+  private expectedKinds(now: number): Map<string, number> {
     if (!this.expected || now - this.expected.at >= EXPECTED_TTL_MS) {
       this.expected = { at: now, kinds: expectations(this.store.runDurations(now - HISTORY_MS)) };
     }
     return this.expected.kinds;
-  }
-
-  /** Each head is told, in one note per sweep, of the running agent runs it launched that went past twice their kind's
-   *  90th percentile, and 5 minutes beyond it, or quiet (expected.ts), each reason once per run; a lead's worker is its lead's head's, the lead's run being the item's. */
-  private lateRuns(now: number): void {
-    if (now - this.lateSweptAt < LATE_SWEEP_MS) return;
-    this.lateSweptAt = now;
-    const running = this.store.inFlightRuns().filter((r) => r.state === "running" && r.context.definition.action.type === "agent");
-    for (const id of this.toldLate.keys()) if (!running.some((r) => r.id === id)) this.toldLate.delete(id);
-    const kinds = this.expectedKinds(now);
-    const notes = new Map<string, string[]>();
-    for (const run of running) {
-      const owner = this.store.getRun(this.store.itemRun(run.id)) ?? run;
-      const head = owner.invokedBySessionId === null ? null : this.headOf(owner.invokedBySessionId);
-      if (head === null || !this.instance.continuous.isHead(head)) continue;
-      const expected = kinds.get(kindOf(run));
-      const quiet = this.agent.quietSince(run.id);
-      const told = this.toldLate.get(run.id) ?? new Set<Lateness["why"]>();
-      const reasons = lateness(run, expected, quiet, now).filter((r) => !told.has(r.why));
-      if (!reasons.length) continue;
-      this.toldLate.set(run.id, new Set([...told, ...reasons.map((r) => r.why)]));
-      notes.set(head, [...(notes.get(head) ?? []), lateLine(run, reasons, now)]);
-    }
-    for (const [head, lines] of notes) void this.tellHead(head, lateNote(lines));
-  }
-
-  /** A note that opens a head turn, attached first as a callback's is: the user hears it only from that turn. */
-  private async tellHead(headId: string, note: string): Promise<void> {
-    const failed = (err: unknown): void => {
-      log.warn(`late runs: the note to head ${headId} could not reach it`, err);
-      this.router.reportTo(headId, `late runs: the note to the head could not reach it: ${String(err)}`);
-    };
-    try {
-      const session = await this.router.ensure({ channelId: "task", conversationId: headId });
-      const text = withLanguage(userLanguage(await session.history()), note);
-      // Not awaited: `systemInput` settles with the head's whole turn.
-      session.systemInput(text, { kind: "open-items", turn: true }, "followUp").catch(failed);
-    } catch (err) {
-      failed(err);
-    }
   }
 
   /** Isolated: one sweep throwing on every pass must not starve the others. */
