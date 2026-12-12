@@ -2,7 +2,7 @@
 
 侧边栏 Items / Sessions 两段的交互设计：现状的测量、丢掉了什么、定下的行为。分支 `sidebar-items-ux`。`native/` 不动。
 
-状态：**定稿**（用户确认）。待构建。
+状态：**已构建**（分支 `sidebar-items-ux`）。
 
 ## 现状（实测）
 
@@ -111,7 +111,7 @@
 - `src/web/ui/open-items.ts`：`paintDot` 换成按状态画标记；行加时间与头像位；`Running` 兜底词；菜单首项。
 - `src/web/ui/drawer.ts`：`listed()` 去置顶；按 key 算时间；头部的 `N need you`；lead 的紧急度；分钟重画。
 - `src/web/ui/style.css`：标记、状态行恒在、时间、头像、吸顶头部；删 `.topic-dot[data-state]` 三条与 `.open-item-chain` 的 pill。
-- `src/web/ui/topics.ts`：`topicColour` 只剩聊天 tag 用。
+- `src/web/ui/topics.ts`：不动；`topicColour` 只剩聊天 tag 与 item view 标题点用。
 - 无 seam 变更：`OpenItemPresentation`、`OpenItems`、`core/open-items.ts` 的 `LABELS` 都不动。
 - 文档：`docs/design/03-web-workbench.md`（§Sidebar、行、lead 各段）、`docs/design/06-ui-ux.md`（Status rows、话题色一句）、`docs/design/10-continuous-session.md` §Open items 里「waiting 置顶」的表述。
 - 测试：`drawer.test.ts` 的两条不变量、lead 的紧急度、`N need you` 的循环；`open-items` 的标记与兜底词。
@@ -130,4 +130,7 @@
 - 桌面 / 手机对比：`/home/qiqi/.pier/artifacts/2026-12-12-sidebar-items-ux-desktop.png`、`/home/qiqi/.pier/artifacts/2026-12-12-sidebar-items-ux-phone.png`
 - 各选项并排（用户据此选定）：`/home/qiqi/.pier/artifacts/2026-12-12-sidebar-items-ux-variants.png`
 - 原型（不是实现，仅供参照）：`/home/qiqi/.pier/workspace/scratch/sidebar-ux/prototype.patch`，harness `cur/src/web/ui/harness.ts`，量测脚本 `run.mjs`，同目录。
-- 未验证：Safari / iOS、暗色主题、屏幕阅读器、真实实例上的数据；「不稳定」的体感只由上面的重放代表，没有在线上实例录到。emoji 头像在 14 px 下偏淡（Pier ⚓、Fitness 🏋），落地时需在截图里确认可辨。
+- 构建后：重放 12 步，1280×800 细指针与 390×844 粗指针每步挪动 0 行、变高 0 行（构建前桌面最多挪 6 行、5 步重排）；截图 `/home/qiqi/.pier/artifacts/2026-12-13-sidebar-items-ux-{before,after}-{desktop,phone}[-dark].png`、头像特写 `…-{before,after}-faces.png`、菜单 `…-after-menu.png`。
+- emoji 头像：去掉圆底、字形撑满 14 px，单色绘制时用墨色；尺寸不变、无 pill。
+- 已验证（仅 Chromium 无头与其移动端模拟）：暗色主题截图；lead 聚焦最急的行；`N need you` 在等你的行间循环；方向键遍历与构建前一致；悬停时标题不动、⋯ 盖住头像与时间；粗指针下行、⋯、`N need you`、lead 均为 44 px。
+- 未验证：Safari / iOS 真机、屏幕阅读器朗读、真实实例上的数据；「不稳定」的体感只由上面的重放代表，没有在线上实例录到。

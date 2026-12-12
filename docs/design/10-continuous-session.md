@@ -406,7 +406,7 @@ other thread it is prose. `chatCommand` returns `{ command, args }`.
   in, from the same reason: a design lead not reported final → its session; a
   stage's `waiting on you` or a goal's `decision`/`cap` → absent, the chat.
 - Only `waiting on you` asks anything of the user (`waitsOnYou`,
-  `core/reply.ts`): `/status`'s first group, the sidebar's first rows; a finished worker's outcome is read from its lead's run, not its own.
+  `core/reply.ts`): `/status`'s first group, the sidebar's amber marks and `N need you`; a finished worker's outcome is read from its lead's run, not its own.
 - An item is keyed by `problem` in the user's words; `stage` holds concrete phase, question and valid authorization, omitting ledger-derived run state, time and review rounds; only work in flight or waiting on the user's decision now belongs here, with backlog in MEMORY.md.
 - A goal root's goal is read from the ledger (`TaskStore.goalOf`,
   by the run's session), never from the stage; a run queued in that session
@@ -426,7 +426,7 @@ other thread it is prose. `chatCommand` returns `{ command, args }`.
 - A single queued/running run reads `elapsed <age>` from queuedAt, none when it was queued within a minute of the item's opening or reads its `open <age>`, which stands for both; an ended run reads `<state> <age> ago`, replaced while its goal is live by the goal's wording and `elapsed <age>` from the goal's creation (`review 1/1 · elapsed 40m`); a waiting item whose newest run ended reads none, its `<wait>` (`2h`, the age since that run ended) on the second line instead; multiple runs read `N runs · <newest run's time>`.
 - An item whose newest run is queued or running, or whose lead's workers run, carries `usually ~<age>` (`expected`), in the web row's tooltip and after the metadata in text and IM: that run kind's median queue-to-finish over the last 30 days (`OpenRun.usual`, tasks/expected.ts); a lead's is its tree's oldest live run's that has one. A kind is the launch tier and role — `lead`, `review` (a goal's fresh run), else `worker` — plus `follow-up` for a run on an existing session, from succeeded runs a session launched; a kind with fewer than 10 has none.
 - On the web an item's row carries its run tree (`tree`, `TaskStore.treeCounts`): every run of its
-  sessions and every run they launched, its running and queued ones the row's `N active` and what keeps its dot's sky ring ([03 §Bar and rows](03-web-workbench.md#bar-and-rows-session-headerts-drawerts)), the total in the tooltip; a run with no session counts as itself, and a run two of its sessions hold counts once. A stored `/status` or open-items note snapshot keeps the counts.
+  sessions and every run they launched, its running and queued ones the row's `N active` ([03 §Bar and rows](03-web-workbench.md#bar-and-rows-session-headerts-drawerts)), the total in the tooltip; a run with no session counts as itself, and a run two of its sessions hold counts once. A stored `/status` or open-items note snapshot keeps the counts.
 - An item reads `open <age>` from its first `<open>` (`opened_at`), kept across stage updates, and a rename (the earlier of the two), started again by a reopen; it leads the metadata line in text and IM, and is in the row's tooltip on the web. A row written before the record takes its earliest run's queue time, else reads none.
 - Goal wording names review/fix progress, clean review, findings at the cap, decisions, failure and legacy merge; nonempty decision/failure reasons wrap, initial work adds no redundant review label, and worker metadata names only running, failed and interrupted workers.
 - `openItemsStatus` returns compact `text`, a `seed` and a version-1 presentation `snapshot`, all from one read; no items yields `Nothing open.`.
@@ -439,7 +439,7 @@ other thread it is prose. `chatCommand` returns `{ command, args }`.
   carrying `sessions`, run id → session id, and optional `statusSnapshot` with fixed display text and targets; replay validates the snapshot, ignoring keys it does not read, and logs a malformed one, retaining original text and a visible fallback notice. Old commands keep their text and uniquely resolvable run links; any
   other text, `/tmp is full` included, is a message.
 - Surfaces: the `/status` card, and the web sidebar's Items and Sessions, which the bar's
-  lead opens — the same statuses as rows, `waiting on you` first in one list (`GET /api/continuous/open`),
+  lead opens — the same statuses as rows, in the server's order, chains by creation and their items by opening, a status change moving none (`GET /api/continuous/open`),
   [03 §Bar and rows](03-web-workbench.md#bar-and-rows-session-headerts-drawerts).
 
 ## Chat commands

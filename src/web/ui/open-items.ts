@@ -1,6 +1,6 @@
 // The open-item row used by the sidebar, its lead in the bar and fixed command cards.
 
-import { Ellipsis } from "lucide";
+import { Check, CircleAlert, Ellipsis, X, type IconNode } from "lucide";
 import { openItemDestination, openItemGroups, UNMATCHED_DONE } from "../../core/open-items.js";
 import { waitsOnYou } from "../../core/reply.js";
 import type { OpenItemPresentation, OpenItemsSnapshot, OpenItemTarget } from "../../core/types.js";
@@ -8,7 +8,6 @@ import { h, onHold } from "./dom.js";
 import { icon } from "./icons.js";
 import { closeMenu, openMenu, type MenuItem } from "./menu.js";
 import { eatNextClick } from "./row-gestures.js";
-import { topicColour } from "./topics.js";
 
 interface Actions {
   openItem: (target: OpenItemTarget) => void;
@@ -17,8 +16,10 @@ interface Actions {
   /** A live row's (the sidebar's), giving an item row its ⋯: the menu's Item view, Mark done — which stops its runs
    *  too — and Stop, the item's queued and running runs, a lead's with its workers. */
   menu?: { view: (problem: string) => void; markDone?: (item: OpenItemPresentation) => void; stop?: (item: OpenItemPresentation) => void };
-  /** The sidebar's: the bot an item row belongs to, its chip in the bot's ramp. */
-  tag?: { label: string; accent?: string; face: HTMLElement };
+  /** The sidebar's, with more than one bot: the bot an item row belongs to, its face beside the title, its name the face's tooltip. */
+  bot?: { name: string; face: HTMLElement };
+  /** The sidebar's: how long the row has been in its status, `12m`; a card's rows are a snapshot and have none. */
+  time?: string;
   /** An archived chain's row: unarchive it and open the item there. */
   reopen?: () => void;
 }
@@ -30,12 +31,16 @@ const statusWord = (item: OpenItemPresentation): string => (item.statusLabel || 
 export const stageLine = (item: OpenItemPresentation): string =>
   [statusWord(item), item.stage].filter(Boolean).join(" · ");
 
-/** The stage as one short phrase, the row's line under its title: a wait's place and age leave
- *  (the tooltip keeps them) and the first clause stays, a question with its mark. */
-export function stagePhrase(item: OpenItemPresentation): string {
+/** The stage without a wait's place and age, which the tooltip and the row's time say. */
+function stageOf(item: OpenItemPresentation): string {
   const parts = item.stage.split(" · ");
   while (waitsOnYou(item.status) && /^(?:in the design session|<1m|\d+[mhd])$/.test(parts[0] ?? "")) parts.shift();
-  const rest = parts.join(" · ");
+  return parts.join(" · ");
+}
+
+/** The stage as one short phrase, the row's line under its title: the first clause stays, a question with its mark. */
+export function stagePhrase(item: OpenItemPresentation): string {
+  const rest = stageOf(item);
   const cut = /(?<=[?？!！])|[。；，;]|[.,](?=\s)/.exec(rest);
   return (cut?.index ? rest.slice(0, cut.index) : rest) || (item.waitsIn ? "in the design session" : "");
 }
@@ -44,20 +49,22 @@ export function stagePhrase(item: OpenItemPresentation): string {
  *  runs, what a Stop cancels. */
 export const liveRuns = (item: OpenItemPresentation): number => (item.tree?.running ?? 0) + (item.tree?.queued ?? 0);
 
-/** The status and that count in words: the dot's tooltip, the row's `aria-label`. */
+/** The status and that count in words: the mark's tooltip, the row's `aria-label`. */
 const stateWords = (item: OpenItemPresentation): string =>
   [statusWord(item), liveRuns(item) ? `${liveRuns(item)} active` : ""].filter(Boolean).join(" · ");
 
-/** A row's topic dot, the bar's lead's too: filled in the topic's colour, its state a still ring in the status colours —
- *  sky while a run is in flight, amber while it waits on you, red once its run failed with none left, none otherwise. */
-export function paintDot(dot: HTMLElement, item: OpenItemPresentation): void {
-  const state = waitsOnYou(item.status) ? "waiting"
-    : liveRuns(item) || item.status === "running" || item.status === "queued" ? "active"
-    : item.status === "stopped" ? "failed" : null;
-  dot.classList.add("topic-dot");
-  dot.style.background = item.key.startsWith("item:") ? topicColour(item.problem) : "var(--color-neutral-400)";
-  if (state) dot.dataset.state = state;
-  else delete dot.dataset.state;
+/** The word a running row with no stage says, so its status line is never empty. */
+const RUNNING = "Running";
+
+const GLYPHS: Partial<Record<OpenItemPresentation["status"], IconNode>> = { "waiting on you": CircleAlert, "wrapping up": Check, stopped: X };
+
+/** A row's status mark, the bar's lead's too: one shape per status, so it reads without its colour (style.css `.item-mark`). */
+export function paintMark(mark: HTMLElement, item: OpenItemPresentation): void {
+  mark.classList.add("item-mark");
+  if (mark.dataset.status === item.status) return;
+  mark.dataset.status = item.status;
+  const glyph = GLYPHS[item.status];
+  mark.replaceChildren(glyph ? icon(glyph) : h("span", "item-mark-dot"));
 }
 
 const OPENS_SESSION = "Opens its session";
@@ -73,16 +80,17 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
     updates.get(existing)!(p, actions);
     return existing;
   }
-  const dot = h("span", "open-item-dot h-2 w-2 flex-none rounded-full");
+  const mark = h("span", "item-mark");
   const title = h("span", "open-item-title min-w-0 flex-1 text-sm text-neutral-900");
-  const tag = chainChip();
+  const face = h("span", "open-item-bot");
   const word = h("span", "open-item-state flex-none font-medium");
-  const phrase = h("span", "open-item-phrase min-w-0 text-neutral-600");
+  const phrase = h("span", "open-item-phrase min-w-0 flex-1 text-neutral-600");
+  const time = h("span", "open-item-time flex-none tabular-nums text-neutral-500");
   const reopen = h("button", "open-item-reopen cursor-pointer text-xs text-indigo-700 hover:underline", "Open its bot");
   reopen.setAttribute("type", "button");
-  const main = h("button", "session-open flex w-full min-w-0 items-start gap-2 text-left", dot,
-    h("span", "open-item-text min-w-0 flex-1", h("span", "flex items-start gap-1.5", title, tag),
-      h("span", "open-item-line flex min-w-0 items-baseline text-xs", word, phrase)));
+  const main = h("button", "session-open flex w-full min-w-0 items-start gap-2 text-left", mark,
+    h("span", "open-item-text min-w-0 flex-1", h("span", "flex items-start gap-1.5", title, face),
+      h("span", "open-item-line flex min-w-0 items-baseline text-xs", word, phrase, time)));
   main.setAttribute("type", "button");
   const column = h("div", "min-w-0 flex-1", main);
   const li = h("li", "open-item", column);
@@ -94,11 +102,13 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
   }
   updates.set(li, (item, a) => {
     li.dataset.rowKey = item.key;
+    li.dataset.status = item.status;
     title.textContent = item.title;
-    // A grouped card's `Waiting on you` head already says it, as IM's does.
-    word.textContent = a.grouped && waitsOnYou(item.status) ? "" : item.statusLabel;
-    word.dataset.status = item.status;
     phrase.textContent = stagePhrase(item);
+    // Never empty, so no status change moves the rows under it. A grouped card's `Waiting on you` head already says it, as IM's does.
+    word.textContent = a.grouped && waitsOnYou(item.status) && phrase.textContent ? "" : item.statusLabel || (phrase.textContent ? "" : RUNNING);
+    word.dataset.status = item.status;
+    time.textContent = a.time ?? "";
     const to = openItemDestination(item);
     const leaves = !!to.session && to.session !== a.currentId;
     // The title, the status word and the stage's phrase; the head's full wording, the usual time, the metadata, the age and the
@@ -107,23 +117,24 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
       [item.age, ...item.metadata, item.tree && treeWords(item)].filter(Boolean).join(" · "), leaves ? OPENS_SESSION : ""];
     if (full.some(Boolean)) main.title = full.filter(Boolean).join("\n");
     else main.removeAttribute("title");
-    tag.replaceChildren(...(a.tag ? [a.tag.face, h("span", "open-item-chain-name", a.tag.label)] : []));
-    if (a.tag?.accent) tag.dataset.accent = a.tag.accent;
-    else delete tag.dataset.accent;
-    tag.classList.toggle("hidden", !a.tag);
+    face.replaceChildren(...(a.bot ? [a.bot.face] : []));
+    face.title = a.bot?.name ?? "";
     // In the row only when it has somewhere to go: a row is one control otherwise.
     if (!a.reopen) reopen.remove();
     else if (reopen.parentElement !== column) column.append(reopen);
     reopen.onclick = a.reopen ?? null;
-    paintDot(dot, item);
-    dot.title = a.grouped ? statusWord(item) : stateWords(item);
-    main.setAttribute("aria-label", [item.title, stateWords(item), item.expected ?? "", leaves ? OPENS_SESSION.toLowerCase() : ""].filter(Boolean).join(" · "));
+    const was = mark.dataset.status;
+    paintMark(mark, item);
+    // A row's one motion: its mark comes in on the render it starts waiting on you, never on its first.
+    mark.toggleAttribute("data-enter", !!was && was !== item.status && waitsOnYou(item.status));
+    mark.title = a.grouped ? statusWord(item) : stateWords(item);
+    main.setAttribute("aria-label", [item.title, stateWords(item), a.bot?.name ?? "", item.expected ?? "", leaves ? OPENS_SESSION.toLowerCase() : ""].filter(Boolean).join(" · "));
     if (to.session && to.session === a.currentId) main.setAttribute("aria-current", "page");
     else main.removeAttribute("aria-current");
     main.onclick = () => a.openItem(item);
     if (more) {
       more.setAttribute("aria-label", `Actions for ${item.title}`);
-      more.onclick = () => a.menu && openMenu(more, itemMenu(item, a.menu), item.title);
+      more.onclick = () => a.menu && openMenu(more, itemMenu(item, a.menu, a.time), item.title);
     }
   });
   updates.get(li)!(p, actions);
@@ -148,10 +159,12 @@ function rowMenu(main: HTMLElement, more: HTMLElement): void {
 
 const runsWord = (n: number): string => `${n} run${n === 1 ? "" : "s"}`;
 
-/** A live item row's menu: the item's conversation, Mark done, and Stop, offered while any of its runs runs or waits queued. */
-function itemMenu(item: OpenItemPresentation, a: NonNullable<Actions["menu"]>): MenuItem[] {
+/** A live item row's menu: its whole status line, read there on a phone that has no tooltip, then the item's conversation,
+ *  Mark done, and Stop, offered while any of its runs runs or waits queued. */
+function itemMenu(item: OpenItemPresentation, a: NonNullable<Actions["menu"]>, time?: string): MenuItem[] {
   const live = liveRuns(item);
   return [
+    { label: [item.statusLabel || RUNNING, stageOf(item)].filter(Boolean).join(" · "), ...(time ? { hint: time } : {}), disabled: true, onSelect: () => {} },
     { label: "Item view", hint: "its conversation", onSelect: () => { closeMenu(); a.view(item.problem); } },
     ...(a.markDone ? [{ label: "Mark done", ...(live ? { hint: `stops ${runsWord(live)}` } : {}), onSelect: () => { closeMenu(); a.markDone?.(item); } }] : []),
     ...(a.stop ? [{ label: "Stop\u2026", hint: live ? `${live} active` : "nothing active", disabled: !live, separatorBefore: true,
@@ -165,10 +178,6 @@ function moreButton(): HTMLElement {
   b.setAttribute("aria-haspopup", "menu");
   return b;
 }
-
-/** A row's chain, where a lead's phase sits on its own row (drawer.ts `phaseTag`). */
-const chainChip = (): HTMLElement =>
-  h("span", "open-item-chain hidden flex-none rounded px-1 text-[0.6875rem] font-medium leading-4 mt-0.5");
 
 export function openItemsCard(snapshot: OpenItemsSnapshot, actions: Actions): HTMLElement {
   const content = h("div", "open-items-card");

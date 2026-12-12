@@ -227,7 +227,8 @@ function menuItem(item: MenuItem): HTMLElement {
       isSheet() ? "min-h-12 py-3" : "min-h-10 py-2 pointer-coarse:min-h-11"
     }`,
     ...(item.checked === undefined ? [] : [icon(Check, `h-3 w-3 text-indigo-600 ${item.checked ? "" : "invisible"}`)]),
-    h("span", "min-w-0 truncate", item.label),
+    // A disabled entry is read, not picked: its label wraps whole.
+    h("span", item.disabled ? "min-w-0" : "min-w-0 truncate", item.label),
   );
   const hintText = item.hint ?? item.chord;
   if (hintText) {

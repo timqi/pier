@@ -1,6 +1,6 @@
 // What needs you and what is running: the sidebar's Items and Sessions sections —
 // the open items, then the live sessions no item holds, one row each — counted in the
-// bar by the lead, the most urgent row's status glyph, which opens the sidebar on it.
+// bar by the lead, the most urgent row's status mark, which opens the sidebar on it.
 
 import { refused } from "./api.js";
 import { botFace, closeSidebar, openSidebar, sidebarDocked, sidebarReady } from "./chains.js";
@@ -8,8 +8,8 @@ import { $, agoLabel, h } from "./dom.js";
 import { closeMenu } from "./menu.js";
 import { setUnreadBadge } from "./notifications.js";
 import { chord, modalOpen } from "./shortcut.js";
-import { openItemPresentation } from "../../core/open-items.js";
-import { liveRuns, openItemRow, paintDot, stageLine } from "./open-items.js";
+import { openItemPresentation, since } from "../../core/open-items.js";
+import { liveRuns, openItemRow, paintMark, stageLine } from "./open-items.js";
 import { waitsOnYou } from "../../core/reply.js";
 import type { ChainMember, LeadPhase, OpenItemPresentation, OpenItemTarget, SessionState } from "../../core/types.js";
 import type { OpenItem, OpenItems, OpenRun } from "../../tasks/types.js";
@@ -174,13 +174,25 @@ const itemKey = (problem: string, chain?: string): string => `item:${chain ? `${
 
 const itemRow = (i: OpenItem, now: number): OpenItemPresentation => openItemPresentation(i, now, itemKey(i.problem, i.chain?.id));
 
-/** Every item row wears its bot's chip, `· archived` when it is, so a switch of the pane changes no row. */
-function chainTag(chain: OpenItem["chain"]): { label: string; accent?: string; face: HTMLElement } | undefined {
-  if (!chain) return undefined;
+/** Every item row wears its bot's face, its name `· archived` when it is, so a switch of the pane changes no row; with one bot, none does. */
+function botOf(chain: OpenItem["chain"]): { name: string; face: HTMLElement } | undefined {
+  if (!chain || deps.chains().length < 2) return undefined;
   const bot = deps.chains().find((c) => c.id === chain.id);
-  const accent = bot?.accent;
-  return { label: chain.archived ? `${chain.name} · archived` : chain.name, accent, face: botFace({ name: chain.name, accent, glyph: bot?.glyph }) };
+  return { name: chain.archived ? `${chain.name} · archived` : chain.name, face: botFace({ name: chain.name, accent: bot?.accent, glyph: bot?.glyph }) };
 }
+
+/** Since when an item has been in its status: its newest run's queueing while that run is live, its end once over;
+ *  with no run, the item's opening. */
+function itemSince(i: OpenItem): number | undefined {
+  const newest = i.runs.reduce<OpenRun | undefined>((a, r) => (!a || r.queuedAt > a.queuedAt ? r : a), undefined);
+  if (!newest?.queuedAt) return i.openedAt; // a run gone from the ledger is queued at 0
+  return newest.state === "queued" || newest.state === "running" ? newest.queuedAt : newest.finishedAt ?? newest.queuedAt;
+}
+
+/** Most urgent first: the row the bar's lead wears, and where it and ⌘⇧P land; a tie goes to the row listed first. */
+const URGENCY: RowStatus[] = ["waiting on you", "stopped", "running", "queued", "wrapping up"];
+const mostUrgent = (rows: OpenItemPresentation[]): OpenItemPresentation | undefined =>
+  rows.reduce<OpenItemPresentation | undefined>((a, p) => (!a || URGENCY.indexOf(p.status) < URGENCY.indexOf(a.status) ? p : a), undefined);
 
 function unlistedRow(r: OpenRun, now: number): OpenItemPresentation {
   return { ...openItemPresentation({ problem: r.name, title: r.title, stage: "", runs: [r], status: r.state === "queued" ? "queued" : "running" }, now, `run:${r.runId}`), direct: true };
@@ -195,14 +207,14 @@ const pending = new Map<string, { problem: string; chain: string; timer: ReturnT
 const UNDO_MS = 5000;
 /** In place of a row whose Close waits: Undo is the only control, the row's key kept so focus and search find it. */
 const undoNodes = new Map<string, HTMLElement>();
-/** A render's rows in order, and the chain of each item row by key. */
-interface Listed { ordered: OpenItemPresentation[]; chainOf: Map<string, OpenItem["chain"]> }
+/** A render's rows in order, the chain of each item row and how long each row has been in its status, by key. */
+interface Listed { ordered: OpenItemPresentation[]; chainOf: Map<string, OpenItem["chain"]>; times: Map<string, string> }
 /** Where `key`'s row stands in the Items list while the focus is inside it, else -1. */
 const focusedRow = (key: string): number =>
   [...railList.children].findIndex((li) => (li as HTMLElement).dataset.rowKey === key && li.contains(document.activeElement));
 
 /** Items keep their own identity even when they hold the same session; only independent sessions deduplicate.
- *  Waiting on you first, every chain's; then the rest, in the server's order, whichever chain the pane shows. */
+ *  In the server's order, whichever chain the pane shows: a row's status never moves it. */
 function listed(now: number): Listed & { sessions: SessionInfo[]; dropped: string[] } {
   const open = deps.open() ?? { items: [], unlisted: [] };
   const held = new Set([...open.items.flatMap((i) => i.runs), ...open.unlisted].flatMap((r) => (r.targetSessionId ? [r.targetSessionId] : [])));
@@ -212,7 +224,13 @@ function listed(now: number): Listed & { sessions: SessionInfo[]; dropped: strin
   // Its item left the list while its Undo showed, closed elsewhere: nothing is left to close.
   const dropped = [...pending.keys()].filter((key) => !chainOf.has(key));
   for (const key of dropped) { clearTimeout(pending.get(key)!.timer); pending.delete(key); }
-  const all = [
+  const time = (at: number | undefined): string => at === undefined ? "" : since(at, now);
+  const times = new Map([
+    ...open.items.map((i): [string, string] => [itemKey(i.problem, i.chain?.id), time(itemSince(i))]),
+    ...open.unlisted.map((r): [string, string] => [`run:${r.runId}`, time(r.queuedAt)]),
+    ...sessions.map((s): [string, string] => [`session:${s.id}`, time(lastActive(s))]),
+  ]);
+  const ordered = [
     ...open.items.map((i) => itemRow(i, now)).filter((p) => !closing.has(p.key)),
     ...open.unlisted.map((r) => unlistedRow(r, now)),
     ...sessions.flatMap((s) => {
@@ -220,13 +238,12 @@ function listed(now: number): Listed & { sessions: SessionInfo[]; dropped: strin
       return mark && !held.has(s.id) ? [sessionRow(s, mark)] : [];
     }),
   ];
-  const waits = (r: OpenItemPresentation): boolean => waitsOnYou(r.status);
-  return { ordered: [...all.filter(waits), ...all.filter((r) => !waits(r))], chainOf, sessions, dropped };
+  return { ordered, chainOf, times, sessions, dropped };
 }
 
 /** The row nodes for `ordered`, reused by key; a node whose row left is dropped. Item rows first,
  *  then `loose`, the rows no item holds — unlisted runs and independent sessions — under their own head. */
-function rowsOf({ ordered, chainOf }: Listed): { items: HTMLElement[]; loose: HTMLElement[] } {
+function rowsOf({ ordered, chainOf, times }: Listed): { items: HTMLElement[]; loose: HTMLElement[] } {
   const keys = new Set(ordered.map((p) => p.key));
   for (const [key, node] of rowNodes) if (!keys.has(key)) { node.remove(); rowNodes.delete(key); }
   for (const [key, node] of undoNodes) if (!pending.has(key)) { node.remove(); undoNodes.delete(key); }
@@ -239,7 +256,8 @@ function rowsOf({ ordered, chainOf }: Listed): { items: HTMLElement[]; loose: HT
       menu: { view: (problem) => toView(problem, chain?.id),
         ...(chain ? { markDone: (item: OpenItemPresentation) => closeItem(item, chain.id),
           stop: (item: OpenItemPresentation) => void stopItem(item, chain.id) } : {}) },
-      tag: chainTag(chain),
+      bot: botOf(chain),
+      time: times.get(p.key),
       ...(chain?.archived ? { reopen: () => { leave(); deps.reopen(chain.id, p.problem); } } : {}),
     }, rowNodes.get(p.key));
     rowNodes.set(p.key, node);
@@ -269,8 +287,18 @@ function undoRow(p: OpenItemPresentation): HTMLElement {
 let ordered: OpenItemPresentation[] = [];
 /** The sidebar's Items section (index.html): its head and its list, filled by every render, on screen or not. */
 const railItems = $("#rail-items");
-const railHead = h("p", "rail-head", "Items");
-railHead.id = "rail-items-head"; // the section's `aria-labelledby`
+const railHeadLabel = h("span", "", "Items");
+railHeadLabel.id = "rail-items-head"; // the section's `aria-labelledby`
+/** `N need you`: each press takes the focus to the next item row waiting on you, round to the first. */
+const railNeed = h("button", "rail-need");
+railNeed.setAttribute("type", "button");
+railNeed.onclick = () => {
+  const waiting = ordered.filter((p) => !p.direct && waitsOnYou(p.status)).map((p) => rowNodes.get(p.key)?.querySelector<HTMLElement>(".session-open"));
+  const to = waiting[(waiting.indexOf(document.activeElement as HTMLElement) + 1) % waiting.length];
+  if (to) reveal(to).focus({ preventScroll: true });
+};
+/** Sticky over the rows, so `N need you` stays in reach when the bots scroll away. */
+const railHead = h("p", "rail-head", railHeadLabel, railNeed);
 const railList = h("ul", "");
 railList.dataset.list = ""; // the arrows' walk, by section (chains.ts)
 const railEmpty = h("p", "rail-empty", "Nothing open");
@@ -288,7 +316,7 @@ let railError: HTMLElement | null = null;
 /** Short-circuit: a rebuild replaces every node, and
  *  one landing between mousedown and mouseup swallows the click. */
 const renderKey = (): string =>
-  `${[...closing].join("\0")}\n${[...pending.keys()].join("\0")}\n${deps.currentId() ?? ""}\n${JSON.stringify(deps.chain())}\n${JSON.stringify(deps.chains())}\n${sidebarReady()}${deps.listFailed()}\n${JSON.stringify(deps.sessions())}\n${JSON.stringify(deps.open())}`;
+  `${Math.floor(Date.now() / 60_000)}\n${[...closing].join("\0")}\n${[...pending.keys()].join("\0")}\n${deps.currentId() ?? ""}\n${JSON.stringify(deps.chain())}\n${JSON.stringify(deps.chains())}\n${sidebarReady()}${deps.listFailed()}\n${JSON.stringify(deps.sessions())}\n${JSON.stringify(deps.open())}`;
 
 let drawn = "";
 
@@ -329,7 +357,10 @@ const standing = (error: HTMLElement | null): HTMLElement | null =>
 /** `Items · N` over the item rows, or `Nothing open`; `Sessions · M` over the loose rows, hidden with none. */
 function fillRail(): void {
   const items = ordered.filter((p) => !p.direct).length;
-  railHead.textContent = items ? `Items \u00b7 ${items}` : "Items";
+  const need = ordered.filter((p) => !p.direct && waitsOnYou(p.status)).length;
+  railHeadLabel.textContent = items ? `Items \u00b7 ${items}` : "Items";
+  railNeed.textContent = `${need} need${need === 1 ? "s" : ""} you`;
+  railNeed.classList.toggle("hidden", !need);
   fill(railList, [...(railError ? [railError] : []), ...railRows]);
   fill(railItems, [railHead, railRows.length || railError ? railList : railEmpty]);
   railSessionsHead.textContent = `Sessions \u00b7 ${railLooseRows.length}`;
@@ -338,15 +369,15 @@ function fillRail(): void {
   railSessions.classList.toggle("hidden", !railLooseRows.length);
 }
 
-/** The most urgent row's dot and the row count; the tooltip names that row. */
+/** The most urgent row's mark and the row count; the tooltip names that row. */
 function paintLead(): void {
-  const p = ordered[0];
+  const p = mostUrgent(ordered);
   lead.classList.toggle("hidden", !p);
   lead.classList.toggle("flex", !!p);
   if (!p) return;
   const ready = sidebarReady();
   lead.toggleAttribute("disabled", !ready);
-  paintDot(leadState, p);
+  paintMark(leadState, p);
   leadCount.textContent = String(ordered.length);
   lead.title = `${ordered.length} open — ${p.title}${p.runName ? ` (${p.runName})` : ""} — ${stageLine(p)}${ready ? "" : deps.listFailed() ? "\nCould not load the sidebar — retrying" : "\nLoading the sidebar…"}`;
   lead.setAttribute("aria-label", `Status: ${lead.title}`);
@@ -466,9 +497,18 @@ async function stopItem(item: OpenItemPresentation, chain: string): Promise<void
   if (refusal !== undefined) refusedOn(item.key, refusal);
 }
 
-/** The lead and ⌘⇧P: the sidebar with the focus on its first row. */
+/** A row scrolled into the sidebar's view, clear of the sticky head (style.css `scroll-margin`). */
+const reveal = (control: HTMLElement): HTMLElement => {
+  control.closest("li")?.scrollIntoView({ block: "nearest" });
+  return control;
+};
+
+/** The lead and ⌘⇧P: the sidebar with the focus on the lead's row, the most urgent. */
 const showRows = (opener: Element | null): void =>
-  openSidebar(opener, () => [railList, railLoose].map((l) => l.querySelector<HTMLElement>(".session-open")).find(Boolean) ?? null);
+  openSidebar(opener, () => {
+    const to = rowNodes.get(mostUrgent(ordered)?.key ?? "")?.querySelector<HTMLElement>(".session-open");
+    return to ? reveal(to) : null;
+  });
 
 export function initDrawer(d: DrawerDeps): void {
   deps = d;
@@ -476,5 +516,7 @@ export function initDrawer(d: DrawerDeps): void {
   // Stands down under a modal: it is in the top layer, so the sidebar would open behind it.
   chord("shift+p", () => showRows(document.activeElement), modalOpen);
   window.addEventListener("pagehide", sendAll);
+  // The rows' times age while the sidebar is on screen; a shut one catches up within a minute of opening.
+  setInterval(() => { if (railItems.getClientRects().length) renderDrawer(); }, 60_000);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") sendAll(); });
 }

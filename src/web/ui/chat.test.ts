@@ -79,8 +79,9 @@ it("replays fixed status rows as one control each, titled by the problem, the ru
   expect(card().querySelector(".open-item-phrase")!.textContent).toBe("merge only this branch?");
   // Its group's head says it waits on you, as IM's does: the row carries no `Needs you`.
   expect(card().querySelector(".open-item-state")!.textContent).toBe("");
-  // The state is the topic dot's ring, as in the sidebar; the metadata is the tooltip's.
-  expect(card().querySelector(".open-item-dot")!.dataset.state).toBe("waiting");
+  // The status is the row's mark, as in the sidebar; the metadata is the tooltip's. A card's rows have no time and no bot.
+  expect(card().querySelector(".item-mark")!.dataset.status).toBe("waiting on you");
+  expect([card().querySelector(".open-item-time")!.textContent, card().querySelector(".open-item-bot")!.children.length]).toEqual(["", 0]);
   expect(card().querySelector(".open-item")!.querySelectorAll("button").length).toBe(1);
   expect(card().querySelector(".open-item-title")!.textContent).toBe("original problem");
   expect(card().querySelector(".session-open")!.title).toBe("Stable title\nneeds you · merge only this branch?\nelapsed 2m");
@@ -98,13 +99,13 @@ it("replays fixed status rows as one control each, titled by the problem, the ru
   expect(isOpenItemsSnapshot(stored)).toBe(true);
   chat.appendSystemInput("stored status", { kind: "chat-command", command: "status", statusSnapshot: stored });
   expect(card().querySelector(".open-item")!.querySelectorAll("button").length).toBe(1);
-  // Every row's dot has its state's ring, no count, its word the tooltip.
+  // Every row's mark is its status's, no count, its word the tooltip; a running row with no stage says `Running`.
   const others = (["running", "queued", "wrapping up", "stopped"] as const).map((status) =>
     openItemPresentation({ problem: status, title: status, stage: "", runs: [], status, ...(status === "running" ? { tree: { runs: 3, running: 2, queued: 0 } } : {}) }, 0));
   chat.appendSystemInput("status", { kind: "chat-command", command: "status", statusSnapshot: { version: 1, items: others } });
-  expect([...card().querySelectorAll(".open-item-dot")].map((m) => [m.dataset.state, m.textContent, m.title]))
-    .toEqual([["active", "", "in progress"], ["active", "", "queued"], [undefined, "", "done"], ["failed", "", "stopped"]]);
-  expect([...card().querySelectorAll(".open-item-state")].map((w) => w.textContent)).toEqual(["", "Queued", "Done", "Stopped"]);
+  expect([...card().querySelectorAll(".item-mark")].map((m) => [m.dataset.status, m.textContent, m.title]))
+    .toEqual([["running", "", "in progress"], ["queued", "", "queued"], ["wrapping up", "", "done"], ["stopped", "", "stopped"]]);
+  expect([...card().querySelectorAll(".open-item-state")].map((w) => w.textContent)).toEqual(["Running", "Queued", "Done", "Stopped"]);
   vi.restoreAllMocks();
 });
 
