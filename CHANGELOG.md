@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.10.0
+
+### Changed
+
+- Files: on phones, the file list and preview have separate screens. Back returns to the list, and the preview has a download button.
+- Web: an item's menu shows its status and opens the run list, where each row opens that run's session. The item view keeps the conversation history.
+- Tasks: launching a run for an item clears its `waiting on you` stage.
+- Tools: Pier installs and verifies its five managed tools (`rtk`, `rg`, `fd`, `wt`, `jq`) directly. Sync removes `ubix` and reports unrecognized binaries without deleting them. Custom tool management is removed.
+
 ## 1.6.0
 
 ### Added
