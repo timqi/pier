@@ -108,19 +108,37 @@ describe("a run's expected time", () => {
     expect(read.filter((d) => d.state === "failed").map((d) => d.ms)).toEqual([60 * MIN]);
   });
 
-  it("tells the head once of a run past its kind's 90th percentile, in a turn of its own", async () => {
+  it("tells the head once of a run past twice its kind's 90th percentile, in a turn of its own; one just past it is normal", async () => {
     const r = rig();
     r.history();
     const now = Date.now();
-    r.store.saveRun(r.run("slow", { state: "running", queuedAt: now - 12 * MIN, startedAt: now - 12 * MIN }));
-    r.store.saveRun(r.run("ok", { state: "running", queuedAt: now - 2 * MIN, startedAt: now - 2 * MIN }));
+    r.store.saveRun(r.run("slow", { state: "running", queuedAt: now - 19 * MIN, startedAt: now - 19 * MIN }));
+    r.store.saveRun(r.run("ok", { state: "running", queuedAt: now - 12 * MIN, startedAt: now - 12 * MIN }));
     r.service.start(1000);
     await vi.advanceTimersByTimeAsync(1000);
     expect(r.notes()).toEqual([{ mode: "followUp", origin: { kind: "open-items", turn: true }, text: expect.stringContaining(
-      "[Pier: run slow \"Build it\" has run 12m: 9 in 10 balanced worker runs finish within 9m, usually 5m. This is for the user, not <silent>",
+      "[Pier: run slow \"Build it\" has run 19m: 9 in 10 balanced worker runs finish within 9m, usually 5m; told only past 18m, twice that and at least 5m over it. This is for the user, not <silent>",
     ) }]);
     await vi.advanceTimersByTimeAsync(2 * MIN);
     expect(r.notes()).toHaveLength(1);
+  });
+
+  it("waits 5 minutes past a short 90th percentile, though twice it has passed", async () => {
+    const r = rig();
+    const now = Date.now();
+    const cheap = { context: { definition: r.definition({ tier: "cheap" }) } };
+    // Ten cheap workers, eight of 1m, then 2m and 3m: the 90th percentile 2m, twice it 4m.
+    [1, 1, 1, 1, 1, 1, 1, 1, 2, 3].forEach((m, i) => r.store.saveRun(r.run(`old${i}`, { ...cheap, queuedAt: now - DAY + i, finishedAt: now - DAY + i + m * MIN })));
+    r.store.saveRun(r.run("short", { ...cheap, state: "running", queuedAt: now - 5 * MIN, startedAt: now - 5 * MIN }));
+    r.service.start(1000);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(r.notes()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(MIN);
+    expect(r.notes()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(MIN);
+    expect(r.notes().map((n) => n.text)).toEqual([expect.stringContaining(
+      "[Pier: run short \"Build it\" has run 7m: 9 in 10 cheap worker runs finish within 2m, usually 1m; told only past 7m, twice that and at least 5m over it.",
+    )]);
   });
 
   it("carries a lead's live worker on the lead's item: its usual time on the row, its lateness to the lead's head", async () => {

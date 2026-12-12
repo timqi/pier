@@ -840,8 +840,8 @@ export class TaskService {
     return this.expected.kinds;
   }
 
-  /** Each head is told, in one note per sweep, of the running agent runs it launched that went past their kind's
-   *  90th percentile or quiet (expected.ts), each reason once per run; a lead's worker is its lead's head's, the lead's run being the item's. */
+  /** Each head is told, in one note per sweep, of the running agent runs it launched that went past twice their kind's
+   *  90th percentile, and 5 minutes beyond it, or quiet (expected.ts), each reason once per run; a lead's worker is its lead's head's, the lead's run being the item's. */
   private lateRuns(now: number): void {
     if (now - this.lateSweptAt < LATE_SWEEP_MS) return;
     this.lateSweptAt = now;

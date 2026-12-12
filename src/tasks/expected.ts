@@ -10,6 +10,12 @@ export const HISTORY_MS = 30 * 86_400_000;
 const FEWEST = 10;
 /** A running run with no tool call in flight and none started or ended for this long is reported as quiet. */
 export const QUIET_MS = 10 * 60_000;
+/** A run is late past this many times its kind's 90th percentile: one in ten normal runs passes the percentile itself. */
+const LATE_FACTOR = 2;
+/** …and at least this far past it: twice a kind's short percentile is still a normal run's minutes. */
+const LATE_MARGIN_MS = 5 * 60_000;
+
+const lateAfter = (p90: number): number => Math.max(LATE_FACTOR * p90, p90 + LATE_MARGIN_MS);
 
 /** The ledger fields a run's kind is read from (`TaskStore.runDurations`). */
 export interface KindFields { tier: string | null; role: string | null; source: string; mode: string | null }
@@ -47,10 +53,10 @@ export function expectations(rows: readonly (KindFields & { ms: number; state: s
 /** Why a running run is worth telling its head about, each with what it is measured against. */
 export type Lateness = { why: "late"; expected: Expected } | { why: "quiet"; quietSince: number };
 
-/** Past its kind's 90th percentile, or no tool call for `QUIET_MS`. */
+/** Past `LATE_FACTOR` times its kind's 90th percentile and `LATE_MARGIN_MS` beyond it, or no tool call for `QUIET_MS`. */
 export function lateness(run: TaskRun, expected: Expected | undefined, quietSince: number | undefined, now: number): Lateness[] {
   return [
-    ...(expected && now - run.queuedAt > expected.p90 ? [{ why: "late" as const, expected }] : []),
+    ...(expected && now - run.queuedAt > lateAfter(expected.p90) ? [{ why: "late" as const, expected }] : []),
     ...(quietSince !== undefined && now - quietSince >= QUIET_MS ? [{ why: "quiet" as const, quietSince }] : []),
   ];
 }
@@ -58,7 +64,7 @@ export function lateness(run: TaskRun, expected: Expected | undefined, quietSinc
 /** One run's line of the note, `reasons` its new ones. */
 export function lateLine(run: TaskRun, reasons: readonly Lateness[], now: number): string {
   const said = reasons.map((r) => (r.why === "late"
-    ? `9 in 10 ${kindOf(run)} runs finish within ${since(0, r.expected.p90)}, usually ${since(0, r.expected.p50)}`
+    ? `9 in 10 ${kindOf(run)} runs finish within ${since(0, r.expected.p90)}, usually ${since(0, r.expected.p50)}; told only past ${since(0, lateAfter(r.expected.p90))}, twice that and at least 5m over it`
     : `no tool call for ${since(r.quietSince, now)}`));
   return `run ${run.id} "${run.context.definition.name}" has run ${since(run.queuedAt, now)}: ${said.join(", and ")}`;
 }
