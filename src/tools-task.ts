@@ -63,7 +63,7 @@ export function toolsTask(tasks: TaskService) {
     };
     // Nothing can un-archive a task, so an archived one is replaced, history kept.
     const owned = tasks.list().filter((task) => task.creator === TOOLS_TASK_CREATOR && !task.archived);
-    // Two would fight over ubix's state lock every night.
+    // Two would queue behind each other's sync lock every night.
     for (const extra of owned.slice(1)) {
       log.warn(`archiving a second tools update task (${extra.id})`);
       tasks.archive(extra.id, TOOLS_TASK_CREATOR);

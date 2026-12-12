@@ -1,10 +1,23 @@
-// The binaries Pier manages for itself, installed by `ubix` (github:timqi/ubix)
-// from a generated config into one directory that goes first on PATH. The only
-// thing fetched here is ubix itself; a new tool is a row in MANAGED.
+// The binaries Pier manages for itself: a fixed recipe each, downloaded from
+// the project's latest GitHub release, verified against GitHub's sha256 digest
+// of the asset and installed into one directory that goes first on PATH. A new
+// tool is a row in MANAGED.
 
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -16,61 +29,90 @@ import { pierPath, resolveAgentDir } from "./paths.js";
 
 const log = logger("tools");
 
-/** The API, not a download URL: the asset name carries the release tag. */
-const UBIX_LATEST = "https://api.github.com/repos/timqi/ubix/releases/latest";
+/** The machines Pier installs for: `${process.platform}-${process.arch}`. */
+type Platform = "linux-x64" | "linux-arm64" | "darwin-x64" | "darwin-arm64";
 
 /** One binary Pier will install and keep current on request. */
 interface ManagedTool {
+  /** Also the executable's name, in the archive and in bin/. */
   name: string;
   /** One line, shown beside the switch that turns it on. */
   summary: string;
-  /** The body of this tool's `[tools.<name>]` block, written verbatim under a
-   *  header Pier owns; which keys exist is ubix's vocabulary, and Pier guards
-   *  the structure only (`normalizeCustomTools`). */
-  toml: string;
-  /** True only for a row built from an operator's own block. */
-  custom?: boolean;
+  /** `owner/repo` on GitHub; only its latest release is installed. */
+  repo: string;
+  /** The release asset per machine, `{tag}` standing for the release tag. A
+   *  `.tar.gz`/`.tar.xz` is unpacked and searched for `name`; anything else is
+   *  the executable itself. */
+  assets: Record<Platform, string>;
 }
 
+/** Musl builds on Linux: they run whatever the distribution's libc. */
 export const MANAGED: readonly ManagedTool[] = [
   {
     name: "rtk",
-    // The hooks register and unregister its Pi extension; `--auto-patch` keeps
-    // `rtk init` non-interactive and overwrites a stale copy, which is right
-    // because nothing else writes Pier's agent dir.
-    toml: `spec = "github:rtk-ai/rtk"\n` +
-      `post_install = ["rtk", "init", "-g", "--agent", "pi", "--auto-patch"]\n` +
-      `pre_remove = ["rtk", "init", "--uninstall", "--agent", "pi", "--global", "--auto-patch"]`,
     summary:
-      "Compresses long bash output before it reaches the model. Its install hook " +
-      "writes its own Pi extension (extensions/rtk.ts), and this switch is that " +
-      "extension's too — refreshed on every update. Each sync adds `npm run lint` and " +
+      "Compresses long bash output before it reaches the model. Installing it runs " +
+      "`rtk init` for Pi, which writes its extension (extensions/rtk.ts), refreshed on " +
+      "every update and removed with the switch. Each sync adds `npm run lint` and " +
       "`pnpm [run] lint` to exclude_commands in rtk's config.toml: rtk would run them as ESLint.",
+    repo: "rtk-ai/rtk",
+    assets: {
+      "linux-x64": "rtk-x86_64-unknown-linux-musl.tar.gz",
+      "linux-arm64": "rtk-aarch64-unknown-linux-musl.tar.gz",
+      "darwin-x64": "rtk-x86_64-apple-darwin.tar.gz",
+      "darwin-arm64": "rtk-aarch64-apple-darwin.tar.gz",
+    },
   },
   {
     name: "rg",
-    // `exe`: ubi looks for files named after the project, and ripgrep ships `rg`.
-    toml: `spec = "github:BurntSushi/ripgrep"\nexe = "rg"`,
     summary: "ripgrep: searches a tree by content, fast enough to be the default.",
+    repo: "BurntSushi/ripgrep",
+    assets: {
+      "linux-x64": "ripgrep-{tag}-x86_64-unknown-linux-musl.tar.gz",
+      "linux-arm64": "ripgrep-{tag}-aarch64-unknown-linux-musl.tar.gz",
+      "darwin-x64": "ripgrep-{tag}-x86_64-apple-darwin.tar.gz",
+      "darwin-arm64": "ripgrep-{tag}-aarch64-apple-darwin.tar.gz",
+    },
   },
   {
     name: "fd",
-    toml: `spec = "github:sharkdp/fd"`,
     summary: "Finds files by name, respecting .gitignore — what `find` should feel like.",
+    repo: "sharkdp/fd",
+    assets: {
+      "linux-x64": "fd-{tag}-x86_64-unknown-linux-musl.tar.gz",
+      "linux-arm64": "fd-{tag}-aarch64-unknown-linux-musl.tar.gz",
+      "darwin-x64": "fd-{tag}-x86_64-apple-darwin.tar.gz",
+      "darwin-arm64": "fd-{tag}-aarch64-apple-darwin.tar.gz",
+    },
   },
   {
     name: "wt",
-    toml: `spec = "github:max-sixty/worktrunk"\nexe = "wt"`,
     summary: "worktrunk: git worktrees as one command — branch, switch, merge, clean up.",
+    repo: "max-sixty/worktrunk",
+    assets: {
+      "linux-x64": "worktrunk-x86_64-unknown-linux-musl.tar.xz",
+      "linux-arm64": "worktrunk-aarch64-unknown-linux-musl.tar.xz",
+      "darwin-x64": "worktrunk-x86_64-apple-darwin.tar.xz",
+      "darwin-arm64": "worktrunk-aarch64-apple-darwin.tar.xz",
+    },
   },
   {
     name: "jq",
-    // No `exe`: jq publishes bare per-platform binaries, which ubi installs
-    // under the tool's own name.
-    toml: `spec = "github:jqlang/jq"`,
     summary: "Slices, filters and reshapes JSON on the command line.",
+    repo: "jqlang/jq",
+    assets: {
+      "linux-x64": "jq-linux-amd64",
+      "linux-arm64": "jq-linux-arm64",
+      "darwin-x64": "jq-macos-amd64",
+      "darwin-arm64": "jq-macos-arm64",
+    },
   },
 ];
+
+/** rtk's own Pi wiring: `--auto-patch` keeps it non-interactive and overwrites a
+ *  stale copy, which is right because nothing else writes Pier's agent dir. */
+const RTK_INIT = ["init", "-g", "--agent", "pi", "--auto-patch"];
+const RTK_UNINIT = ["init", "--uninstall", "--agent", "pi", "--global", "--auto-patch"];
 
 /** Script invocations rtk rewrites to `rtk lint`, which runs ESLint whatever
  *  the script runs (rtk-ai/rtk#1489). rtk matches each as a word prefix, so
@@ -131,83 +173,6 @@ export function mergeRtkExcludes(toml: string, wanted: readonly string[]): strin
   }
 }
 
-/** A tool the operator added by writing a block of their own. */
-export interface CustomTool {
-  name: string;
-  toml: string;
-}
-
-/** No dot: `[tools.a.b]` is a different table than the one Pier means to write. */
-const TOOL_NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/i;
-const MAX_CUSTOM = 16;
-/** Generous: a templated `url:` tool carries two ~200-character URLs. */
-const MAX_BODY = 2000;
-
-/** The `spec = "…"` a block must carry. */
-export function specOf(toml: string): string | null {
-  // A `spec = "…"` inside a multiline string is text, not a key.
-  let inside = false;
-  for (const line of toml.split("\n")) {
-    const fences = (line.match(/"""|'''/g) ?? []).length;
-    if (inside || fences % 2 === 1) {
-      inside = inside ? fences % 2 === 0 : true;
-      continue;
-    }
-    const match = /^\s*spec\s*=\s*"([^"]+)"\s*(?:#.*)?$|^\s*spec\s*=\s*'([^']+)'\s*(?:#.*)?$/.exec(line);
-    const value = (match?.[1] ?? match?.[2])?.trim();
-    if (value) return value;
-  }
-  return null;
-}
-
-export const CUSTOM_TOOL_RULES =
-  `each custom tool needs a name (letters, digits, _ and -, ≤32 characters, not a built-in or "ubix")` +
-  ` and a block body with a spec line — spec = "github:owner/repo", plus any ubix keys it needs.` +
-  ` Pier writes the [tools.<name>] header itself: a line opening a section of its own is refused, so are` +
-  ` control characters and a body over ${String(MAX_BODY)} characters; at most ${String(MAX_CUSTOM)} tools`;
-
-/** Boundary check, rejecting rather than repairing. Pier guards the structure
- *  of the file it generates: a body that could open `[settings]` could point
- *  `install_dir` anywhere, and a managed name twice is a switch whose meaning
- *  depends on which ran last. Key validity is ubix's to report. */
-export function normalizeCustomTools(
-  raw: unknown,
-  /** `"drop"` when reading a stored row: the catalog may have grown into that
-   *  name after it was written, and the bundled row installs the same binary.
-   *  The declaration stays in the row for a Pier that stops bundling it. */
-  managedName: "reject" | "drop" = "reject",
-): CustomTool[] | null {
-  // Case-insensitively: one filename on a case-insensitive filesystem.
-  const taken = new Set(
-    [...MANAGED.map((tool) => tool.name), "ubix"].map((name) => name.toLowerCase()),
-  );
-  if (!Array.isArray(raw) || raw.length > MAX_CUSTOM) return null;
-  const tools: CustomTool[] = [];
-  for (const item of raw) {
-    const given = record(item);
-    if (!given) return null;
-    const { name, toml } = given;
-    if (typeof name !== "string") return null;
-    const cleanName = name.trim();
-    if (!TOOL_NAME.test(cleanName)) return null;
-    if (taken.has(cleanName.toLowerCase())) {
-      if (managedName === "reject") return null;
-      continue;
-    }
-    if (tools.some((tool) => tool.name.toLowerCase() === cleanName.toLowerCase())) return null;
-    if (typeof toml !== "string") return null;
-    const body = toml.trim();
-    if (!body || body.length > MAX_BODY) return null;
-    // A section header would take the rest of the file with it.
-    if (body.split("\n").some((line) => line.trimStart().startsWith("["))) return null;
-    // Tabs and newlines are the only control characters a TOML body needs.
-    if ([...body].some((ch) => (ch < " " && ch !== "\n" && ch !== "\t") || ch === "\u007f")) return null;
-    if (!specOf(body)) return null;
-    tools.push({ name: cleanName, toml: body });
-  }
-  return tools;
-}
-
 const toolsDir = (...parts: string[]): string => pierPath("tools", ...parts);
 
 const toolsBin = (): string => toolsDir("bin");
@@ -245,12 +210,7 @@ export function writePierShim(
 /** Structural rather than the settings type: settings.ts imports this file. */
 interface EnabledTools {
   tools: readonly string[];
-  customTools: readonly CustomTool[];
 }
-
-/** Long enough that one Console page open spawns `ubix list` once, short
- *  enough that an install done outside Pier shows up while they look. */
-const LIST_TTL_MS = 3_000;
 
 /** `stale` is heartbeat age, never how long the work has taken; `wait` is what
  *  a waiter gives a live holder before giving up with a reason. */
@@ -259,8 +219,7 @@ const LOCK_TIMING = { heartbeatMs: 5_000, staleMs: 30_000, waitMs: 20 * 60_000, 
 /** One tools sync at a time on this machine, whichever process asked: a row
  *  and a random token, taken over on heartbeat age, and fenced before every
  *  step because a heartbeat cannot prove a holder dead. The fence bounds
- *  overlap to one started step — closing that would need a kernel lock — and
- *  ubix's own flock on its state file (`--wait`) is the floor underneath. */
+ *  overlap to one started step; closing that would need a kernel lock. */
 export class SyncLock {
   readonly #db: DatabaseSync;
   readonly #timing: typeof LOCK_TIMING;
@@ -372,7 +331,7 @@ export function coalescedSync(
 }
 
 /** Never rejects: a failed tool is a report, and `code: null` is "could not
- *  start". Injected so tests never spawn ubix. */
+ *  start". Injected so tests never spawn tar or rtk. */
 export interface ExecResult {
   code: number | null;
   stdout: string;
@@ -394,102 +353,15 @@ const spawnExec: Exec = (file, args, env) =>
     });
   });
 
-/** The union of what `list` and `upgrade` say; fields the other command does
- *  not have are null. */
-interface UbixToolState {
-  name: string;
-  /** `list`: the recorded installed version. `upgrade`: what it moved to. */
-  version: string | null;
-  /** First tracked executable path (`list` only). */
-  path: string | null;
-  /** `list` only: a state record exists. */
-  installed: boolean | null;
-  /** `list` only. `installed && !exists` is broken, not ready. */
-  exists: boolean | null;
-  /** The tracked paths that are missing right now. */
-  missingPaths: string[];
-  /** `upgrade` only: installed / upgraded / skipped / pinned-skip / failed /
-   *  orphan / pruned / would-*, verbatim. */
-  action: string | null;
-  to: string | null;
-  /** The full failure chain when `action` is `failed`. */
-  error: string | null;
-}
-
 const record = (value: unknown): Record<string, unknown> | null =>
   typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
 
-/** ubix bumps this on any breaking change to the fields read below. */
-const UBIX_SCHEMA = 1;
-
-/** The one reader of ubix JSON. Anything not exactly as expected throws: a
- *  field parsed as `null` would draw an installed tool as absent (§5). */
-export function parseUbixJson(stdout: string): UbixToolState[] {
-  let doc: unknown;
-  try {
-    doc = JSON.parse(stdout.trim());
-  } catch {
-    throw new Error(`ubix --json did not answer with JSON: ${stdout.trim().slice(0, 200) || "(nothing)"}`);
-  }
-  const top = record(doc);
-  if (!top || !Array.isArray(top.tools)) {
-    throw new Error(`ubix --json has no tools array: ${stdout.trim().slice(0, 200)}`);
-  }
-  if (top.schema_version !== UBIX_SCHEMA) {
-    throw new Error(
-      `ubix --json is schema ${JSON.stringify(top.schema_version)}, and Pier reads ${String(UBIX_SCHEMA)}` +
-        ` — refusing to guess what its fields mean now`,
-    );
-  }
-  return top.tools.map((value): UbixToolState => {
-    const entry = record(value);
-    if (!entry) throw new Error(`ubix --json entry is not an object: ${JSON.stringify(value).slice(0, 120)}`);
-    const where = typeof entry.name === "string" ? entry.name : JSON.stringify(value).slice(0, 80);
-    const str = (key: string): string | null => {
-      const raw = entry[key];
-      if (raw === undefined || raw === null) return null;
-      if (typeof raw !== "string") throw new Error(`ubix --json: ${where}.${key} is not a string`);
-      return raw.trim() || null;
-    };
-    const flag = (key: string): boolean | null => {
-      const raw = entry[key];
-      if (raw === undefined || raw === null) return null;
-      if (typeof raw !== "boolean") throw new Error(`ubix --json: ${where}.${key} is not a boolean`);
-      return raw;
-    };
-    const list = (key: string): string[] => {
-      const raw = entry[key];
-      if (raw === undefined || raw === null) return [];
-      if (!Array.isArray(raw) || raw.some((item) => typeof item !== "string")) {
-        throw new Error(`ubix --json: ${where}.${key} is not a list of paths`);
-      }
-      return raw as string[];
-    };
-    const name = str("name");
-    if (!name) throw new Error(`ubix --json entry has no name: ${JSON.stringify(value).slice(0, 120)}`);
-    const to = str("to_version");
-    const action = str("action");
-    return {
-      name,
-      version: str("installed_version") ?? to,
-      path: list("install_paths")[0] ?? null,
-      installed: flag("installed"),
-      exists: flag("exists"),
-      missingPaths: list("missing_paths"),
-      action,
-      to,
-      // A failure with no words must not read as a tool that is fine.
-      error: str("error") ?? (action === "failed" ? "ubix reported it failed and said no more" : null),
-    };
-  });
-}
-
 /** What one tool did in one sync, and what it is now. */
 interface ToolSyncEntry {
   name: string;
-  /** ubix's own word for what happened, or Pier's for what it did around it. */
+  /** installed / upgraded / current / removed / failed. */
   action: string;
   version: string | null;
   error: string | null;
@@ -499,68 +371,64 @@ interface ToolSyncReport {
   entries: ToolSyncEntry[];
   /** True when anything at all went wrong — the CLI's exit code. */
   failed: boolean;
-  /** One line per tool, for a human reading a task run. */
+  /** One line per tool, then one per leftover (`leftovers`), for a human reading a task run. */
   summary: string;
 }
 
-const tomlString = (value: string): string => `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-
-/** Never the operator's `~/.config/ubix/config.toml`: this file is rewritten on
- *  every sync, which on a human-maintained one would delete their tools. */
-export function ubixConfigToml(
-  tools: readonly Pick<ManagedTool, "name" | "toml">[],
-  installDir: string,
-): string {
-  const lines = [
-    "# Generated by Pier from the tools switched on in the Console.",
-    "# Rewritten on every sync — your own ~/.config/ubix/config.toml is untouched.",
-    "",
-    "[settings]",
-    `install_dir = ${tomlString(installDir)}`,
-  ];
-  // The body is the operator's and must survive the round trip untouched.
-  for (const tool of tools) lines.push("", `[tools.${tool.name}]`, tool.toml.trim());
-  return `${lines.join("\n")}\n`;
+/** What Pier installed, per tool: the release it came from and the asset's digest. */
+interface InstalledTool {
+  tag: string;
+  asset: string;
+  sha256: string;
 }
+type Installed = Record<string, InstalledTool>;
 
-/** The first ubix that runs `post_install` / `pre_remove`. An older one parses
- *  the keys as unknown and ignores them, so rtk would install without its
- *  extension and nothing would say so. Release tags are `vYYYYMMDD-<sha>`. */
-const UBIX_MIN = "v20260910-61f07ae";
-
-/** A name in neither list is not an error: a row a future release drops must
- *  not stop the sync of everything else. */
-function rows(custom: readonly CustomTool[]): ManagedTool[] {
-  return [...MANAGED, ...custom.map((tool): ManagedTool => ({ summary: "", custom: true, ...tool }))];
-}
-
-export function ubixAsset(tag: string, platform: string, arch: string): string {
-  const os = platform === "linux" || platform === "darwin" ? platform : null;
-  const cpu = arch === "x64" ? "amd64" : arch === "arm64" ? "arm64" : null;
-  if (!os || !cpu) {
-    throw new Error(`ubix ships no build for ${platform}/${arch} — Pier cannot manage tools on this machine`);
+/** Anything not exactly as written throws: a record read as absent would draw
+ *  an installed tool as missing (§5). */
+function parseInstalled(text: string): Installed {
+  const doc = record(JSON.parse(text));
+  if (!doc) throw new Error("not an object");
+  const out: Installed = {};
+  for (const [name, value] of Object.entries(doc)) {
+    const entry = record(value);
+    const { tag, asset, sha256 } = entry ?? {};
+    if (typeof tag !== "string" || typeof asset !== "string" || typeof sha256 !== "string") {
+      throw new Error(`${name} is not {tag, asset, sha256}`);
+    }
+    out[name] = { tag, asset, sha256 };
   }
-  return `ubix-${os}-${cpu}-${tag}.tar.gz`;
+  return out;
 }
+
+export function assetFor(tool: ManagedTool, tag: string, platform: string, arch: string): string {
+  const asset = tool.assets[`${platform}-${arch}` as Platform] as string | undefined;
+  if (!asset) throw new Error(`${tool.repo} ships no build Pier knows for ${platform}/${arch}`);
+  return asset.replaceAll("{tag}", tag);
+}
+
+const isTarball = (asset: string): boolean => /\.(tar\.gz|tgz|tar\.xz)$/.test(asset);
 
 interface ReleaseAsset {
   name: string;
   url: string;
+  /** GitHub's own sha256 of the upload, lowercase hex; null when it has none. */
+  sha256: string | null;
 }
 
 /** A shape that is not understood is an error, not an empty list. */
-function parseRelease(doc: unknown): { tag: string; assets: ReleaseAsset[] } {
+export function parseRelease(doc: unknown, repo: string): { tag: string; assets: ReleaseAsset[] } {
   const value = record(doc);
   const text = (raw: unknown): string | null => (typeof raw === "string" && raw.trim() ? raw.trim() : null);
   const tag = text(value?.tag_name);
   const rawAssets = value?.assets;
-  if (!tag || !Array.isArray(rawAssets)) throw new Error("the ubix release feed has no tag or assets");
+  if (!tag || !Array.isArray(rawAssets)) throw new Error(`the latest ${repo} release has no tag or assets`);
   const assets: ReleaseAsset[] = [];
   for (const raw of rawAssets) {
     const asset = record(raw);
     const name = text(asset?.name);
     const url = text(asset?.browser_download_url);
-    if (name && url) assets.push({ name, url });
+    const digest = /^sha256:([0-9a-f]{64})$/i.exec(text(asset?.digest) ?? "")?.[1]?.toLowerCase() ?? null;
+    if (name && url) assets.push({ name, url, sha256: digest });
   }
   return { tag, assets };
 }
@@ -571,7 +439,7 @@ export class ManagedTools {
   readonly #fetch: typeof fetch;
   readonly #root: string;
   #lock: SyncLock | undefined;
-  /** Why a tool is absent lives only here: `ubix list` never names one that failed to install. */
+  /** Why a tool is absent lives only here: the installed record never names one that failed to install. */
   #lastSync: ToolSyncReport | undefined;
   readonly #db: () => DatabaseSync;
   readonly #rtkConfig: string;
@@ -591,208 +459,218 @@ export class ManagedTools {
     return join(this.#root, "bin");
   }
 
-  /** The ubix binary Pier manages, whether or not it is there yet. */
-  get ubixPath(): string {
-    return join(this.bin, "ubix");
+  get #installedPath(): string {
+    return join(this.#root, "installed.json");
   }
 
-  /** Latest release → asset → sha256 against the release's `checksums.txt` →
-   *  extract → atomic rename. Every failure throws with what failed. */
-  async bootstrapUbix(replace = false): Promise<string> {
-    if (existsSync(this.ubixPath) && !replace) return this.ubixPath;
-    const { tag, assets } = parseRelease(JSON.parse(await this.#getText(UBIX_LATEST)));
-    const wanted = ubixAsset(tag, process.platform, process.arch);
-    const asset = assets.find((a) => a.name === wanted);
-    if (!asset) {
-      throw new Error(`ubix ${tag} has no ${wanted} — it ships ${assets.map((a) => a.name).join(", ") || "nothing"}`);
-    }
-    const sums = assets.find((a) => a.name === "checksums.txt");
-    if (!sums) throw new Error(`ubix ${tag} publishes no checksums.txt — refusing to install an unverified binary`);
-
-    mkdirSync(this.bin, { recursive: true });
-    // Same root as bin/, so the install is a rename, never a half-written binary on PATH.
-    const staging = mkdtempSync(join(this.#root, ".bootstrap-"));
+  /** Throws on a file it cannot read as written. */
+  #readInstalled(): Installed {
+    if (!existsSync(this.#installedPath)) return {};
     try {
-      const [archive, checksums] = await Promise.all([this.#getBytes(asset.url), this.#getText(sums.url)]);
-      const expected = expectedSha256(checksums, wanted);
-      const actual = createHash("sha256").update(archive).digest("hex");
-      if (actual !== expected) {
-        throw new Error(`${wanted} checksum mismatch: expected ${expected}, got ${actual}`);
-      }
-      const tarball = join(staging, wanted);
-      writeFileSync(tarball, archive);
-      // The system tar: one .tar.gz does not earn an npm package (AGENTS.md 8).
-      const untar = await this.#exec("tar", ["-xzf", tarball, "-C", staging], process.env);
-      if (untar.code !== 0) throw new Error(failedRun(`tar on ${wanted}`, untar));
-      const extracted = join(staging, "ubix");
-      if (!existsSync(extracted)) throw new Error(`${wanted} contains no "ubix" executable`);
-      chmodSync(extracted, 0o755);
-      renameSync(extracted, this.ubixPath);
-      log.info(`installed ubix ${tag} into ${this.bin}`);
-      return this.ubixPath;
-    } finally {
-      rmSync(staging, { recursive: true, force: true });
+      return parseInstalled(readFileSync(this.#installedPath, "utf8"));
+    } catch (err) {
+      throw new Error(`${this.#installedPath} is unreadable (${err instanceof Error ? err.message : String(err)})`);
     }
+  }
+
+  #writeInstalled(installed: Installed): void {
+    mkdirSync(this.#root, { recursive: true });
+    writeFileSync(`${this.#installedPath}.writing`, `${JSON.stringify(installed, null, 2)}\n`);
+    renameSync(`${this.#installedPath}.writing`, this.#installedPath);
   }
 
   /** Per-tool outcomes; whole-run failures throw. The set is read inside the
-   *  lock: ubix reads the config before taking its own state lock, so an
-   *  overlapping sync could otherwise write an older snapshot and exit 0. */
+   *  lock, so a queued sync converges on the set as it is by then. */
   async sync(read: () => EnabledTools): Promise<ToolSyncReport> {
     this.#lock ??= new SyncLock(this.#db());
     return this.#lock.run(async (fence) => {
-      const { tools, customTools } = read();
-      // The only thing that changes what `list` answers; drop the memo both sides.
-      this.#listed = undefined;
-      try {
-        this.#lastSync = await this.#converge(tools, customTools, fence);
-        return this.#lastSync;
-      } finally {
-        this.#listed = undefined;
-      }
+      this.#lastSync = await this.#converge(read().tools, fence);
+      return this.#lastSync;
     });
   }
 
-  async #converge(
-    enabled: readonly string[],
-    custom: readonly CustomTool[],
-    fence: () => void,
-  ): Promise<ToolSyncReport> {
-    const all = rows(custom);
-    const wanted = all.filter((tool) => enabled.includes(tool.name));
-    // A first boot must not reach the network to find out it has no work.
-    if (!wanted.length && !existsSync(this.ubixPath)) {
-      return { entries: [], failed: false, summary: "no tools switched on" };
+  async #converge(enabled: readonly string[], fence: () => void): Promise<ToolSyncReport> {
+    const wanted = MANAGED.filter((tool) => enabled.includes(tool.name));
+    let installed: Installed;
+    try {
+      installed = this.#readInstalled();
+    } catch (err) {
+      // Starting over reinstalls what is on; what it forgot shows as a leftover.
+      log.warn(`${err instanceof Error ? err.message : String(err)} — starting from an empty record`);
+      installed = {};
     }
-    fence();
-    const env = this.#env();
-    const ubix = await this.#current(await this.bootstrapUbix(), env);
     const entries: ToolSyncEntry[] = [];
-
     fence();
-    this.#writeConfig(wanted);
+    if (this.#retireUbix()) entries.push({ name: "ubix", action: "removed", version: null, error: null });
+    // A managed name in bin/ with no record is an older Pier's install (ubix's):
+    // switched off, it is removed like one this Pier recorded, rtk's uninstall first.
+    const removable = [...new Set([
+      ...Object.keys(installed),
+      ...MANAGED.filter((tool) => existsSync(join(this.bin, tool.name))).map((tool) => tool.name),
+    ])].filter((name) => !wanted.some((tool) => tool.name === name));
+    // A first boot must not reach the network to find out it has no work.
+    if (!wanted.length && !removable.length) return report(entries, this.#leftovers(enabled, installed));
+    const env = this.#env();
 
-    // `--prune` removes what the config no longer declares; `--wait` lets a
-    // hand-typed `pier tools sync` converge behind the managed run.
-    fence();
-    const states = await this.#states(ubix, env, ["upgrade", "--all", "--prune", "--wait", "--json"]);
-    for (const state of states) {
-      if (wanted.some((tool) => tool.name === state.name)) continue;
-      // A failure to remove (a `pre_remove` hook included) is as much a failure as one to install.
-      entries.push({ name: state.name, action: state.action ?? "removed", version: null, error: state.error });
+    for (const name of removable) {
+      fence();
+      const error = name === "rtk" && existsSync(join(this.bin, "rtk"))
+        ? await this.#run(join(this.bin, "rtk"), RTK_UNINIT, env)
+        : null;
+      // A failed uninstall keeps the binary and its record, so the next sync tries again.
+      if (error === null) {
+        rmSync(join(this.bin, name), { force: true });
+        delete installed[name];
+        this.#writeInstalled(installed);
+      }
+      entries.push({ name, action: error ? "failed" : "removed", version: null, error });
     }
+
     for (const tool of wanted) {
-      const state = states.find((s) => s.name === tool.name);
-      entries.push({
-        name: tool.name,
-        action: state?.action ?? "missing",
-        version: state?.to ?? state?.version ?? null,
-        // A tool ubix never mentioned is not a tool that is fine; a failed
-        // `post_install` arrives here as `error` beside an `installed` action.
-        error: state?.error ?? (state ? null : "ubix reported nothing about it"),
-      });
+      fence();
+      try {
+        entries.push(await this.#ensure(tool, installed, env, fence));
+      } catch (err) {
+        entries.push({ name: tool.name, action: "failed", version: null, error: err instanceof Error ? err.message : String(err) });
+      }
     }
-    const rtk = entries.find((entry) => entry.name === "rtk" && entry.error === null);
+
+    const rtk = entries.find((entry) => entry.name === "rtk" && entry.error === null && entry.action !== "removed");
     if (rtk && existsSync(join(this.bin, "rtk"))) {
       fence();
       rtk.error = await this.#excludeFromRtk(env);
     }
-    const failed = entries.some((entry) => entry.error !== null);
-    return { entries, failed, summary: summarize(entries) };
+    return report(entries, this.#leftovers(enabled, installed));
+  }
+
+  /** Latest release → this machine's asset → sha256 against GitHub's digest →
+   *  unpack → atomic rename. Every failure throws with what failed. */
+  async #ensure(tool: ManagedTool, installed: Installed, env: NodeJS.ProcessEnv, fence: () => void): Promise<ToolSyncEntry> {
+    const api = `https://api.github.com/repos/${tool.repo}/releases/latest`;
+    const { tag, assets } = parseRelease(JSON.parse(await this.#getText(api)), tool.repo);
+    const wanted = assetFor(tool, tag, process.platform, process.arch);
+    const target = join(this.bin, tool.name);
+    const had = installed[tool.name];
+    if (had?.tag === tag && existsSync(target)) return { name: tool.name, action: "current", version: tag, error: null };
+    const asset = assets.find((a) => a.name === wanted);
+    if (!asset) {
+      throw new Error(`${tool.repo} ${tag} has no ${wanted} — it ships ${assets.map((a) => a.name).join(", ") || "nothing"}`);
+    }
+    if (!asset.sha256) throw new Error(`${tool.repo} ${tag}: GitHub gives no sha256 digest for ${wanted} — refusing to install an unverified binary`);
+
+    mkdirSync(this.bin, { recursive: true });
+    // Same root as bin/, so the install is a rename, never a half-written binary on PATH.
+    const staging = mkdtempSync(join(this.#root, ".install-"));
+    try {
+      const bytes = await this.#getBytes(asset.url);
+      const actual = createHash("sha256").update(bytes).digest("hex");
+      if (actual !== asset.sha256) throw new Error(`${wanted} checksum mismatch: expected ${asset.sha256}, got ${actual}`);
+      const download = join(staging, wanted);
+      writeFileSync(download, bytes);
+      let executable = download;
+      if (isTarball(wanted)) {
+        const out = join(staging, "x");
+        mkdirSync(out);
+        // The system tar, which reads gzip and xz alike: unpacking does not earn an npm package (AGENTS.md 8).
+        const untar = await this.#exec("tar", ["-xf", download, "-C", out], process.env);
+        if (untar.code !== 0) throw new Error(failedRun(`tar on ${wanted}`, untar));
+        executable = findFile(out, tool.name, wanted);
+      }
+      chmodSync(executable, 0o755);
+      fence();
+      renameSync(executable, target);
+    } finally {
+      rmSync(staging, { recursive: true, force: true });
+    }
+    installed[tool.name] = { tag, asset: wanted, sha256: asset.sha256 };
+    this.#writeInstalled(installed);
+    log.info(`installed ${tool.name} ${tag} into ${this.bin}`);
+    // On every update, not only the first: a new rtk may write a new extension.
+    const error = tool.name === "rtk" ? await this.#run(target, RTK_INIT, env) : null;
+    return { name: tool.name, action: had ? "upgraded" : "installed", version: tag, error };
+  }
+
+  /** ubix and the files it kept under Pier's tools directory, from before Pier
+   *  installed its tools itself; the binaries it put in bin/ stay where they are. */
+  #retireUbix(): boolean {
+    const paths = [join(this.bin, "ubix"), join(this.#root, "config"), join(this.#root, "state")].filter((p) => existsSync(p));
+    for (const path of paths) rmSync(path, { recursive: true, force: true });
+    if (paths.length) log.info(`removed ubix and its files: ${paths.join(", ")}`);
+    return paths.length > 0;
+  }
+
+  /** What Pier no longer manages and still sees: a switch with no recipe (a
+   *  custom tool of an older Pier) and a binary in bin/ nothing installed.
+   *  Said on every sync, never deleted: it is on PATH and may be in use. */
+  #leftovers(enabled: readonly string[], installed: Installed): string[] {
+    // A switched-on tool's binary is its row's business, failed install or not.
+    const known = new Set(["pier", ...Object.keys(installed), ...MANAGED.filter((t) => enabled.includes(t.name)).map((t) => t.name)]);
+    const files = existsSync(this.bin)
+      ? readdirSync(this.bin).filter((name) => !name.startsWith(".") && !known.has(name))
+      : [];
+    const switched = enabled.filter((name) => !MANAGED.some((tool) => tool.name === name));
+    const only = `Pier installs only ${MANAGED.map((tool) => tool.name).join(", ")}`;
+    return [...new Set([...files, ...switched])].sort().map((name) =>
+      files.includes(name)
+        ? `${name}: ${join(this.bin, name)} is not Pier's to update — ${only}; install it on your PATH yourself and delete this copy`
+        : `${name}: switched on, but ${only} — install it on your PATH yourself; flipping any tool's switch in the Console forgets it`
+    );
   }
 
   /** Never throws: a page that 500s says less than a row saying why its
    *  version is unknown (§5). */
-  async status(enabled: readonly string[], custom: readonly CustomTool[] = []): Promise<CatalogEntry[]> {
-    const base = rows(custom).map((tool): CatalogEntry => ({
+  status(enabled: readonly string[]): CatalogEntry[] {
+    const base = MANAGED.map((tool): CatalogEntry => ({
       name: tool.name,
       summary: tool.summary,
       enabled: enabled.includes(tool.name),
-      binary: { spec: specOf(tool.toml) ?? "", installed: false, version: null, path: null, error: null },
-      ...(tool.custom ? { custom: true } : {}),
+      binary: { repo: tool.repo, installed: false, version: null, path: null, error: null },
     }));
-    // No ubix yet: an instance that has never switched a tool on.
-    if (!existsSync(this.ubixPath)) return base;
-    let states: UbixToolState[];
+    let installed: Installed;
     try {
-      states = await this.#listedTools();
+      installed = this.#readInstalled();
     } catch (err) {
       // A row drawn as "not installed" because a read failed is the lie §5 is about.
       const error = err instanceof Error ? err.message : String(err);
       return base.map((entry) => withBinary(entry, { error }));
     }
     return base.map((entry) => {
-      const state = states.find((s) => s.name === entry.name);
-      if (!state) {
+      const had = installed[entry.name];
+      const path = join(this.bin, entry.name);
+      if (!had) {
         if (!entry.enabled) return entry;
         const synced = this.#lastSync?.entries.find((e) => e.name === entry.name);
+        // An older Pier's (ubix's) install works until the first sync records it.
+        if (existsSync(path)) return withBinary(entry, { installed: true, path, error: synced?.error ?? null });
         return withBinary(entry, { error: synced?.error ?? "not installed — the last sync did not reach it" });
       }
-      const gone = state.installed === true && state.exists === false;
-      // `npm:` lands in fnm's node prefix and `pixi:` in its own: installed,
-      // but not where Pier's PATH points, and the row has to say so.
-      const elsewhere = state.path !== null && !state.path.startsWith(`${this.bin}/`);
+      const present = existsSync(path);
       return withBinary(entry, {
-        installed: state.installed === true && !gone,
-        version: state.version,
-        path: state.path,
-        error: gone
-          ? `installed but missing on disk: ${state.missingPaths.join(", ") || "tracked paths are gone"}`
-          : state.error ??
-            (elsewhere
-              ? `installed outside Pier's bin (${state.path ?? ""}) — this source installs into its own runtime's` +
-                ` prefix, so Pier does not put it on the PATH sessions inherit`
-              : null),
+        installed: present,
+        version: had.tag,
+        path,
+        error: present ? null : `installed but missing on disk: ${path}`,
       });
     });
   }
 
-  /** The Console asks for the catalog on every settings read, several per page
-   *  open. A failed read is not retained. */
-  #listed?: { at: number; states: Promise<UbixToolState[]> };
-
-  #listedTools(): Promise<UbixToolState[]> {
-    const now = Date.now();
-    if (this.#listed && now - this.#listed.at < LIST_TTL_MS) return this.#listed.states;
-    const states = this.#states(this.ubixPath, this.#env(), ["list", "--json"]);
-    void states.catch(() => {
-      if (this.#listed?.states === states) this.#listed = undefined;
-    });
-    this.#listed = { at: now, states };
-    return states;
-  }
-
-  /** `UBIX_CONFIG_DIR` / `UBIX_DATA_DIR` name the directories directly — not
-   *  XDG parents, which every child ubix spawns (uv, fnm, cargo) would read too.
-   *  Hooks inherit this env: `pier tools sync` typed in a shell has no main.ts
-   *  parent exporting PI_CODING_AGENT_DIR, and rtk would then write its
-   *  extension into ~/.pi. */
+  /** Hooks get Pier's agent dir: `pier tools sync` typed in a shell has no
+   *  main.ts parent exporting PI_CODING_AGENT_DIR, and rtk would then write
+   *  its extension into ~/.pi. */
   #env(): NodeJS.ProcessEnv {
     const agentDir = resolveAgentDir(process.env);
     if (process.env.PI_CODING_AGENT_DIR !== agentDir) {
-      log.info(`PI_CODING_AGENT_DIR was ${process.env.PI_CODING_AGENT_DIR ?? "unset"} — ubix gets ${agentDir}`);
+      log.info(`PI_CODING_AGENT_DIR was ${process.env.PI_CODING_AGENT_DIR ?? "unset"} — rtk gets ${agentDir}`);
     }
-    const env: NodeJS.ProcessEnv = {
-      ...process.env,
-      UBIX_CONFIG_DIR: this.#configDir,
-      UBIX_DATA_DIR: join(this.#root, "state"),
-      PI_CODING_AGENT_DIR: agentDir,
-    };
+    const env: NodeJS.ProcessEnv = { ...process.env, PI_CODING_AGENT_DIR: agentDir };
     prependPath(env, this.bin);
     return env;
   }
 
-  get #configDir(): string {
-    return join(this.#root, "config");
-  }
-
-  #writeConfig(tools: readonly CustomTool[]): void {
-    mkdirSync(this.#configDir, { recursive: true });
-    mkdirSync(join(this.#root, "state"), { recursive: true });
-    // Rename: half a config is a config that declares half the tools.
-    const path = join(this.#configDir, "config.toml");
-    writeFileSync(`${path}.writing`, ubixConfigToml(tools, this.bin));
-    renameSync(`${path}.writing`, path);
+  /** The failure as words, null when it exited 0. */
+  async #run(file: string, args: readonly string[], env: NodeJS.ProcessEnv): Promise<string | null> {
+    const result = await this.#exec(file, args, env);
+    return result.code === 0 ? null : failedRun(`${file.split("/").pop() ?? file} ${args.join(" ")}`, result);
   }
 
   /** Every sync, not only on install: an upgrade or a hand edit may drop the
@@ -821,51 +699,30 @@ export class ManagedTools {
       ` — the exclude_commands in ${path} did not take`;
   }
 
-  /** A non-zero exit still parses: under `--json` a failed tool is in the
-   *  document as `action: "failed"` — or as `installed`/`upgraded` with an
-   *  `error`, when its `post_install` hook failed — and the run exits non-zero.
-   *  The two must agree — an exit code with no failed entry is a failure this file cannot
-   *  attribute, and passing it on as clean is the one thing it may never do. */
-  async #states(ubix: string, env: NodeJS.ProcessEnv, args: readonly string[]): Promise<UbixToolState[]> {
-    const result = await this.#exec(ubix, args, env);
-    let states: UbixToolState[];
-    try {
-      states = parseUbixJson(result.stdout);
-    } catch (err) {
-      const failure = failedRun(`ubix ${args.join(" ")}`, result);
-      throw new Error(result.code === 0 ? String(err) : `${failure} (${String(err)})`);
-    }
-    if (result.code !== 0 && !states.some((state) => state.error !== null)) {
-      throw new Error(`${failedRun(`ubix ${args.join(" ")}`, result)} — and its report names no failure`);
-    }
-    return states;
-  }
-
-  /** The one place a too-old ubix is repaired rather than reported: Pier put
-   *  that binary in `bin/`, and one below UBIX_MIN would run the config and
-   *  skip its hooks without a word. */
-  async #current(ubix: string, env: NodeJS.ProcessEnv): Promise<string> {
-    const result = await this.#exec(ubix, ["--version"], env);
-    const date = /\bv(\d{8})-/.exec(result.stdout)?.[1];
-    if (result.code === 0 && date && date >= UBIX_MIN.slice(1, 9)) return ubix;
-    const found = result.code === 0 ? result.stdout.trim() || "(no version)" : failedRun("ubix --version", result);
-    log.warn(`the ubix in ${this.bin} is ${found} and Pier needs ${UBIX_MIN} or newer — replacing it`);
-    return this.bootstrapUbix(true);
-  }
-
   async #getText(url: string): Promise<string> {
-    return new TextDecoder().decode(await this.#getBytes(url));
+    return new TextDecoder().decode(await this.#getBytes(url, "application/vnd.github+json"));
   }
 
-  async #getBytes(url: string): Promise<Uint8Array> {
+  async #getBytes(url: string, accept = "application/octet-stream"): Promise<Uint8Array> {
     const res = await this.#fetch(url, {
       // GitHub refuses an anonymous request with no user agent.
-      headers: { "user-agent": "pier", accept: "application/vnd.github+json" },
-      signal: AbortSignal.timeout(60_000),
+      headers: { "user-agent": "pier", accept },
+      signal: AbortSignal.timeout(120_000),
     });
     if (!res.ok) throw new Error(`GET ${url} → ${String(res.status)} ${res.statusText}`);
     return new Uint8Array(await res.arrayBuffer());
   }
+}
+
+/** The one regular file called `name` anywhere in an unpacked archive. */
+function findFile(dir: string, name: string, archive: string): string {
+  const found = (readdirSync(dir, { recursive: true }) as string[])
+    .map((rel) => join(dir, rel))
+    .filter((path) => path.split("/").pop() === name && lstatSync(path).isFile());
+  if (found.length !== 1) {
+    throw new Error(`${archive} holds ${String(found.length)} files called "${name}" — expected exactly one`);
+  }
+  return found[0] ?? "";
 }
 
 const withBinary = (entry: CatalogEntry, patch: Partial<CatalogBinary>): CatalogEntry =>
@@ -875,23 +732,16 @@ const withBinary = (entry: CatalogEntry, patch: Partial<CatalogBinary>): Catalog
 const failedRun = (what: string, result: ExecResult): string =>
   `${what} exited ${String(result.code)}: ${result.stderr.trim().slice(0, 300) || "(no output)"}`;
 
-/** `<sha256>  <bare filename>` lines, as `sha256sum` writes them. */
-function expectedSha256(checksums: string, file: string): string {
-  for (const line of checksums.split("\n")) {
-    const [hash, name] = line.trim().split(/\s+/);
-    if (hash && name?.replace(/^\*/, "") === file) return hash.toLowerCase();
-  }
-  throw new Error(`checksums.txt names no ${file} — refusing to install an unverified binary`);
-}
-
-/** One line per tool, failures included (§5). */
-function summarize(entries: readonly ToolSyncEntry[]): string {
-  if (!entries.length) return "no tools switched on";
-  return entries
-    .map((entry) =>
-      entry.error
-        ? `${entry.name}: FAILED — ${entry.error}`
-        : `${entry.name}: ${entry.action}${entry.version ? ` ${entry.version}` : ""}`
-    )
-    .join("\n");
+/** One line per tool, failures included (§5), then the leftovers. */
+function report(entries: ToolSyncEntry[], leftovers: readonly string[]): ToolSyncReport {
+  const lines = entries.map((entry) =>
+    entry.error
+      ? `${entry.name}: FAILED — ${entry.error}`
+      : `${entry.name}: ${entry.action}${entry.version ? ` ${entry.version}` : ""}`
+  );
+  return {
+    entries,
+    failed: entries.some((entry) => entry.error !== null),
+    summary: [...(lines.length ? lines : ["no tools switched on"]), ...leftovers].join("\n"),
+  };
 }

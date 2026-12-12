@@ -100,7 +100,7 @@ src/
                the bits are the auth
   settings.ts  instance facts a human owns (public URL, model menu, title
                model, the auto-update switch, which of the built-in `pier`
-               package's resources are on, tools, custom tools, accent)
+               package's resources are on, tools, accent)
   update.ts    whether a newer release exists and when this instance may become
                it; the install is handed to service.ts's unit
   stop.ts      stop sequence and in-flight ledger (`turns_in_flight`,
@@ -111,13 +111,17 @@ src/
                the CLI socket), `pier task` to
                tasks/cli.ts with the socket request, `pier web` to
                websearch/cli.ts; `pier vault run` and `pier login` are its own
-  tools.ts     managed CLI binaries via ubix (install, update, PATH); a tool
-               that registers with Pi does so from its block's `post_install` /
-               `pre_remove` hooks, which ubix runs (rtk writes its extension);
+  tools.ts     managed CLI binaries (install, update, PATH): one fixed recipe
+               per tool in `MANAGED` (repo, asset per platform), the latest
+               GitHub release's asset checked against GitHub's sha256 digest,
+               unpacked with the system tar, recorded in
+               `~/.pier/tools/installed.json`; rtk's install runs `rtk init` for
+               Pi and its removal the uninstall (rtk writes its extension);
                with rtk on, each sync adds `RTK_EXCLUDES` to `[hooks]
                exclude_commands` in rtk's own config.toml — the one file
-               outside `$PIER_HOME` a sync edits, and only by appending;
-               a custom tool is the body of its ubix block. `~/.pier/tools/bin`
+               outside `$PIER_HOME` a sync edits, and only by appending.
+               A sync removes an older Pier's ubix and names, never deletes,
+               what in bin/ it does not manage. `~/.pier/tools/bin`
                goes first on the PATH everything Pier spawns inherits; at start
                Pier writes a `pier` shim there that execs its own cli (same
                node, same loader), so `pier vault run`/`pier slack`/`pier task`
@@ -155,8 +159,7 @@ Dependency rules:
   imports `node:crypto`, so it is never imported from `web/ui/`.
 - Logging goes to stdout/stderr only (docs/deploy.md). `PIER_LOG=debug` adds
   per-message tracing; `PIER_LOG=silent` is what test runs use.
-- `tools.ts` is reached only by `main.ts`, `cli.ts`, `tools-task.ts` and
-  `settings.ts` (one function: what a custom tool may be). `tools-task.ts` and
+- `tools.ts` is reached only by `main.ts`, `cli.ts` and `tools-task.ts`. `tools-task.ts` and
   `config-sync-task.ts` are reachable from `main.ts` alone and are the root
   modules besides it importing `tasks/` (the service type-only, `isTerminal`).
 

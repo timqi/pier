@@ -85,10 +85,10 @@ Console → Settings:
   changed elsewhere. Also here: packages (Pi's registry, **Add package**),
   Pier's own skills as the built-in `pier` package (`pier web search|fetch`
   reaches the web through the provider's hosted tools — Anthropic or OpenAI,
-  no key of your own), **Browse files**, and the managed CLI tools (`rtk`, `rg`, `fd`, `wt`, `jq`, or your own as a
-  [ubix](https://github.com/timqi/ubix) block), installed into
+  no key of your own), **Browse files**, and the managed CLI tools (`rtk`,
+  `rg`, `fd`, `wt`, `jq`), downloaded from their GitHub releases into
   `~/.pier/tools/bin`, first on every session's PATH beside the `pier` shim
-  Pier writes there at start.
+  Pier writes there at start; any other tool you install on the PATH yourself.
 - **Vault** — named secrets an agent's commands receive through `pier vault
   run` without the value entering its context (`docs/design/07-vault.md`);
   `pier slack` and `pier task` reach the running Pier the same way

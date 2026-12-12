@@ -46,10 +46,10 @@ const demo: Package = {
   source: "npm:@acme/demo@1.0.0", kind: "npm", version: "1.0.0", installedPath: "/pi/packages/npm/demo",
   updateAvailable: false, resources: [resource("extension", "hello", "/pi/packages/npm/demo/extensions/hello.ts", true)],
 };
-/** The managed binaries: one on, one of the operator's own that failed to install. */
+/** The managed binaries: one on, one off that failed to install. */
 const catalog: CatalogEntry[] = [
-  { name: "rtk", summary: "", enabled: true, binary: { spec: "github:rtk-ai/rtk", installed: true, version: "1.0", path: "/bin/rtk", error: null } },
-  { name: "mytool", summary: "", enabled: false, custom: true, binary: { spec: "github:me/mytool", installed: false, version: null, path: null, error: "no asset" } },
+  { name: "rtk", summary: "", enabled: true, binary: { repo: "rtk-ai/rtk", installed: true, version: "1.0", path: "/bin/rtk", error: null } },
+  { name: "jq", summary: "", enabled: false, binary: { repo: "jqlang/jq", installed: false, version: null, path: null, error: "no asset" } },
 ];
 let registry: PackageRegistry;
 let root: FakeElement;
@@ -88,7 +88,7 @@ beforeEach(async () => {
     if (url === "/api/config/files/models.json") return Response.json({ content: "" });
     if (url === "/api/config/files/AGENTS.md") return Response.json({ error: "disk on fire" }, { status: 500 });
     if (url.startsWith("/api/config/files/")) return Response.json({ content: "{}" });
-    if (url === "/api/settings") return Response.json({ catalog, customTools: [], toolsTaskId: null });
+    if (url === "/api/settings") return Response.json({ catalog, toolsTaskId: null });
     if (url === "/api/packages" && init?.method === "POST") return install();
     if (url === "/api/packages/remove") {
       registry.packages = registry.packages.filter((p) => p.source !== (JSON.parse(String(init?.body)) as { source: string }).source);
@@ -116,12 +116,12 @@ describe("Settings → Agent", () => {
   it("draws one tree from the registry: a package row, its resources grouped by kind under it", () => {
     const sections = walk(root).filter((el) => el.className.includes("uppercase") && el.localName === "div").map((el) => el.textContent);
     // The tools are a section of their own above the packages, so pier's open tree never pushes them down.
-    expect(sections).toEqual(["Sync", "Files", "ToolsAdd tool", "PackagesAdd package", "extensions", "skills", "extensions"]);
+    expect(sections).toEqual(["Sync", "Files", "Tools", "PackagesAdd package", "extensions", "skills", "extensions"]);
     // pier and local open by default, a third-party package closed; each tool once.
     expect(rows().map((el) => el.textContent)).toEqual([
       // Which files take an edit reads in the list itself.
       "Configuration sync", "SYSTEM.md", "AGENTS.mdsynced", "settings.jsonread-only", "models.json",
-      "rtk", "mytoolno assetyours",
+      "rtk", "jqno asset",
       "pieron", "web", "pier-help",
       "localon", "minenot loaded — no default export",
       "demoon",
@@ -130,7 +130,7 @@ describe("Settings → Agent", () => {
     // A switched-off resource or tool reads dim; its state is a line in the row, not a tooltip.
     expect(row("web")!.className).toContain("text-neutral-400");
     expect(row("mine")!.className).not.toContain("text-neutral-400");
-    expect(row("mytool")!.className).toContain("text-neutral-400");
+    expect(row("jq")!.className).toContain("text-neutral-400");
     expect(row("rtk")!.className).not.toContain("text-neutral-400");
   });
 
@@ -151,15 +151,12 @@ describe("Settings → Agent", () => {
     expect(rowText("demo")).toBe("demo"); // nothing on any more
   });
 
-  it("opens the one tools pane from Add tool or a tool, the picked tool marked", async () => {
-    button("Add tool")!.onclick!();
+  it("opens the one tools pane from a tool, the picked tool marked", async () => {
+    row("jq")!.onclick!();
     await settled();
     const marked = () => walk(root).filter((el) => el.className.includes("bg-indigo-50") && el.className.includes("max-w-2xl"));
     expect(walk(root).filter((el) => el.type === "checkbox")).toHaveLength(2);
-    expect(marked()).toHaveLength(0);
-    row("mytool")!.onclick!();
-    await settled();
-    expect(marked().map((el) => el.textContent.startsWith("mytool"))).toEqual([true]);
+    expect(marked().map((el) => el.textContent.startsWith("jq"))).toEqual([true]);
   });
 
   it("says what each agent file is for under its name, and a read-only one where it is set", async () => {
@@ -213,7 +210,7 @@ describe("Settings → Agent", () => {
 
     it("an index that fails to load is said on the list page", async () => {
       fetcher.mockImplementation(async (url: string) =>
-        url === "/api/config" ? Response.json({ error: "no agent dir" }, { status: 500 }) : Response.json({ catalog: [], customTools: [], toolsTaskId: null, packages: [] }));
+        url === "/api/config" ? Response.json({ error: "no agent dir" }, { status: 500 }) : Response.json({ catalog: [], toolsTaskId: null, packages: [] }));
       const failed = installDom().createElement("div");
       createConfigView(failed as unknown as HTMLElement, () => {}).show();
       await settled();

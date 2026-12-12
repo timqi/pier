@@ -20,7 +20,6 @@ const EMPTY = {
   autoUpdate: false,
   skillsOff: [],
   tools: [],
-  customTools: [],
   accent: "",
   voice: "doubao",
 };
@@ -152,36 +151,6 @@ describe("managed tools", () => {
     expect(store.setTools(["rtk"]).tools).toEqual(["rtk"]);
     db.prepare("UPDATE settings SET value = 'not json' WHERE key = 'tools'").run();
     expect(store.get().tools).toEqual([]);
-    db.close();
-  });
-
-  it("keeps a declared spec when its switch goes off — they are two decisions", () => {
-    const db = openDb(":memory:");
-    const store = new SettingsStore(db);
-    const eza = { name: "eza", toml: `spec = "github:eza-community/eza"` };
-    store.setCustomTools([eza]);
-    expect(store.setTools(["eza"]).customTools).toEqual([eza]);
-    expect(store.setTools([]).customTools).toEqual([eza]);
-    // A hand-edited row must not take get() down with it.
-    db.prepare("UPDATE settings SET value = '[{\"name\":\"eza\"}]' WHERE key = 'customTools'").run();
-    expect(store.get().customTools).toEqual([]);
-    db.close();
-  });
-
-  it("drops a stored tool the catalog has since bundled, and keeps the rest", () => {
-    const db = openDb(":memory:");
-    const store = new SettingsStore(db);
-    // What happened for real: jq was declared by hand, then shipped as a
-    // managed tool. The name collision made get() refuse the whole row, so
-    // eza stopped applying too and nothing but a WARN said why.
-    db.prepare(
-      `INSERT INTO settings (key, value) VALUES ('customTools',
-        '[{"name":"jq","toml":"spec = \\"github:jqlang/jq\\""},{"name":"eza","toml":"spec = \\"github:eza-community/eza\\""}]')`,
-    ).run();
-    expect(store.get().customTools).toEqual([{ name: "eza", toml: `spec = "github:eza-community/eza"` }]);
-    // Not rewritten: a Pier that stops bundling jq finds the declaration back.
-    expect(String(db.prepare("SELECT value FROM settings WHERE key = 'customTools'").get()?.value))
-      .toContain("jq");
     db.close();
   });
 

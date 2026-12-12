@@ -26,8 +26,8 @@ export interface AgentDefaults {
 
 /** What a switch that installs something knows about the thing on disk. */
 export interface CatalogBinary {
-  /** The `spec = "…"` line of its ubix block. */
-  spec: string;
+  /** `owner/repo` on GitHub, whose latest release it is installed from. */
+  repo: string;
   /** Installed *and* present on disk. A binary the installer records and the
    *  filesystem no longer has is broken, and says so in `error`. */
   installed: boolean;
@@ -38,16 +38,14 @@ export interface CatalogBinary {
 }
 
 /**
- * One command-line tool the Console can switch on, installed by ubix into
- * Pier's own bin (src/tools.ts). Its switch is an instance setting, not a file.
+ * One command-line tool the Console can switch on, installed by Pier into
+ * its own bin (src/tools.ts). Its switch is an instance setting, not a file.
  */
 export interface CatalogEntry {
   name: string;
   summary: string;
   enabled: boolean;
   binary: CatalogBinary;
-  /** A block the operator wrote themselves, and may remove again. */
-  custom?: boolean;
 }
 
 /**

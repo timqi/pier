@@ -1,6 +1,6 @@
 // Settings → Agent: one list of everything a session is made of, and one pane
 // to act on the selected item. The agent files and the command-line tools — a
-// section of their own, served by ubix rather than Pi — are drawn here; the
+// section of their own, installed by Pier rather than Pi — are drawn here; the
 // package registry's panes are packages-pane.ts.
 
 import { ChevronLeft, ChevronRight } from "lucide";
@@ -10,7 +10,7 @@ import type { ToolsSyncNote } from "../types.js";
 import { failure, getJson, sendJson } from "./api.js";
 import { codePane, fileRows } from "./code.js";
 import { consoleView, h, type ConsoleView } from "./dom.js";
-import { badge, BAND, btn, CONTROL, empty, field, PANE, setStatus, textInput, toggle } from "./form.js";
+import { BAND, btn, empty, PANE, setStatus, toggle } from "./form.js";
 import { langFor } from "./highlight.js";
 import { icon } from "./icons.js";
 import { commandKey } from "./shortcut.js";
@@ -27,9 +27,8 @@ interface ConfigIndex {
 type Selection =
   | { type: "file"; name: string; readonly: boolean; managed: boolean }
   /** One pane for every command-line tool: a row and a switch each, because a
-   *  page per binary is four pages saying the same three facts. `tools` is that
-   *  pane opened by Add tool, `tool` it with one row marked. */
-  | { type: "tools" }
+   *  page per binary is four pages saying the same three facts; `name` is the
+   *  row marked. */
   | { type: "tool"; name: string }
   | { type: "sync" }
   | RegistrySelection;
@@ -37,9 +36,6 @@ type Selection =
 /** The one settings answer every tool switch is drawn from. */
 interface CatalogResponse {
   catalog: CatalogEntry[];
-  /** The blocks the operator wrote, as stored — the catalog carries only the
-   *  spec line out of each, and re-sending the list takes the whole body. */
-  customTools: { name: string; toml: string }[];
   toolsTaskId: string | null;
   /** What became of the install the switch asked for; absent when it asked for
    *  none. */
@@ -94,25 +90,6 @@ export async function writeSettings(
   return { outcome: { state: "saved", text: saved }, answer };
 }
 
-/** Switch off first, so the next sync uninstalls the binary; drop the
- *  declaration second, or nothing is left that can remove it. When the block
- *  may go is the server's rule (web/instance.ts); the pane shows its sentence. */
-export function removalStep(
-  entry: CatalogEntry,
-  customTools: readonly { name: string; toml: string }[],
-): { body: Record<string, unknown>; saved: string } {
-  if (entry.enabled) {
-    return {
-      body: { tool: { name: entry.name, on: false } },
-      saved: `Switched ${entry.name} off — the next run uninstalls it. Remove it again once its binary is gone.`,
-    };
-  }
-  return {
-    body: { customTools: customTools.filter((tool) => tool.name !== entry.name) },
-    saved: `Removed ${entry.name}.`,
-  };
-}
-
 export function createConfigView(
   root: HTMLElement,
   openFiles: (dir: string, select?: string) => void,
@@ -138,10 +115,6 @@ export function createConfigView(
     syncPane = configSyncPane();
     pane.replaceChildren(paneBar("Configuration sync"), syncPane.el);
   };
-  /** The custom blocks, as stored: what a save has to send back unchanged. */
-  let customTools: { name: string; toml: string }[] = [];
-  /** A row the operator wrote, and may remove again. */
-  const isCustom = (entry: CatalogEntry): boolean => entry.custom === true;
 
   // --- static skeleton: nav | pane --------------------------------------------
 
@@ -211,7 +184,6 @@ export function createConfigView(
    *  state the server just confirmed. */
   function take(body: CatalogResponse): void {
     catalog = body.catalog;
-    customTools = body.customTools;
     toolsTaskId = body.toolsTaskId;
   }
 
@@ -352,15 +324,13 @@ export function createConfigView(
     return rows;
   }
 
-  /** The managed binaries, a section of their own because ubix installs them,
+  /** The managed binaries, a section of their own because Pier installs them,
    *  not Pi: each tool once, dim when off, its install error as the second line. */
   function toolRows(isActive: (sel: Selection) => boolean, open: (sel: Selection) => void): HTMLElement[] {
     if (catalogError) return [h("p", "py-1 pl-5 pr-3 text-[13px] text-red-600", catalogError)];
     return catalog.map((t) => {
       const sel: Selection = { type: "tool", name: t.name };
-      return navRow(t.name, isActive(sel), !t.enabled, () => open(sel), {
-        note: t.binary.error, tags: isCustom(t) ? [navBadge("yours")] : [],
-      });
+      return navRow(t.name, isActive(sel), !t.enabled, () => open(sel), { note: t.binary.error });
     });
   }
 
@@ -378,7 +348,7 @@ export function createConfigView(
       selection = sel;
       renderNav(index); // re-highlight, and on a phone the pane
       if (sel.type === "file") void openFile(sel.name, sel.readonly, sel.managed);
-      else if (sel.type === "tools" || sel.type === "tool") openTools();
+      else if (sel.type === "tool") openTools();
       else if (sel.type === "sync") openSync();
       else if (sel.type === "package") registry.openPackage(sel.source);
       else if (sel.type === "resource") void registry.openResource(sel.source, sel.kind, sel.path);
@@ -408,7 +378,7 @@ export function createConfigView(
       el.onclick = () => open(sel);
       return el;
     };
-    rows.push(navSection("Tools", action("Add tool", { type: "tools" })), ...toolRows(isActive, open));
+    rows.push(navSection("Tools"), ...toolRows(isActive, open));
     rows.push(navSection("Packages", action("Add package", { type: "add" })));
     if (registry.error) rows.push(h("p", "py-1 pl-5 pr-3 text-[13px] text-red-600", registry.error));
     for (const pkg of registry.registry?.packages ?? []) rows.push(...packageRows(pkg, isActive, open));
@@ -538,26 +508,16 @@ export function createConfigView(
     await showRead();
   }
 
-  /** A body ubix rejects is only debuggable against ubix's own documentation. */
-  const ubixLink = (): HTMLElement => {
-    const link = h("a", "text-indigo-600 hover:underline", "ubix") as HTMLAnchorElement;
-    link.href = "https://github.com/timqi/ubix";
-    link.target = "_blank";
-    link.rel = "noreferrer";
-    return link;
-  };
-
   /** What a binary is right now, in one line. */
   function binaryLine(entry: CatalogEntry): string {
-    const { spec, error, installed, version, path } = entry.binary;
-    if (error) return `${spec} — ${error}`;
-    if (!installed) return `${spec} — not installed`;
-    return `${spec} — ${version ?? "unknown version"} at ${path ?? "an unknown path"}`;
+    const { repo, error, installed, version, path } = entry.binary;
+    if (error) return `${repo} — ${error}`;
+    if (!installed) return `${repo} — not installed`;
+    return `${repo} — ${version ?? "unknown version"} at ${path ?? "an unknown path"}`;
   }
 
-  /** Every command-line tool in one pane: a row, a line and a switch each,
-   *  plus the operator's own blocks. */
-  function openTools(note?: SaveOutcome, draft = { name: "", toml: "" }): void {
+  /** Every command-line tool in one pane: a row, a line and a switch each. */
+  function openTools(note?: SaveOutcome): void {
     paneRequest++;
     const marked = selection?.type === "tool" ? selection.name : null;
     const status = h("span", "text-[12px] text-neutral-400", "");
@@ -567,72 +527,25 @@ export function createConfigView(
       const line = h(
         "div",
         "flex min-w-0 flex-1 flex-col gap-0.5",
+        h("span", "font-mono text-[13px] text-neutral-700", tool.name),
+        h("span", "text-[12px] leading-snug text-neutral-400", tool.summary),
         h(
           "span",
-          "flex items-center gap-2 text-[13px] text-neutral-700",
-          h("span", "font-mono", tool.name),
-          ...(isCustom(tool) ? [badge("yours", "bg-neutral-50 text-neutral-500 ring-neutral-200")] : []),
+          `font-mono text-[11px] leading-snug ${tool.binary.error ? "text-red-600" : "text-neutral-400"}`,
+          binaryLine(tool),
         ),
-        h("span", "text-[12px] leading-snug text-neutral-400", tool.summary || binaryLine(tool)),
-        ...(tool.summary
-          ? [h(
-            "span",
-            `font-mono text-[11px] leading-snug ${tool.binary.error ? "text-red-600" : "text-neutral-400"}`,
-            binaryLine(tool),
-          )]
-          : []),
       );
       const box = toggle("", "", tool.enabled, (checked) => void flip(tool.name, checked, (outcome) => openTools(outcome)));
-      const remove = h("button", "btn text-[12px] text-neutral-500 hover:text-red-600", "Remove") as HTMLButtonElement;
-      remove.onclick = () => {
-        remove.disabled = true;
-        const step = removalStep(tool, customTools);
-        void save(step.body, step.saved).then((outcome) => openTools(outcome));
-      };
       return h(
         "div",
         `flex max-w-2xl items-start gap-3 border-b border-neutral-100 py-2.5 last:border-0 ${
           tool.name === marked ? "rounded bg-indigo-50 ring-8 ring-indigo-50" : ""
         }`,
         line,
-        ...(isCustom(tool) ? [remove] : []),
         box,
       );
     };
     const rows = catalog.map(row);
-
-    // Adding one is declaring it *and* switching it on: nobody writes a block
-    // in order to leave it off, and the switch beside it undoes half of that.
-    const typed = { ...draft };
-    // The header is Pier's and the body is theirs — shown, so it is obvious
-    // what is being written into rather than something to guess at.
-    const header = h("span", "font-mono text-[12px] text-neutral-500", "[tools.<name>]");
-    const nameField = textInput(typed.name, "claude", (v) => {
-      typed.name = v;
-      header.textContent = `[tools.${v.trim() || "<name>"}]`;
-    }, true);
-    const bodyField = document.createElement("textarea");
-    bodyField.className = `${CONTROL} h-24 resize-y font-mono leading-snug`;
-    bodyField.spellcheck = false;
-    bodyField.value = typed.toml;
-    bodyField.placeholder = `spec = "github:owner/repo"\nexe = "tool"`;
-    bodyField.oninput = () => (typed.toml = bodyField.value);
-    const add = h("button", "btn btn-primary text-[13px]", "Add") as HTMLButtonElement;
-    add.onclick = () => {
-      const entry = { name: typed.name.trim(), toml: typed.toml.trim() };
-      if (!entry.name || !entry.toml) {
-        return setStatus(status, "failed", "A custom tool needs a name and a block with a spec line.");
-      }
-      add.disabled = true;
-      void save(
-        { customTools: [...customTools, entry], tool: { name: entry.name, on: true } },
-        `Added ${entry.name} — installing now.`,
-      ).then((outcome) =>
-        // A refused block is redrawn with what was typed still in the fields:
-        // the fix is one line, and retyping the rest is not part of it.
-        openTools(outcome, outcome.state === "failed" ? typed : undefined)
-      );
-    };
 
     pane.replaceChildren(
       paneBar("command-line tools"),
@@ -642,26 +555,13 @@ export function createConfigView(
         h(
           "p",
           "max-w-2xl text-[13px] leading-relaxed text-neutral-500",
-          "Installed by ",
-          ubixLink(),
-          ", which resolves a spec like ",
-          h("span", "font-mono text-[12px]", "github:owner/repo"),
-          " to this machine's release asset, verifies it and upgrades in place. Pier writes its config from the "
-            + "switches below and keeps its files under Pier's own directory; your own ubix setup is untouched.",
+          "Pier downloads each from its project's latest GitHub release, checks it against GitHub's SHA-256 "
+            + "digest and keeps it in its own directory, first on every session's PATH. Any other tool: install it "
+            + "on the PATH yourself.",
         ),
         catalogError
           ? h("p", "max-w-2xl text-[13px] text-red-600", catalogError)
           : h("div", "flex max-w-2xl flex-col", ...rows),
-        h(
-          "div",
-          "flex max-w-2xl flex-col gap-2 border-t border-neutral-200 pt-4",
-          h("span", "text-[13px] font-medium text-neutral-600", "Add one of your own"),
-          field("Name", nameField),
-          field("The block Pier writes under the header", bodyField, {
-            hint: "A line that opens a section of its own is refused, because it could rewrite the rest of the file.",
-          }),
-          h("div", "flex items-center gap-3", header, add),
-        ),
         h(
           "p",
           "max-w-2xl text-[12px] leading-snug text-neutral-400",
@@ -671,9 +571,8 @@ export function createConfigView(
         status,
       ),
     );
-    // The row picked in the nav, in view even below a long list; Add tool lands on the form.
+    // The row picked in the nav, in view even below a long list.
     rows[catalog.findIndex((t) => t.name === marked)]?.scrollIntoView({ block: "nearest" });
-    if (selection?.type === "tools" && !note) nameField.focus();
   }
 
   /** One switch, flipped: a delta, never the list this page computed — two

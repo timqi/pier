@@ -2,7 +2,7 @@
 // the browser's error reports. Nothing here touches a session.
 
 import type { Hono, MiddlewareHandler } from "hono";
-import type { CatalogBinary, CatalogEntry } from "../agent/types.js";
+import type { CatalogEntry } from "../agent/types.js";
 import { logger } from "../log.js";
 import type { SecretsMode } from "../secrets.js";
 import {
@@ -15,8 +15,6 @@ import {
   type SettingsStore,
   VOICE_BACKENDS,
 } from "../settings.js";
-// Type-only: erased at build, so web/ runs nothing from tools.ts.
-import type { CustomTool } from "../tools.js";
 import { managedRefusal } from "./config-sync.js";
 import { boundHost, type PasskeyStore } from "./passkeys.js";
 import type { ToolsSyncNote } from "./types.js";
@@ -51,13 +49,6 @@ export const untilUnlockSettled = (secrets: { settled(): Promise<void> }): Middl
     await next();
   };
 
-/** A rule that failed inside the transaction, distinct from a real fault: 400
- *  for a name this Pier does not have, 409 for a collision with current state. */
-class Refusal extends Error {
-  constructor(message: string, readonly status: 400 | 409) {
-    super(message);
-  }
-}
 
 const withName = (current: readonly string[], { name, on }: { name: string; on: boolean }): string[] =>
   on ? [...new Set([...current, name])] : current.filter((each) => each !== name);
@@ -73,17 +64,14 @@ export function registerInstanceRoutes(
     /** `null` when no service manager owns this process. */
     updater?: UpdateApplier | null;
     secrets: SecretsControl;
-    /** Handed over as data by main.ts: the catalog imports the Pi SDK and
-     *  spawns ubix, and web/ may do neither. */
+    /** Handed over as data by main.ts: the catalog reads what tools.ts
+     *  installed, and web/ may not import it. */
     catalog?: () => Promise<{ entries: CatalogEntry[]; toolsTaskId: string | null }>;
-    /** Code, not state: a tool switch is validated against these names, not
-     *  against the catalog, whose custom half the same request may be rewriting. */
+    /** Code, not state: the tools a switch may turn on. */
     names?: readonly string[];
     /** What became of the install belongs on the switch, not only in the
      *  journal (§5). Reads the stored set itself. */
     onToolsChanged?: () => Promise<ToolsSyncNote | null>;
-    /** The rule lives with the installer (src/tools.ts), which web/ may not import. */
-    validateCustomTools?: (raw: unknown) => { tools: CustomTool[] } | { error: string };
     /** A callback because web/ must not import channels/. */
     onUnlocked?: () => void;
     /** The public URL rides in the prompt a session opens with; idle ones are recycled. */
@@ -109,7 +97,6 @@ export function registerInstanceRoutes(
     onSettingsChanged,
     onAccentChanged,
     onToolsChanged,
-    validateCustomTools,
   } = deps;
   const updateLog = logger("update");
   // A workbench that threw after the response left is otherwise invisible here.
@@ -209,22 +196,20 @@ export function registerInstanceRoutes(
         modelMenu?: unknown;
         titleModel?: unknown;
         autoUpdate?: unknown;
-        customTools?: unknown;
         tool?: unknown;
         accent?: unknown;
         voice?: unknown;
       }
       | null;
     const fields = body
-      ? [body.publicUrl, body.modelMenu, body.titleModel, body.autoUpdate, body.customTools, body.tool, body.accent, body.voice]
+      ? [body.publicUrl, body.modelMenu, body.titleModel, body.autoUpdate, body.tool, body.accent, body.voice]
       : [];
     if (!fields.some((v) => v !== undefined)) {
       return c.json({
-        error: "publicUrl, modelMenu, titleModel, autoUpdate, customTools, tool, accent or voice required",
+        error: "publicUrl, modelMenu, titleModel, autoUpdate, tool, accent or voice required",
       }, 400);
     }
-    // One transaction: a new custom tool and the switch that turns it on must
-    // not leave one of the two stored.
+    // One transaction: a request stores every field it carries, or none.
     const writes: (() => void)[] = [];
     const refuse = (error: string) => c.json({ error }, 400);
     if (body?.publicUrl !== undefined) {
@@ -265,17 +250,6 @@ export function registerInstanceRoutes(
       if (typeof autoUpdate !== "boolean") return refuse("autoUpdate must be a boolean");
       writes.push(() => settings.setAutoUpdate(autoUpdate));
     }
-    /** Null when the request does not touch them; a name declared here is
-     *  switchable in the same write. */
-    let declared: CustomTool[] | null = null;
-    if (body?.customTools !== undefined) {
-      const validated = validateCustomTools?.(body.customTools) ??
-        { error: "this Pier cannot store custom tools" };
-      if ("error" in validated) return refuse(validated.error);
-      declared = validated.tools;
-      const custom = validated.tools;
-      writes.push(() => settings.setCustomTools(custom));
-    }
     /** Applied to the set as it is now, not the list the browser had. */
     const delta = (raw: unknown): { name: string; on: boolean } | string => {
       const given = typeof raw === "object" && raw !== null ? raw as Record<string, unknown> : null;
@@ -284,56 +258,20 @@ export function registerInstanceRoutes(
       return { name, on: given.on };
     };
     let toolsChanged = false;
-    let toolOne: { name: string; on: boolean } | null = null;
     if (body?.tool !== undefined) {
       const one = delta(body.tool);
       if (typeof one === "string") return refuse(`tool: ${one}`);
-      toolOne = one;
+      // Switching off is never refused: a stored name may be one this Pier no longer has.
+      if (one.on && !names.includes(one.name)) return refuse(`tool: this Pier manages no tool called ${one.name}`);
       toolsChanged = true;
-      writes.push(() => settings.setTools(withName(settings.get().tools, one)));
+      // A flip also forgets the names no switch shows (an older Pier's custom
+      // tools): nothing else in the Console could turn them off.
+      writes.push(() => settings.setTools(withName(settings.get().tools.filter((name) => names.includes(name)), one)));
     }
 
-    // Asked outside the transaction: it spawns a subprocess.
-    const dropping = declared !== null &&
-      settings.get().customTools.some((tool) => !declared?.some((kept) => kept.name === tool.name));
-    const shown = dropping ? await catalog?.() : undefined;
-    const binaryOf = (name: string): CatalogBinary | null => {
-      return shown?.entries.find((row) => row.name === name)?.binary ?? null;
-    };
-
-    /** Inside the transaction, or two requests both pass and leave an enabled
-     *  tool nothing declares. A block is the only thing that can uninstall its
-     *  binary, so it may not go while the tool is on, installed or broken;
-     *  switching off is never refused, being the first half of removing one. */
-    const check = (): void => {
-      const current = settings.get();
-      const after = (declared ?? current.customTools).map((tool) => tool.name);
-      const toolsAfter = toolOne ? withName(current.tools, toolOne) : current.tools;
-      if (toolOne?.on && !names.includes(toolOne.name) && !after.includes(toolOne.name)) {
-        throw new Refusal(`tool: this Pier manages no tool called ${toolOne.name}`, 400);
-      }
-      for (const gone of current.customTools.filter((tool) => !after.includes(tool.name))) {
-        if (toolsAfter.includes(gone.name)) {
-          throw new Refusal(`${gone.name} is still switched on — switch it off first, so the next sync uninstalls it`, 409);
-        }
-        const binary = binaryOf(gone.name);
-        if (!binary) throw new Refusal(`${gone.name}: Pier cannot read what is installed, so its block stays for now`, 409);
-        if (binary.installed) {
-          throw new Refusal(`${gone.name} is still installed — its block stays until ubix reports the binary gone`, 409);
-        }
-        if (binary.error) throw new Refusal(`${gone.name}: ${binary.error} — its block stays until that is resolved`, 409);
-      }
-    };
-
-    try {
-      settings.transact(() => {
-        check();
-        for (const write of writes) write();
-      });
-    } catch (err) {
-      if (err instanceof Refusal) return c.json({ error: err.message }, err.status);
-      throw err;
-    }
+    settings.transact(() => {
+      for (const write of writes) write();
+    });
     // Stored first: the switch shows what was written even when the install
     // cannot start, and then says why.
     const note = toolsChanged ? await onToolsChanged?.() : null;

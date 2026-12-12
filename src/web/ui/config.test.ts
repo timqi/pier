@@ -1,10 +1,8 @@
-// The two decisions in Settings → Agent that are not about drawing anything:
-// what a write that did not land turns into, and in which order a tool the
-// operator declared is taken away.
+// The one decision in Settings → Agent that is not about drawing anything:
+// what a write that did not land turns into.
 
 import { afterEach, describe, expect, it } from "vitest";
-import type { CatalogEntry } from "../../agent/types.js";
-import { removalStep, writeSettings } from "./config.js";
+import { writeSettings } from "./config.js";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -17,26 +15,9 @@ const answering = (body: unknown, status = 200): void => {
     Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }));
 };
 
-/** The operator's own row, in whichever state the step under test needs. */
-const declaredTool = (
-  state: { enabled?: boolean; installed?: boolean; error?: string | null } = {},
-): CatalogEntry => ({
-  name: "eza",
-  summary: "",
-  custom: true,
-  enabled: state.enabled ?? true,
-  binary: {
-    spec: "github:eza-community/eza",
-    installed: state.installed ?? true,
-    version: "v0.23.0",
-    path: "/p/bin/eza",
-    error: state.error ?? null,
-  },
-});
-
 describe("a settings write that did not land", () => {
-  // The bug this test exists for: the switch stayed visually flipped, Add and
-  // Remove stayed disabled, and nothing at all appeared on screen (§5).
+  // The bug this test exists for: the switch stayed visually flipped and
+  // nothing at all appeared on screen (§5).
   it("is a failed outcome with no state to redraw from, not a rejection", async () => {
     globalThis.fetch = () => Promise.reject(new Error("Failed to fetch"));
     const { outcome, answer } = await writeSettings({ tool: { name: "rg", on: true } }, "Saved.");
@@ -61,7 +42,7 @@ describe("a settings write that did not land", () => {
   });
 
   it("carries the state back, and what became of the install, when it did land", async () => {
-    answering({ catalog: [], customTools: [], toolsTaskId: "t1", toolsSync: { state: "waiting" } });
+    answering({ catalog: [], toolsTaskId: "t1", toolsSync: { state: "waiting" } });
     const waiting = await writeSettings({ tool: { name: "rg", on: true } }, "Saved.");
     expect(waiting.outcome).toEqual({
       state: "saved",
@@ -69,32 +50,10 @@ describe("a settings write that did not land", () => {
     });
     expect(waiting.answer?.toolsTaskId).toBe("t1");
 
-    answering({ catalog: [], customTools: [], toolsTaskId: null, toolsSync: { state: "refused", reason: "no CLI to run" } });
+    answering({ catalog: [], toolsTaskId: null, toolsSync: { state: "refused", reason: "no CLI to run" } });
     const refused = await writeSettings({ tool: { name: "rg", on: true } }, "Saved.");
     expect(refused.outcome).toEqual({ state: "failed", text: "Saved, but nothing will install it: no CLI to run" });
     // Refused is still stored: the page redraws from what came back.
     expect(refused.answer).toBeDefined();
-  });
-});
-
-describe("removing a tool the operator declared", () => {
-  const declared = [{ name: "eza", toml: `spec = "github:eza-community/eza"` }];
-
-  // The bug this test exists for: the declaration was deleted in the same
-  // write that switched the tool off, so a sync that then failed left an
-  // installed binary on the PATH with no row and no line saying so.
-  it("switches it off first and keeps the block ubix still needs", () => {
-    const step = removalStep(declaredTool(), declared);
-    expect(step.body).toEqual({ tool: { name: "eza", on: false } });
-    expect(step.saved).toContain("Remove it again once its binary is gone");
-  });
-
-  it("asks to drop the block only after the switch is off", () => {
-    // Whether the block may go *now* is the server's rule (web/instance.ts
-    // refuses while the binary is installed, broken or unreadable); the pane
-    // asks and shows what it is told, rather than keeping a second copy of it.
-    const step = removalStep(declaredTool({ enabled: false, installed: true }), declared);
-    expect(step.body).toEqual({ customTools: [] });
-    expect(step.saved).toBe("Removed eza.");
   });
 });

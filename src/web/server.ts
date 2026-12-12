@@ -45,7 +45,6 @@ import { splitItem } from "../core/identity.js";
 import type { ItemRecord, ItemRun, OpenItem, OpenItems, ParkedMessage } from "../tasks/types.js";
 import { type SessionFlags, type SessionStateStore } from "./session-state.js";
 import { ACCENTS, DEFAULT_ACCENT, ICON_PLATE, type SettingsStore } from "../settings.js";
-import type { CustomTool } from "../tools.js";
 import type { UpdateCheck } from "../update.js";
 import { registerInstanceRoutes, type SecretsControl, type UpdateApplier } from "./instance.js";
 import type { PasskeyStore } from "./passkeys.js";
@@ -144,7 +143,6 @@ interface WebDeps {
   catalog?: () => Promise<{ entries: CatalogEntry[]; toolsTaskId: string | null }>;
   names?: readonly string[];
   onToolsChanged?: () => Promise<ToolsSyncNote | null>;
-  validateCustomTools?: (raw: unknown) => { tools: CustomTool[] } | { error: string };
   updates: UpdateCheck;
   /** `null`/absent where nothing supervises this instance. */
   updater?: UpdateApplier | null;
@@ -232,7 +230,6 @@ export function createServer(
     catalog,
     names,
     onToolsChanged,
-    validateCustomTools,
     secrets,
     passkeys,
     onUnlocked,
@@ -899,7 +896,6 @@ export function createServer(
     catalog,
     names,
     onToolsChanged,
-    validateCustomTools,
     onUnlocked,
     onSettingsChanged: () => recycle("instance settings"),
     onAccentChanged: chainsChanged,

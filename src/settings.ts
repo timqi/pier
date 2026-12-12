@@ -5,7 +5,6 @@ import type { DatabaseSync } from "node:sqlite";
 import { isModelTier, isThinkingLevel, MODEL_TIERS, THINKING_LEVELS, type ModelRef, type ModelTier, type ThinkingLevel } from "./core/types.js";
 import { pierDb, transact } from "./db.js";
 import { logger } from "./log.js";
-import { normalizeCustomTools, type CustomTool } from "./tools.js";
 
 const log = logger("settings");
 
@@ -37,8 +36,6 @@ interface Settings {
   skillsOff: string[];
   /** Managed CLI tools switched on (src/tools.ts). */
   tools: string[];
-  /** Beside the enabled set, not inside it: a tool switched off must not lose its spec. */
-  customTools: CustomTool[];
   /** The workbench's accent, one of `ACCENTS`; `""` is the default ramp. */
   accent: string;
   /** Which recognizer voice input relays to; `off` hides the composer's switch. */
@@ -166,12 +163,6 @@ export class SettingsStore {
       autoUpdate: this.#value("autoUpdate") === "1",
       skillsOff: this.#json("skillsOff", normalizeNames, "a list of names") ?? [],
       tools: this.#json("tools", normalizeTools, "a list of names") ?? [],
-      // `"drop"`: a row the bundled catalog has since taken is redundant, not malformed.
-      customTools: this.#json(
-        "customTools",
-        (raw) => normalizeCustomTools(raw, "drop"),
-        "a list of {name, toml}",
-      ) ?? [],
       accent: accent ?? "",
       voice: isVoiceBackend(voice) ? voice : "off",
     };
@@ -235,13 +226,7 @@ export class SettingsStore {
     return this.get();
   }
 
-  setCustomTools(tools: CustomTool[]): Settings {
-    this.#set("customTools", JSON.stringify(tools));
-    return this.get();
-  }
-
-  /** A request that declares a tool and switches it on must not store one
-   *  without the other. */
+  /** A request that writes several settings stores all of them or none. */
   transact<T>(work: () => T): T {
     return transact(this.#db, work);
   }

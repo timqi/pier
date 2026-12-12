@@ -39,7 +39,7 @@ import { registerTaskRoutes } from "./tasks/routes.js";
 import { TaskService } from "./tasks/service.js";
 import { TaskStore } from "./tasks/store.js";
 import { PIER_ARTIFACTS, PIER_HOME, PIER_SCRATCH, pierPath, resolveAgentDir } from "./paths.js";
-import { CUSTOM_TOOL_RULES, MANAGED, ManagedTools, normalizeCustomTools, prependPath, writePierShim } from "./tools.js";
+import { MANAGED, ManagedTools, prependPath, writePierShim } from "./tools.js";
 import { toolsTask } from "./tools-task.js";
 import { Secrets } from "./secrets.js";
 import { startUpdate, unitPath, updaterProblem } from "./service.js";
@@ -410,19 +410,10 @@ app.route("/", createServer({
   settings,
   host: machine,
   subscribed: () => configSync.status().enabled,
-  // Assembled here: the catalog spawns ubix, which web/ may not.
-  catalog: async () => {
-    const { tools, customTools } = settings.get();
-    return { entries: await managedTools.status(tools, customTools), toolsTaskId: toolsUpdate.id() };
-  },
-  // A switch is validated against what this Pier *can* switch, never against
-  // a catalog whose custom half the request may be rewriting.
+  // Assembled here: the catalog reads tools.ts's install record, which web/ may not import.
+  catalog: () => Promise.resolve({ entries: managedTools.status(settings.get().tools), toolsTaskId: toolsUpdate.id() }),
   names: MANAGED.map((tool) => tool.name),
   onToolsChanged: toolsUpdate.changed,
-  validateCustomTools: (raw: unknown) => {
-    const validated = normalizeCustomTools(raw);
-    return validated ? { tools: validated } : { error: CUSTOM_TOOL_RULES };
-  },
   secrets,
   passkeys,
   updates,

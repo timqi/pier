@@ -34,7 +34,6 @@ import type {
   PackageStore,
   ProviderManager,
 } from "../agent/types.js";
-import { CUSTOM_TOOL_RULES, normalizeCustomTools } from "../tools.js";
 import { TaskService } from "../tasks/service.js";
 import { TaskStore } from "../tasks/store.js";
 import type { ItemRecord, ItemRun, OpenItems, TaskDefinition, TaskRun } from "../tasks/types.js";
@@ -79,11 +78,11 @@ const storedRun = (task: TaskDefinition, id: string, over: Partial<TaskRun> = {}
 const TOOLS = [{
   name: "rg",
   summary: "searches a tree by content",
-  binary: { spec: "github:BurntSushi/ripgrep", installed: false, version: null, path: null, error: null },
+  binary: { repo: "BurntSushi/ripgrep", installed: false, version: null, path: null, error: null },
 }, {
   name: "fd",
   summary: "finds files by name",
-  binary: { spec: "github:sharkdp/fd", installed: false, version: null, path: null, error: null },
+  binary: { repo: "sharkdp/fd", installed: false, version: null, path: null, error: null },
 }];
 /** GET /api/settings on a fresh instance. */
 const SETTINGS_JSON = {
@@ -92,7 +91,6 @@ const SETTINGS_JSON = {
   autoUpdate: false,
   skillsOff: [],
   tools: [],
-  customTools: [],
   accent: "",
   voice: "doubao",
   accents: ACCENTS,
@@ -276,63 +274,18 @@ function setup(
   // Stands in for main.ts's task lifecycle: web/ stores the set and says so,
   // the instance layer is what installs anything.
   const onToolsChanged = vi.fn(() => Promise.resolve<ToolsSyncNote | null>({ state: "started" }));
-  /** What ubix would say about a declared block, for the tests that need it to
-   *  say something other than "not installed". */
-  const catalogState = new Map<string, { installed: boolean; error: string | null }>();
-  /** Set by a test to hold the *next* catalog read open. */
-  let parked: Promise<void> | null = null;
-  const parkNextCatalogRead = (): { release: () => void } => {
-    let release = (): void => {};
-    parked = new Promise<void>((resolve) => (release = resolve));
-    return { release };
-  };
   app.route("/", createServer({
     factory, router, hub, sessions: state, config, packages: fakePackages(), providers, settings, host: "g1", updates, updater, secrets, onUnlocked,
     continuous,
     subscribed: () => subscription.enabled,
-    // Assembled like main.ts does: data only, never a subprocess — spawning
-    // ubix is the instance layer's business.
-    catalog: async () => {
-      const answer = {
-        entries: [
-          ...TOOLS.map((tool) => ({ ...tool, enabled: settings.get().tools.includes(tool.name) })),
-          // The blocks the operator declared are rows too, exactly as
-          // ManagedTools.status lists them — a fake that leaves them out cannot
-          // show what a request replacing them does.
-          ...settings.get().customTools.map((tool) => ({
-            name: tool.name,
-            summary: "",
-            enabled: settings.get().tools.includes(tool.name),
-            binary: {
-              spec: tool.toml,
-              installed: catalogState.get(tool.name)?.installed ?? false,
-              version: null,
-              path: null,
-              error: catalogState.get(tool.name)?.error ?? null,
-            },
-            custom: true,
-          })),
-        ],
-        toolsTaskId: null,
-      };
-      // The snapshot is taken here, as the real one is: a test that parks a
-      // request inside this read is holding a request between what it saw and
-      // what it writes — the only window a check made before the transaction
-      // has to be wrong in.
-      const park = parked;
-      parked = null;
-      if (park) await park;
-      return answer;
-    },
-    // Composed like main.ts: names are code, and a switch is validated against
-    // them rather than against a catalog the same request may be rewriting.
+    // Assembled like main.ts does: data only — what is installed is the
+    // instance layer's business.
+    catalog: () => Promise.resolve({
+      entries: TOOLS.map((tool) => ({ ...tool, enabled: settings.get().tools.includes(tool.name) })),
+      toolsTaskId: null,
+    }),
     names: TOOLS.map((tool) => tool.name),
     onToolsChanged,
-    // main.ts owns the rule (tools.ts); the route only gets an answer.
-    validateCustomTools: (raw: unknown) => {
-      const tools = normalizeCustomTools(raw);
-      return tools ? { tools } : { error: CUSTOM_TOOL_RULES };
-    },
     reload,
     backgroundRuns: (id) => tasks.backgroundRuns(id),
     activeBackgroundRunCounts: () => tasks.activeBackgroundRunCounts(),
@@ -358,8 +311,6 @@ function setup(
     secrets,
     onUnlocked,
     onToolsChanged,
-    catalogState,
-    parkNextCatalogRead,
     subscription,
     reload,
   };
@@ -1060,6 +1011,12 @@ describe("workbench server", () => {
 
     expect((await put({ name: "rg", on: false })).status).toBe(200);
     expect(settings.get().tools).toEqual([]);
+
+    // An older Pier's custom tool cannot be switched on, and any flip forgets it.
+    settings.setTools(["bat"]);
+    expect((await put({ name: "bat", on: true })).status).toBe(400);
+    expect((await put({ name: "fd", on: true })).status).toBe(200);
+    expect(settings.get().tools).toEqual(["fd"]);
   });
 
   // The bug this test exists for: the set was stored, nothing installed it,
@@ -1156,147 +1113,6 @@ describe("workbench server", () => {
     settings.setTools(["gone"]);
     expect((await put({ tool: { name: "gone", on: false } })).status).toBe(200);
     expect(settings.get().tools).toEqual([]);
-  });
-
-  // The bug this test exists for: the catalog is what is declared *now*, so a
-  // request that deletes a block and switches its tool on in the same write
-  // was checked against the row it was about to remove — and stored an enabled
-  // tool nothing declares.
-  it("checks a switch against the blocks the same request declares, not the ones it deletes", async () => {
-    const { app, settings } = setup();
-    const put = (body: unknown) =>
-      app.request("/api/settings", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-    const eza = { name: "eza", toml: `spec = "github:eza-community/eza"` };
-    expect((await put({ customTools: [eza], tool: { name: "eza", on: true } })).status).toBe(200);
-    expect((await put({ tool: { name: "eza", on: false } })).status).toBe(200);
-
-    const gone = await put({ customTools: [], tool: { name: "eza", on: true } });
-    expect(gone.status).toBe(400);
-    expect(await gone.json()).toMatchObject({ error: expect.stringContaining("eza") });
-    // Neither half was stored: the block is still declared and nothing is on.
-    expect(settings.get().customTools).toEqual([eza]);
-    expect(settings.get().tools).toEqual([]);
-
-    // Replacing the blocks with a *different* one, and switching that one on,
-    // is the Add flow and still works.
-    const uv = { name: "uv", toml: `spec = "github:astral-sh/uv"` };
-    expect((await put({ customTools: [uv], tool: { name: "uv", on: true } })).status).toBe(200);
-    expect(settings.get().customTools).toEqual([uv]);
-    expect(settings.get().tools).toEqual(["uv"]);
-    // Dropping uv's block while uv is on is refused whatever else the request
-    // carries — the block is the only thing that can uninstall the binary.
-    const early = await put({ customTools: [], tool: { name: "rg", on: true } });
-    expect(early.status).toBe(409);
-    expect(await early.json()).toMatchObject({ error: expect.stringContaining("still switched on") });
-    expect(settings.get().customTools).toEqual([uv]);
-    expect(settings.get().tools).toEqual(["uv"]);
-
-    // Off first, and then both halves go through: a built-in row is not a
-    // custom one, so replacing the blocks leaves it switchable.
-    expect((await put({ tool: { name: "uv", on: false } })).status).toBe(200);
-    expect((await put({ customTools: [], tool: { name: "rg", on: true } })).status).toBe(200);
-    expect(settings.get().customTools).toEqual([]);
-    expect(settings.get().tools).toEqual(["rg"]);
-  });
-
-  // The bug this test exists for: the rule that a declaration outlives its
-  // binary lived only in the Console's helper, so `PUT {customTools: []}`
-  // answered 200 and left the tool enabled with nothing left to uninstall it.
-  it("refuses to drop a block while the binary it declares is still there", async () => {
-    const { app, settings, catalogState } = setup();
-    const put = (body: unknown) =>
-      app.request("/api/settings", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-    const eza = { name: "eza", toml: `spec = "github:eza-community/eza"` };
-    expect((await put({ customTools: [eza], tool: { name: "eza", on: true } })).status).toBe(200);
-
-    const on = await put({ customTools: [] });
-    expect(on.status).toBe(409);
-    expect(await on.json()).toMatchObject({ error: expect.stringContaining("still switched on") });
-
-    // Switched off, but the binary is still installed: the block is what the
-    // next sync uninstalls it with.
-    expect((await put({ tool: { name: "eza", on: false } })).status).toBe(200);
-    catalogState.set("eza", { installed: true, error: null });
-    const installed = await put({ customTools: [] });
-    expect(installed.status).toBe(409);
-    expect(await installed.json()).toMatchObject({ error: expect.stringContaining("still installed") });
-
-    // Broken, or unreadable: neither is "gone".
-    catalogState.set("eza", { installed: false, error: "state.toml is locked" });
-    expect((await put({ customTools: [] })).status).toBe(409);
-    expect(settings.get().customTools).toEqual([eza]);
-
-    // Gone, as ubix reports it: now the block may go.
-    catalogState.set("eza", { installed: false, error: null });
-    expect((await put({ customTools: [] })).status).toBe(200);
-    expect(settings.get().customTools).toEqual([]);
-  });
-
-  // The bug this test exists for: validation ran before the transaction, so a
-  // request dropping a declaration and one switching that tool on both passed
-  // their checks and left an enabled tool nothing declares.
-  it("settles two racing writes inside the transaction, not before it", async () => {
-    const { app, settings, parkNextCatalogRead } = setup();
-    const put = (body: unknown) =>
-      app.request("/api/settings", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-    const eza = { name: "eza", toml: `spec = "github:eza-community/eza"` };
-    expect((await put({ customTools: [eza] })).status).toBe(200);
-
-    // A request that reads the world, is held there, and writes afterwards:
-    // the drop below saw eza switched off and not installed, which is exactly
-    // what a check made before the write would still be believing.
-    const held = parkNextCatalogRead();
-    const dropping = put({ customTools: [] });
-    await new Promise((resolve) => setImmediate(resolve));
-    // Meanwhile the tool is switched on — legitimately: it is still declared.
-    expect((await put({ tool: { name: "eza", on: true } })).status).toBe(200);
-    held.release();
-
-    // The held request is judged on the state as it is when it writes, not on
-    // what it read: the block stays, because something is using it now.
-    const dropped = await dropping;
-    expect(dropped.status).toBe(409);
-    expect(await dropped.json()).toMatchObject({ error: expect.stringContaining("still switched on") });
-    expect(settings.get()).toMatchObject({ tools: ["eza"], customTools: [eza] });
-  });
-
-  it("declares a custom tool and its switch in one write, or neither", async () => {
-    const { app, settings } = setup();
-    const put = (body: unknown) =>
-      app.request("/api/settings", {
-        method: "PUT",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-    const eza = { name: "eza", toml: `spec = "github:eza-community/eza"` };
-    const ok = await put({ customTools: [eza], tool: { name: "eza", on: true } });
-    expect(ok.status).toBe(200);
-    expect(settings.get().customTools).toEqual([eza]);
-    expect(settings.get().tools).toEqual(["eza"]);
-
-    // A block that opens a section beside a good switch: neither half is
-    // stored, so the Console never shows a tool that is on and undeclared —
-    // and install_dir is never something a text field can move.
-    const bad = await put({
-      customTools: [eza, { name: "nope", toml: `spec = "github:x/y"\n[settings]\ninstall_dir = "/usr/bin"` }],
-      tool: { name: "nope", on: true },
-    });
-    expect(bad.status).toBe(400);
-    expect(await bad.json()).toMatchObject({ error: expect.stringContaining("spec line") });
-    expect(settings.get().customTools).toEqual([eza]);
-    expect(settings.get().tools).toEqual(["eza"]);
   });
 
   it("reads and writes the public URL, normalizing it and refusing a non-URL", async () => {

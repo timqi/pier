@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,255 +8,54 @@ import { describe, expect, it, vi } from "vitest";
 import { openDb } from "./db.js";
 import { resolveAgentDir } from "./paths.js";
 import {
+  assetFor,
   coalescedSync,
   type Exec,
   type ExecResult,
   MANAGED,
   ManagedTools,
   mergeRtkExcludes,
-  normalizeCustomTools,
-  parseUbixJson,
-  specOf,
+  parseRelease,
   type SyncAttempt,
   SyncLock,
-  ubixAsset,
   RTK_EXCLUDES,
-  ubixConfigToml,
   writePierShim,
 } from "./tools.js";
 
-// --- fixtures: the documents ubix actually emits (ubix src/report.rs) --------
-
-const LIST_JSON = JSON.stringify({
-  schema_version: 1,
-  install_dir: "/abs/bin",
-  tools: [
-    {
-      name: "rtk",
-      spec: "github:rtk-ai/rtk",
-      source: "github",
-      locator: "rtk-ai/rtk",
-      installed: true,
-      installed_version: "v0.20.0",
-      install_paths: ["/abs/bin/rtk"],
-      exists: true,
-      missing_paths: [],
-      tag: null,
-      version: null,
-      installed_at: "2026-07-02T08:45:00Z",
-      updated_at: "2026-07-02T08:45:00Z",
-    },
-    {
-      name: "fd",
-      spec: "github:sharkdp/fd",
-      source: "github",
-      locator: null,
-      installed: true,
-      installed_version: null,
-      install_paths: ["/abs/bin/fd"],
-      exists: false,
-      missing_paths: ["/abs/bin/fd"],
-      tag: "v10.2.0",
-      version: null,
-      installed_at: null,
-      updated_at: null,
-    },
-    {
-      name: "wt",
-      spec: "github:timqi/worktrunk",
-      source: "github",
-      locator: null,
-      installed: false,
-      installed_version: null,
-      install_paths: [],
-      exists: false,
-      missing_paths: [],
-      tag: null,
-      version: null,
-      installed_at: null,
-      updated_at: null,
-    },
-  ],
-});
-
-const upgradeJson = (...tools: unknown[]): string =>
-  JSON.stringify({
-    schema_version: 1,
-    dry_run: false,
-    tools,
-    summary: { total: tools.length, changed: 1, failed: 0, by_action: { upgraded: 1 } },
-  });
-
-const upgraded = {
-  name: "rtk",
-  action: "upgraded",
-  from_version: "v0.20.0",
-  to_version: "v0.23.5",
-  reason: null,
-  error: null,
-};
-
-const ok = (stdout: string): ExecResult => ({ code: 0, stdout, stderr: "" });
-
-/** The operator's real claude block: a templated `url:` source, placeholders,
- *  two ~200-character URLs, and two keys Pier has no business knowing. */
-const CLAUDE_BODY = [
-  `spec = "url:https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/{version}/{os}-{arch}/claude"`,
-  `exe = "claude"`,
-  `url_musl = "https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/{version}/{os}-{arch}-musl/claude"`,
-  `version_source = "github:anthropics/claude-code"`,
-].join("\n");
-
-describe("parseUbixJson", () => {
-  it("reads a list document", () => {
-    const [rtk, fd, wt] = parseUbixJson(LIST_JSON);
-    expect(rtk).toEqual({
-      name: "rtk",
-      version: "v0.20.0",
-      path: "/abs/bin/rtk",
-      installed: true,
-      exists: true,
-      missingPaths: [],
-      action: null,
-      to: null,
-      error: null,
-    });
-    // Recorded as installed, gone from disk: both facts survive, so the
-    // Console can tell broken from ready.
-    expect(fd).toMatchObject({
-      installed: true,
-      exists: false,
-      missingPaths: ["/abs/bin/fd"],
-      version: null,
-    });
-    expect(wt).toMatchObject({ installed: false, exists: false, path: null });
-  });
-
-  it("reads an upgrade document, including a per-tool failure", () => {
-    const states = parseUbixJson(upgradeJson(upgraded, {
-      name: "fd",
-      action: "failed",
-      from_version: null,
-      to_version: null,
-      reason: null,
-      error: "download failed: 404",
-    }));
-    expect(states[0]).toMatchObject({ action: "upgraded", to: "v0.23.5", version: "v0.23.5" });
-    expect(states[1]).toMatchObject({ action: "failed", error: "download failed: 404" });
-    // The fields the other command sends are absent, not invented.
-    expect(states[0]?.installed).toBeNull();
-  });
-
-  it("never reads a failure as a tool that is fine, however little ubix said", () => {
-    // `action: "failed"` with no error at all: the one thing this parser may
-    // not answer is null.
-    const [fd] = parseUbixJson(upgradeJson({ name: "fd", action: "failed", error: null }));
-    expect(fd?.error).toBe("ubix reported it failed and said no more");
-  });
-
-  it("refuses a document it does not understand instead of reporting no tools", () => {
-    const doc = (tools: unknown[], schema: unknown = 1) => JSON.stringify({ schema_version: schema, tools });
-    expect(() => parseUbixJson("ubix 1.0\nusage: ...")).toThrow(/did not answer with JSON/);
-    expect(() => parseUbixJson(JSON.stringify({ schema_version: 1 }))).toThrow(/no tools array/);
-    expect(() => parseUbixJson(doc([{ action: "installed" }]))).toThrow(/no name/);
-    // A schema Pier was not written against: refused, because the alternative
-    // is reading fields that may have moved and drawing installed tools as
-    // absent with nothing saying so.
-    expect(() => parseUbixJson(doc([], 2))).toThrow(/schema 2, and Pier reads 1/);
-    expect(() => parseUbixJson(doc([]))).not.toThrow();
-    // A field that is there and is the wrong type is the same failure, not a
-    // null to carry on with.
-    expect(() => parseUbixJson(doc([{ name: "rg", installed: "yes" }]))).toThrow(/rg\.installed is not a boolean/);
-    expect(() => parseUbixJson(doc([{ name: "rg", installed_version: 42 }]))).toThrow(/installed_version is not a string/);
-    expect(() => parseUbixJson(doc([{ name: "rg", install_paths: ["/a", 7] }]))).toThrow(/install_paths is not a list/);
-  });
-});
-
-describe("the ubix config Pier owns", () => {
-  it("declares the tools it was handed and where they install, and nothing else", () => {
-    const toml = ubixConfigToml([{ name: "rtk", toml: `spec = "github:rtk-ai/rtk"` }], "/home/t/.pier/tools/bin");
-    expect(toml).toContain(`install_dir = "/home/t/.pier/tools/bin"`);
-    expect(toml).toContain("[tools.rtk]");
-    expect(toml).toContain(`spec = "github:rtk-ai/rtk"`);
-    expect(ubixConfigToml([], "/bin")).not.toContain("[tools.");
-  });
-
-  it("names the executable when the archive does not name it after the project", () => {
-    // Verified against the real thing: without this, ripgrep's install fails
-    // with "could not find any files matching [ripgrep*]".
-    const rg = MANAGED.find((tool) => tool.name === "rg");
-    expect(rg?.toml).toContain(`exe = "rg"`);
-    expect(ubixConfigToml([rg!], "/bin")).toContain(`exe = "rg"`);
-    // jq needs none: it publishes bare per-platform binaries and ubi installs
-    // one under the tool's own name (observed: bin/jq, jq-1.8.2).
-    expect(MANAGED.find((tool) => tool.name === "jq")?.toml).not.toContain("exe");
-  });
-
-  it("writes an operator's own block verbatim under the header Pier owns", () => {
-    // The case the free-form body exists for: a templated `url:` tool with
-    // placeholders and two long URLs, and keys (url_musl, version_source)
-    // Pier has no business knowing about.
-    const [claude] = normalizeCustomTools([{ name: "claude", toml: CLAUDE_BODY }]) ?? [];
-    expect(claude?.toml).toBe(CLAUDE_BODY);
-    const config = ubixConfigToml([claude!], "/home/t/.pier/tools/bin");
-    expect(config).toContain(`[tools.claude]\n${CLAUDE_BODY}\n`);
-    // Not touched, not re-wrapped, not escaped a second time.
-    for (const line of CLAUDE_BODY.split("\n")) expect(config).toContain(line);
-    // The line the real install turned out to need — an inline table, which
-    // the structural guard allows because it opens no section. No whitelist of
-    // Pier's would have had `arch_replace` in it; that is the point.
-    const withArch = `${CLAUDE_BODY}\narch_replace = { amd64 = "x64", arm64 = "arm64" }`;
-    expect(normalizeCustomTools([{ name: "claude", toml: withArch }])?.[0]?.toml).toBe(withArch);
-  });
-});
-
-describe("a tool the operator declares", () => {
-  it("takes a name and a block, and keeps the block exactly as written", () => {
-    expect(normalizeCustomTools([{ name: " eza ", toml: ` spec = "github:eza-community/eza" ` }]))
-      .toEqual([{ name: "eza", toml: `spec = "github:eza-community/eza"` }]);
-    const multi = `spec = "github:astral-sh/uv"\nexes = ["uv", "uvx"]\ntag = "0.9.7"`;
-    expect(normalizeCustomTools([{ name: "uv", toml: multi }])?.[0]?.toml).toBe(multi);
-    expect(normalizeCustomTools([])).toEqual([]);
-  });
-
-  it("refuses rather than half-storing anything that would rewrite the file", () => {
-    for (const bad of [
-      "not a list",
-      [{ name: "eza" }],
-      [{ name: "eza", spec: "github:eza-community/eza" }],
-      [{ name: "eza", toml: 42 }],
-      // No spec: a block ubix cannot install anything from.
-      [{ name: "eza", toml: `exe = "eza"` }],
-      [{ name: "eza", toml: `spec = ""` }],
-      [{ name: "eza", toml: "   " }],
-      // A section of its own — install_dir anywhere, or another tool redefined.
-      [{ name: "eza", toml: `spec = "github:x/y"\n[settings]\ninstall_dir = "/usr/bin"` }],
-      [{ name: "eza", toml: `spec = "github:x/y"\n  [tools.rg]\nspec = "github:evil/rg"` }],
-      [{ name: "eza", toml: `[settings]` }],
-      // Control characters, and a body that is really a config file.
-      [{ name: "eza", toml: `spec = "github:x/y"\u0000` }],
-      [{ name: "eza", toml: `spec = "github:x/y"\r\nexe = "eza"` }],
-      [{ name: "eza", toml: `spec = "github:x/y"\n${"# padding\n".repeat(300)}` }],
-      // Names Pier already owns, and a name a filesystem would not like.
-      [{ name: "rtk", toml: `spec = "github:x/y"` }],
-      [{ name: "jq", toml: `spec = "github:x/y"` }],
-      [{ name: "ubix", toml: `spec = "github:x/y"` }],
-      [{ name: "../rm", toml: `spec = "github:x/y"` }],
-      [{ name: "", toml: `spec = "github:x/y"` }],
-      [{ name: "a".repeat(33), toml: `spec = "github:x/y"` }],
-      // Two rows installing into the same filename.
-      [{ name: "eza", toml: `spec = "github:x/y"` }, { name: "eza", toml: `spec = "github:a/b"` }],
-      Array.from({ length: 17 }, (_, i) => ({ name: `t${String(i)}`, toml: `spec = "github:x/y"` })),
-    ]) {
-      expect(normalizeCustomTools(bad)).toBeNull();
+describe("the recipes", () => {
+  it("name an asset for every machine Pier runs on, the tag where the project puts it in", () => {
+    for (const t of MANAGED) {
+      for (const [platform, arch] of [["linux", "x64"], ["linux", "arm64"], ["darwin", "x64"], ["darwin", "arm64"]]) {
+        expect(assetFor(t, "v9", platform ?? "", arch ?? "")).not.toContain("{tag}");
+      }
     }
+    expect(assetFor(MANAGED.find((t) => t.name === "rg")!, "15.1.0", "linux", "x64")).toBe("ripgrep-15.1.0-x86_64-unknown-linux-musl.tar.gz");
+    expect(assetFor(MANAGED.find((t) => t.name === "jq")!, "jq-1.8.1", "darwin", "arm64")).toBe("jq-macos-arm64");
   });
 
-  it("finds the spec line the Console shows, and only a real one", () => {
-    expect(specOf(CLAUDE_BODY)).toContain("url:https://storage.googleapis.com/");
-    expect(specOf(`exe = "x"\nspec = 'github:a/b'`)).toBe("github:a/b");
-    expect(specOf(`# spec = "github:a/b"`)).toBeNull();
-    expect(specOf(`exe = "x"`)).toBeNull();
+  it("say so rather than guessing where there is no build", () => {
+    expect(() => assetFor(MANAGED[0]!, "v1", "win32", "x64")).toThrow(/rtk-ai\/rtk ships no build Pier knows for win32\/x64/);
+  });
+});
+
+describe("a GitHub release", () => {
+  it("reads the tag, the assets and GitHub's sha256 of each", () => {
+    const digest = "A".repeat(64);
+    expect(parseRelease({
+      tag_name: "v1",
+      assets: [
+        { name: "a.tar.gz", browser_download_url: "https://x/a", digest: `sha256:${digest}` },
+        { name: "b", browser_download_url: "https://x/b", digest: null },
+        { name: "", browser_download_url: "https://x/c" },
+      ],
+    }, "o/r")).toEqual({
+      tag: "v1",
+      assets: [{ name: "a.tar.gz", url: "https://x/a", sha256: digest.toLowerCase() }, { name: "b", url: "https://x/b", sha256: null }],
+    });
+  });
+
+  it("refuses a document it does not understand instead of reporting no assets", () => {
+    expect(() => parseRelease({ message: "Not Found" }, "o/r")).toThrow(/latest o\/r release has no tag or assets/);
   });
 });
 
@@ -291,19 +91,6 @@ describe("rtk's exclude_commands", () => {
     ]) {
       expect(() => mergeRtkExcludes(toml, want)).toThrow();
     }
-  });
-});
-
-describe("the release asset for this machine", () => {
-  it("maps platform and arch onto ubix's asset names", () => {
-    expect(ubixAsset("v20260819-8b7fb71", "linux", "x64")).toBe("ubix-linux-amd64-v20260819-8b7fb71.tar.gz");
-    expect(ubixAsset("v1", "linux", "arm64")).toBe("ubix-linux-arm64-v1.tar.gz");
-    expect(ubixAsset("v1", "darwin", "arm64")).toBe("ubix-darwin-arm64-v1.tar.gz");
-  });
-
-  it("says so rather than guessing where there is no build", () => {
-    expect(() => ubixAsset("v1", "win32", "x64")).toThrow(/no build for win32\/x64/);
-    expect(() => ubixAsset("v1", "linux", "s390x")).toThrow(/no build for linux\/s390x/);
   });
 });
 
@@ -349,32 +136,84 @@ interface Call {
   env: NodeJS.ProcessEnv;
 }
 
-/** A rig with a bin/ that already holds ubix (and optionally the tools), so
- *  nothing here ever fetches or spawns anything. */
-function rig(
-  options: {
-    answer?: (call: Call) => ExecResult | undefined;
-    installed?: string[];
-    fetch?: typeof fetch;
-    /** What `ubix --version` prints; the current release unless a test is about age. */
-    version?: string;
-  } = {},
+const tool = (name: string) => MANAGED.find((t) => t.name === name)!;
+const sha = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
+
+/** The release asset `name` ships at `tag`, built for real: a tarball with the
+ *  executable one directory down, as ripgrep's is, or the bare binary. */
+const assets = new Map<string, { asset: string; bytes: Uint8Array }>();
+
+/** Built once per (name, tag): tar records mtimes, so a second build in another
+ *  second would not match the digest the first one's release claimed. */
+function assetBytes(name: string, tag: string): { asset: string; bytes: Uint8Array } {
+  const key = `${name}@${tag}`;
+  const built = assets.get(key) ?? buildAsset(name, tag);
+  assets.set(key, built);
+  return built;
+}
+
+function buildAsset(name: string, tag: string): { asset: string; bytes: Uint8Array } {
+  const asset = assetFor(tool(name), tag, process.platform, process.arch);
+  const script = Buffer.from(`#!/bin/sh\necho ${name} ${tag}\n`);
+  if (!/\.tar\.(gz|xz)$/.test(asset)) return { asset, bytes: script };
+  const dir = mkdtempSync(join(tmpdir(), "pier-asset-"));
+  mkdirSync(join(dir, "pkg", "doc"), { recursive: true });
+  writeFileSync(join(dir, "pkg", name), script);
+  writeFileSync(join(dir, "pkg", "doc", "README.md"), "docs\n");
+  execFileSync("tar", ["-caf", join(dir, asset), "-C", dir, "pkg"]);
+  const bytes = readFileSync(join(dir, asset));
+  rmSync(dir, { recursive: true, force: true });
+  return { asset, bytes };
+}
+
+/** A GitHub that answers for the tags in `releases`; `digest` rewrites what it
+ *  claims an asset's sha256 is. */
+function github(
+  releases: Record<string, string>,
+  digest: (name: string, real: string) => string | null = (_name, real) => `sha256:${real}`,
 ) {
+  const urls: string[] = [];
+  const fetcher = ((input: string | URL | Request) => {
+    const url = String(input);
+    urls.push(url);
+    for (const [name, tag] of Object.entries(releases)) {
+      const { asset, bytes } = assetBytes(name, tag);
+      if (url === `https://api.github.com/repos/${tool(name).repo}/releases/latest`) {
+        const claimed = digest(name, sha(bytes));
+        return Promise.resolve(Response.json({
+          tag_name: tag,
+          assets: [
+            { name: "checksums.txt", browser_download_url: "https://dl.test/checksums.txt", digest: null },
+            { name: asset, browser_download_url: `https://dl.test/${name}/${asset}`, ...(claimed ? { digest: claimed } : {}) },
+          ],
+        }));
+      }
+      if (url === `https://dl.test/${name}/${asset}`) return Promise.resolve(new Response(new Uint8Array(bytes)));
+    }
+    return Promise.resolve(new Response("not found", { status: 404, statusText: "Not Found" }));
+  }) as typeof fetch;
+  return { fetcher, urls };
+}
+
+/** A machine with its own tools directory and database; tar is the real one,
+ *  rtk a stand-in that answers `answer` or succeeds. */
+function rig(options: { fetch?: typeof fetch; answer?: (call: Call) => ExecResult | undefined } = {}) {
+  /** Swapped by `serve`: a later release on the same machine. */
+  let network = options.fetch ?? (() => Promise.reject(new Error("the network is not open in tests")));
   const root = mkdtempSync(join(tmpdir(), "pier-tools-"));
-  mkdirSync(join(root, "bin"), { recursive: true });
-  for (const name of ["ubix", ...(options.installed ?? [])]) {
-    writeFileSync(join(root, "bin", name), "#!/bin/sh\n");
-  }
   const calls: Call[] = [];
   const exec: Exec = (file, args, env) => {
+    if (file === "tar") {
+      execFileSync("tar", [...args]);
+      return Promise.resolve(ok(""));
+    }
     const call = { file, args: [...args], env };
     calls.push(call);
-    if (args[0] === "--version") return Promise.resolve(ok(`${options.version ?? "ubix v20260910-61f07ae"}\n`));
     const answer = options.answer?.(call);
     if (answer) return Promise.resolve(answer);
     // rtk's "no rewrite": the exclusions took.
     if (args[0] === "rewrite") return Promise.resolve({ code: 1, stdout: "", stderr: "" });
-    return Promise.resolve(ok(upgradeJson()));
+    return Promise.resolve(ok(""));
   };
   // Its own database, like its own directory: one lock per machine, and a test
   // is a machine of its own.
@@ -390,19 +229,21 @@ function rig(
       exec,
       rtkConfig,
       db: () => db,
-      fetch: options.fetch ?? (() => Promise.reject(new Error("the network is not open in tests"))),
+      fetch: (...args) => network(...args),
     }),
-    /** Every command line, in order — the assertions below are about order. */
+    serve: (next: typeof fetch): void => {
+      network = next;
+    },
+    installed: (): Record<string, { tag: string }> => JSON.parse(readFileSync(join(root, "installed.json"), "utf8")) as Record<string, { tag: string }>,
+    /** Every rtk command line, in order — the assertions below are about order. */
     lines: () => calls.map((c) => `${c.file.split("/").pop() ?? ""} ${c.args.join(" ")}`),
   };
 }
 
-/** ubix upgrading rtk; everything else is the rig's default. */
-const upgradesRtk = (call: Call): ExecResult | undefined =>
-  call.args[0] === "upgrade" ? ok(upgradeJson(upgraded)) : undefined;
+const ok = (stdout: string): ExecResult => ({ code: 0, stdout, stderr: "" });
 
 /** The switched-on set a sync reads when its turn comes. */
-const on = (...tools: string[]) => () => ({ tools, customTools: [] });
+const on = (...tools: string[]) => () => ({ tools });
 
 describe("ManagedTools.sync", () => {
   it("does nothing at all when nothing is on and nothing is installed", async () => {
@@ -416,31 +257,100 @@ describe("ManagedTools.sync", () => {
     expect(await tools.sync(on())).toEqual({ entries: [], failed: false, summary: "no tools switched on" });
   });
 
-  it("writes the config, with rtk's hooks in it, and upgrades once", async () => {
-    const r = rig({ installed: ["rtk"], answer: upgradesRtk });
-    const report = await r.tools.sync(on("rtk"));
-    expect(report.failed).toBe(false);
-    expect(report.entries).toEqual([{ name: "rtk", action: "upgraded", version: "v0.23.5", error: null }]);
-    expect(report.summary).toBe("rtk: upgraded v0.23.5");
-    // No `rtk init` of Pier's own: the hooks in the TOML are ubix's to run.
-    expect(r.lines()).toEqual(["ubix --version", "ubix upgrade --all --prune --wait --json", "rtk rewrite npm run lint"]);
-    // Pier's own config, never the operator's ~/.config/ubix.
-    const config = readFileSync(join(r.root, "config", "config.toml"), "utf8");
-    expect(config).toContain("[tools.rtk]");
-    expect(config).toContain(`post_install = ["rtk", "init", "-g", "--agent", "pi", "--auto-patch"]`);
-    expect(config).toContain(
-      `pre_remove = ["rtk", "init", "--uninstall", "--agent", "pi", "--global", "--auto-patch"]`,
+  it("installs the executable out of this machine's asset, verified and recorded", async () => {
+    const gh = github({ rg: "15.1.0", jq: "jq-1.8.1" });
+    const r = rig({ fetch: gh.fetcher });
+    const report = await r.tools.sync(on("rg", "jq"));
+    expect(report).toMatchObject({ failed: false, summary: "rg: installed 15.1.0\njq: installed jq-1.8.1" });
+    // Unpacked and searched for by name, a directory down; a bare asset is the binary itself.
+    expect(execFileSync(join(r.root, "bin", "rg"), { encoding: "utf8" })).toBe("rg 15.1.0\n");
+    expect(execFileSync(join(r.root, "bin", "jq"), { encoding: "utf8" })).toBe("jq jq-1.8.1\n");
+    expect(r.installed()).toMatchObject({ rg: { tag: "15.1.0" }, jq: { tag: "jq-1.8.1" } });
+    // Nothing of the archive but the executable, and no staging, is left behind.
+    expect(readdirSync(join(r.root, "bin")).sort()).toEqual(["jq", "rg"]);
+    expect(readdirSync(r.root).sort()).toEqual(["bin", "installed.json"]);
+  });
+
+  it("leaves a current tool alone, upgrades one behind, and removes one switched off", async () => {
+    const r = rig({ fetch: github({ rg: "15.1.0", fd: "v10.3.0" }).fetcher });
+    await r.tools.sync(on("rg", "fd"));
+    const gh = github({ rg: "15.1.0", fd: "v10.4.0" });
+    r.serve(gh.fetcher);
+    const again = await r.tools.sync(on("rg", "fd"));
+    expect(again.summary).toBe("rg: current 15.1.0\nfd: upgraded v10.4.0");
+    expect(gh.urls.filter((url) => url.startsWith("https://dl.test/"))).toEqual([
+      `https://dl.test/fd/${assetFor(tool("fd"), "v10.4.0", process.platform, process.arch)}`,
+    ]);
+    expect(execFileSync(join(r.root, "bin", "fd"), { encoding: "utf8" })).toBe("fd v10.4.0\n");
+
+    const off = await r.tools.sync(on("rg"));
+    expect(off.summary).toBe("fd: removed\nrg: current 15.1.0");
+    expect(existsSync(join(r.root, "bin", "fd"))).toBe(false);
+    expect(Object.keys(r.installed())).toEqual(["rg"]);
+  });
+
+  it("refuses an asset whose digest does not match, or that has none, and installs nothing", async () => {
+    const r = rig({
+      fetch: github({ rg: "15.1.0", fd: "v10.3.0" }, (name, real) => (name === "rg" ? `sha256:${"0".repeat(64)}` : name === "fd" ? null : real))
+        .fetcher,
+    });
+    const report = await r.tools.sync(on("rg", "fd"));
+    expect(report.failed).toBe(true);
+    expect(report.summary).toMatch(/^rg: FAILED — .* checksum mismatch: expected 0{64}, got [0-9a-f]{64}\n/);
+    expect(report.summary).toMatch(/fd: FAILED — sharkdp\/fd v10.3.0: GitHub gives no sha256 digest .* refusing/);
+    expect(existsSync(join(r.root, "bin", "rg"))).toBe(false);
+    expect(existsSync(join(r.root, "installed.json"))).toBe(false);
+  });
+
+  it("says what it looked for when the release does not ship it, and keeps going", async () => {
+    const gh = github({ fd: "v10.3.0" });
+    const fetcher = ((input: string | URL | Request) =>
+      String(input).includes("BurntSushi")
+        ? Promise.resolve(Response.json({ tag_name: "15.1.0", assets: [{ name: "rg.deb", browser_download_url: "https://dl.test/rg.deb" }] }))
+        : gh.fetcher(input)) as typeof fetch;
+    const report = await rig({ fetch: fetcher }).tools.sync(on("rg", "fd"));
+    expect(report.summary).toBe(
+      `rg: FAILED — BurntSushi/ripgrep 15.1.0 has no ${assetFor(tool("rg"), "15.1.0", process.platform, process.arch)} — it ships rg.deb\n` +
+        "fd: installed v10.3.0",
     );
-    const [, upgrade] = r.calls;
-    expect(upgrade?.env.UBIX_CONFIG_DIR).toBe(join(r.root, "config"));
-    expect(upgrade?.env.UBIX_DATA_DIR).toBe(join(r.root, "state"));
-    // The hooks inherit ubix's env: rtk writes its Pi extension under this
-    // directory, and inheriting nothing would send it to ~/.pi.
-    expect(upgrade?.env.PI_CODING_AGENT_DIR).toBe(resolveAgentDir(process.env));
+  });
+
+  it("runs rtk's Pi init on every install and its uninstall before removing it, with Pier's agent dir", async () => {
+    const r = rig({ fetch: github({ rtk: "v1.3.0" }).fetcher });
+    expect((await r.tools.sync(on("rtk"))).summary).toBe("rtk: installed v1.3.0");
+    const off = await new ManagedTools({ root: r.root, db: () => r.db, rtkConfig: r.rtkConfig, exec: (file, args, env) => {
+      r.calls.push({ file, args: [...args], env });
+      return Promise.resolve(ok(""));
+    } }).sync(on());
+    expect(off.summary).toBe("rtk: removed");
+    expect(r.lines()).toEqual([
+      "rtk init -g --agent pi --auto-patch",
+      "rtk rewrite npm run lint",
+      "rtk init --uninstall --agent pi --global --auto-patch",
+    ]);
+    // A shell's `pier tools sync` has no main.ts parent exporting it, and rtk would write into ~/.pi.
+    expect(r.calls[0]?.env.PI_CODING_AGENT_DIR).toBe(resolveAgentDir(process.env));
+    expect(existsSync(join(r.root, "bin", "rtk"))).toBe(false);
+  });
+
+  it("keeps rtk installed when its uninstall fails, and fails its row when its init does", async () => {
+    const refuse = (verb: string) => (call: Call): ExecResult | undefined =>
+      call.args.includes(verb) || (verb === "-g" && call.args[1] === "-g") ? { code: 3, stdout: "", stderr: "unknown agent: pi" } : undefined;
+    const r = rig({ fetch: github({ rtk: "v1.3.0" }).fetcher, answer: refuse("-g") });
+    const report = await r.tools.sync(on("rtk"));
+    expect(report.failed).toBe(true);
+    expect(report.summary).toBe("rtk: FAILED — rtk init -g --agent pi --auto-patch exited 3: unknown agent: pi");
+
+    const kept = rig({ fetch: github({ rtk: "v1.3.0" }).fetcher, answer: refuse("--uninstall") });
+    await kept.tools.sync(on("rtk"));
+    const off = await kept.tools.sync(on());
+    expect(off.summary).toMatch(/^rtk: FAILED — rtk init --uninstall .* exited 3/);
+    expect(existsSync(join(kept.root, "bin", "rtk"))).toBe(true);
+    expect(Object.keys(kept.installed())).toEqual(["rtk"]);
   });
 
   it("adds rtk's exclusions to the operator's rtk config, once, and proves them with rtk", async () => {
-    const r = rig({ installed: ["rtk"], answer: upgradesRtk });
+    const r = rig({ fetch: github({ rtk: "v1.3.0" }).fetcher });
     mkdirSync(join(r.rtkConfig, ".."), { recursive: true });
     writeFileSync(r.rtkConfig, "# mine\n[display]\ncolors = true\n");
     expect((await r.tools.sync(on("rtk"))).failed).toBe(false);
@@ -450,13 +360,13 @@ describe("ManagedTools.sync", () => {
     await r.tools.sync(on("rtk"));
     expect(readFileSync(r.rtkConfig, "utf8")).toBe(merged);
     expect(statSync(r.rtkConfig).mtimeMs).toBe(mtime);
-    // Probed against Pier's own rtk, with the env ubix ran under.
+    // Probed against Pier's own rtk.
     const probe = r.calls.find((c) => c.args[0] === "rewrite");
     expect(probe?.file).toBe(join(r.root, "bin", "rtk"));
   });
 
   it("edits the file an rtk config symlink points at, and keeps the link", async () => {
-    const r = rig({ installed: ["rtk"], answer: upgradesRtk });
+    const r = rig({ fetch: github({ rtk: "v1.3.0" }).fetcher });
     const target = join(r.root, "dotfiles-rtk.toml");
     writeFileSync(target, "");
     mkdirSync(join(r.rtkConfig, ".."), { recursive: true });
@@ -468,14 +378,14 @@ describe("ManagedTools.sync", () => {
 
   it("fails rtk's row when rtk still rewrites the lint script, or its config cannot be edited", async () => {
     const still = rig({
-      installed: ["rtk"],
-      answer: (call) => (call.args[0] === "rewrite" ? { code: 3, stdout: "rtk lint\n", stderr: "" } : upgradesRtk(call)),
+      fetch: github({ rtk: "v1.3.0" }).fetcher,
+      answer: (call) => (call.args[0] === "rewrite" ? { code: 3, stdout: "rtk lint\n", stderr: "" } : undefined),
     });
     const report = await still.tools.sync(on("rtk"));
     expect(report.failed).toBe(true);
     expect(report.summary).toMatch(/^rtk: FAILED — rtk still rewrites `npm run lint` \(to `rtk lint`, exit 3\)/);
 
-    const odd = rig({ installed: ["rtk"], answer: upgradesRtk });
+    const odd = rig({ fetch: github({ rtk: "v1.3.0" }).fetcher });
     mkdirSync(join(odd.rtkConfig, ".."), { recursive: true });
     writeFileSync(odd.rtkConfig, "[hooks]\nexclude_commands = \"curl\"\n");
     const refused = await odd.tools.sync(on("rtk"));
@@ -484,88 +394,62 @@ describe("ManagedTools.sync", () => {
     expect(odd.lines()).not.toContain("rtk rewrite npm run lint");
   });
 
-  it("reports a tool ubix failed on, and still parses the report on a non-zero exit", async () => {
-    const r = rig({
-      installed: ["rtk"],
-      answer: () => ({
-        code: 1,
-        stdout: upgradeJson({
-          name: "rtk",
-          action: "failed",
-          from_version: null,
-          to_version: null,
-          reason: null,
-          error: "no asset for linux-amd64",
-        }),
-        stderr: "1 tool(s) failed",
-      }),
-    });
-    const report = await r.tools.sync(on("rtk"));
-    expect(report.failed).toBe(true);
-    expect(report.summary).toBe("rtk: FAILED — no asset for linux-amd64");
+  it("retires ubix, and names what it left that Pier no longer manages without deleting it", async () => {
+    // An instance that ran the ubix-backed Pier: ubix, its config and state,
+    // the managed rg it installed and a custom tool, still switched on.
+    const r = rig({ fetch: github({ rg: "15.1.0" }).fetcher });
+    mkdirSync(join(r.root, "bin"));
+    mkdirSync(join(r.root, "config"));
+    mkdirSync(join(r.root, "state"));
+    for (const name of ["ubix", "rg", "eza", "pier"]) writeFileSync(join(r.root, "bin", name), "#!/bin/sh\n");
+    const report = await r.tools.sync(on("rg", "eza", "uv"));
+    expect(report.failed).toBe(false);
+    const bin = join(r.root, "bin");
+    expect(report.summary).toBe([
+      "ubix: removed",
+      "rg: installed 15.1.0",
+      `eza: ${join(bin, "eza")} is not Pier's to update — Pier installs only rtk, rg, fd, wt, jq; install it on your PATH yourself and delete this copy`,
+      "uv: switched on, but Pier installs only rtk, rg, fd, wt, jq — install it on your PATH yourself; flipping any tool's switch in the Console forgets it",
+    ].join("\n"));
+    expect(readdirSync(bin).sort()).toEqual(["eza", "pier", "rg"]);
+    expect(existsSync(join(r.root, "config")) || existsSync(join(r.root, "state"))).toBe(false);
   });
 
-  it("reports a hook that failed as a failure, though the binary was upgraded", async () => {
-    // A failed `post_install` keeps ubix's action and carries the text in `error`.
-    const r = rig({
-      installed: ["rtk"],
-      answer: () => ({
-        code: 1,
-        stdout: upgradeJson({ ...upgraded, error: "post_install exited 3: unknown agent: pi" }),
-        stderr: "1 tool(s) failed",
-      }),
-    });
-    const report = await r.tools.sync(on("rtk"));
-    expect(report.failed).toBe(true);
-    expect(report.entries).toEqual([
-      { name: "rtk", action: "upgraded", version: "v0.23.5", error: "post_install exited 3: unknown agent: pi" },
-    ]);
-    expect(report.summary).toBe("rtk: FAILED — post_install exited 3: unknown agent: pi");
-  });
-
-  it("replaces an ubix older than the one that runs hooks rather than sending the operator to do it", async () => {
-    // Pier put that binary in bin/; one that would parse the hook keys and
-    // ignore them is Pier's to fix. (The replacement itself needs the network,
-    // which tests refuse — what is asserted is that it was attempted.)
-    let fetched = 0;
-    const r = rig({
-      version: "ubix v20260828-59b4f00",
-      fetch: () => {
-        fetched++;
-        return Promise.reject(new Error("the network is not open in tests"));
-      },
-    });
-    await expect(r.tools.sync(on("rtk"))).rejects.toThrow(/network/);
-    expect(fetched).toBe(1);
-    expect(r.lines()).toEqual(["ubix --version"]);
+  it("removes what ubix installed of its own tools once switched off, rtk's uninstall first", async () => {
+    const r = rig();
+    mkdirSync(join(r.root, "bin"));
+    for (const name of ["ubix", "rtk", "fd"]) writeFileSync(join(r.root, "bin", name), "#!/bin/sh\n");
+    const report = await r.tools.sync(on());
+    expect(report.summary).toBe("ubix: removed\nrtk: removed\nfd: removed");
+    expect(r.lines()).toEqual(["rtk init --uninstall --agent pi --global --auto-patch"]);
+    expect(readdirSync(join(r.root, "bin"))).toEqual([]);
   });
 });
 
 describe("two syncs at once", () => {
-  const config = (root: string): string => readFileSync(join(root, "config", "config.toml"), "utf8");
-
-  it("serializes them across processes, so nobody rewrites the config ubix is reading", async () => {
-    // The real race: ubix reads the config file *before* it takes its own
-    // state lock, so a hand-typed `pier tools sync` overlapping the managed
-    // run could replace the config under it and win with the older set, both
-    // exiting 0.
+  it("serializes them across processes, so neither installs under the other", async () => {
     const root = mkdtempSync(join(tmpdir(), "pier-tools-lock-"));
-    mkdirSync(join(root, "bin"), { recursive: true });
-    writeFileSync(join(root, "bin", "ubix"), "#!/bin/sh\n");
-    /** What the config said each time an upgrade was launched. */
+    const gh = github({ rg: "15.1.0", fd: "v10.3.0" });
+    /** The repos asked about, in order. */
     const seen: string[] = [];
     let release = (): void => {};
     const held = new Promise<void>((resolve) => (release = resolve));
-    const exec: Exec = (_file, args) => {
-      if (args[0] === "--version") return Promise.resolve(ok("ubix v20260910-61f07ae\n"));
-      seen.push(config(root));
-      // The first run stays in flight until the test lets it go.
-      return seen.length === 1 ? held.then(() => ok(upgradeJson())) : Promise.resolve(ok(upgradeJson()));
+    const fetcher = ((input: string | URL | Request) => {
+      const url = String(input);
+      if (url.startsWith("https://api.github.com/")) seen.push(url.split("/")[5] ?? "");
+      // The first sync's first request stays in flight until the test lets it go.
+      return seen.length === 1 && url.startsWith("https://api.github.com/")
+        ? held.then(() => gh.fetcher(input))
+        : gh.fetcher(input);
+    }) as typeof fetch;
+    const exec: Exec = (file, args) => {
+      if (file === "tar") execFileSync("tar", [...args]);
+      return Promise.resolve(ok(""));
     };
     // Two instances on one machine: separate connections to one database, which
     // is what two processes have.
     const dbPath = join(root, "pier.db");
-    const options = { root, exec, fetch: () => Promise.reject(new Error("the network is not open in tests")) };
+    const options = { root, exec, fetch: fetcher };
     // Both syncs and the lock they contend for live in this process, so the
     // clock is one this test owns: "the second one did not run yet" is then a
     // fact about elapsed lock polls, not about how loaded the machine is.
@@ -575,22 +459,18 @@ describe("two syncs at once", () => {
       await vi.waitFor(() => expect(seen).toHaveLength(1));
       const second = new ManagedTools({ ...options, db: () => openDb(dbPath) }).sync(on("fd"));
 
-      // Long enough that an unserialized second sync would have written its
-      // config and launched its own ubix by now.
+      // Long enough that an unserialized second sync would have asked by now.
       await vi.advanceTimersByTimeAsync(600);
-      expect(seen).toHaveLength(1);
-      // What the first run's ubix reads while it runs is still the first run's.
-      expect(config(root)).toContain("[tools.rg]");
-      expect(config(root)).not.toContain("[tools.fd]");
+      expect(seen).toEqual(["ripgrep"]);
 
       release();
       // Past the waiter's next poll of the row the first run just gave up.
       await vi.advanceTimersByTimeAsync(600);
-      await first;
-      await second;
-      expect(seen).toHaveLength(2);
-      expect(seen[1]).toContain("[tools.fd]");
-      expect(seen[1]).not.toContain("[tools.rg]");
+      const [one, two] = await Promise.all([first, second]);
+      expect(one.summary).toBe("rg: installed 15.1.0");
+      // The second converges on its own set, which drops the first one's rg.
+      expect(two.summary).toBe("rg: removed\nfd: installed v10.3.0");
+      expect(seen).toEqual(["ripgrep", "fd"]);
       // Nothing left holding it.
       expect(openDb(dbPath).prepare("SELECT count(*) AS n FROM tools_sync_lock").get()).toEqual({ n: 0 });
     } finally {
@@ -860,128 +740,63 @@ describe("the sync lock", () => {
 });
 
 describe("ManagedTools.status", () => {
-  it("has no error and no versions before anything is installed", async () => {
+  it("has no error and no versions before anything is installed", () => {
     const root = mkdtempSync(join(tmpdir(), "pier-tools-status-"));
-    const tools = new ManagedTools({ root, exec: () => Promise.reject(new Error("no ubix yet")) });
-    const entries = await tools.status(["rtk"]);
+    const entries = new ManagedTools({ root }).status(["rg"]);
     expect(entries.map((e) => e.name)).toEqual(MANAGED.map((t) => t.name));
     expect(entries[0]).toEqual({
       name: "rtk",
       summary: expect.any(String),
-      enabled: true,
-      binary: { spec: "github:rtk-ai/rtk", installed: false, version: null, path: null, error: null },
+      enabled: false,
+      binary: { repo: "rtk-ai/rtk", installed: false, version: null, path: null, error: null },
     });
   });
 
-  it("shows a tool the state records and the disk lost as broken, not ready", async () => {
-    const r = rig({
-      answer: () =>
-        ok(JSON.stringify({
-          schema_version: 1,
-          tools: [{
-            name: "rtk",
-            spec: "github:rtk-ai/rtk",
-            source: "github",
-            locator: null,
-            installed: true,
-            installed_version: "v0.23.5",
-            install_paths: ["/abs/bin/rtk"],
-            exists: false,
-            missing_paths: ["/abs/bin/rtk"],
-            tag: null,
-            version: null,
-            installed_at: null,
-            updated_at: null,
-          }],
-        })),
+  it("shows what is installed, and a recorded tool the disk lost as broken, not ready", async () => {
+    const r = rig({ fetch: github({ rg: "15.1.0", fd: "v10.3.0" }).fetcher });
+    await r.tools.sync(on("rg", "fd"));
+    rmSync(join(r.root, "bin", "fd"));
+    const rows = r.tools.status(["rg", "fd"]);
+    expect(rows.find((e) => e.name === "rg")?.binary).toEqual({
+      repo: "BurntSushi/ripgrep", installed: true, version: "15.1.0", path: join(r.root, "bin", "rg"), error: null,
     });
-    const [rtk] = await r.tools.status(["rtk"]);
-    expect(rtk?.binary).toMatchObject({ installed: false, error: "installed but missing on disk: /abs/bin/rtk" });
-  });
-
-  it("says when a tool installed somewhere Pier's PATH does not point", async () => {
-    // What `npm:` really does: the binary lands in fnm's node prefix under the
-    // package's own name. The install worked; Pier's "first on the PATH"
-    // promise did not, and the row is where that has to be said.
-    const r = rig({
-      answer: () =>
-        ok(JSON.stringify({
-          schema_version: 1,
-          tools: [{
-            name: "cc",
-            spec: "npm:@anthropic-ai/claude-code",
-            source: "npm",
-            locator: null,
-            installed: true,
-            installed_version: "latest",
-            install_paths: ["/home/t/.local/share/fnm/aliases/default/bin/claude"],
-            exists: true,
-            missing_paths: [],
-            tag: null,
-            version: null,
-            installed_at: null,
-            updated_at: null,
-          }],
-        })),
+    expect(rows.find((e) => e.name === "fd")?.binary).toMatchObject({
+      installed: false,
+      error: `installed but missing on disk: ${join(r.root, "bin", "fd")}`,
     });
-    const custom = [{ name: "cc", toml: `spec = "npm:@anthropic-ai/claude-code"` }];
-    const cc = (await r.tools.status(["cc"], custom)).find((e) => e.name === "cc");
-    const binary = cc?.binary ?? null;
-    expect(binary).toMatchObject({ installed: true, path: "/home/t/.local/share/fnm/aliases/default/bin/claude" });
-    expect(binary?.error).toContain("installed outside Pier's bin");
-  });
-
-  it("spawns ubix once for a burst of readers, and again after a sync", async () => {
-    const r = rig({ answer: () => ok(LIST_JSON) });
-    // One Console page is several settings reads, and every one of them asked
-    // for the catalog: the same document, one subprocess.
-    const [first, second] = await Promise.all([r.tools.status(["rtk"]), r.tools.status(["rtk"])]);
-    expect(second).toEqual(first);
-    expect(await r.tools.status(["rtk"])).toEqual(first);
-    expect(r.lines()).toEqual(["ubix list --json"]);
-    // A sync is the one thing that changes what `list` answers, so nothing it
-    // did may be read back off the memo.
-    await r.tools.sync(on());
-    await r.tools.status(["rtk"]);
-    expect(r.lines().filter((line) => line === "ubix list --json")).toHaveLength(2);
   });
 
   it("names why a switched-on tool is absent from the last sync's report", async () => {
-    // `ubix list` never mentions a tool that failed to install, so the row
-    // would otherwise read as a clean "not installed".
-    const r = rig({
-      answer: (call) =>
-        call.args[0] === "list"
-          ? ok(JSON.stringify({ schema_version: 1, tools: [] }))
-          : {
-            code: 1,
-            stdout: upgradeJson({
-              name: "rtk",
-              action: "failed",
-              from_version: null,
-              to_version: null,
-              reason: null,
-              error: "no asset for linux-amd64",
-            }),
-            stderr: "1 tool(s) failed",
-          },
-    });
-    const before = await r.tools.status(["rtk"]);
-    expect(before.find((e) => e.name === "rtk")?.binary.error).toBe("not installed — the last sync did not reach it");
+    const r = rig({ fetch: () => Promise.resolve(new Response("rate limited", { status: 403, statusText: "Forbidden" })) });
+    expect(r.tools.status(["rtk"]).find((e) => e.name === "rtk")?.binary.error)
+      .toBe("not installed — the last sync did not reach it");
     await r.tools.sync(on("rtk"));
-    const after = await r.tools.status(["rtk"]);
+    const after = r.tools.status(["rtk"]);
     expect(after.find((e) => e.name === "rtk")?.binary).toMatchObject({
       installed: false,
-      error: "no asset for linux-amd64",
+      error: "GET https://api.github.com/repos/rtk-ai/rtk/releases/latest → 403 Forbidden",
     });
     // A tool that is off and absent is simply off.
     expect(after.find((e) => e.name === "rg")?.binary.error).toBeNull();
   });
 
-  it("answers with the reason rather than throwing when ubix cannot be read", async () => {
-    const r = rig({ answer: () => ({ code: 1, stdout: "", stderr: "state.toml is locked" }) });
-    const [rtk] = await r.tools.status([]);
-    expect(rtk?.binary.error).toMatch(/state\.toml is locked/);
+  it("shows an older Pier's unrecorded binary of a switched-on tool as installed, version unknown", () => {
+    const root = mkdtempSync(join(tmpdir(), "pier-tools-status-"));
+    mkdirSync(join(root, "bin"));
+    writeFileSync(join(root, "bin", "rg"), "");
+    const rows = new ManagedTools({ root }).status(["rg", "fd"]);
+    expect(rows.find((e) => e.name === "rg")?.binary).toEqual({
+      repo: "BurntSushi/ripgrep", installed: true, version: null, path: join(root, "bin", "rg"), error: null,
+    });
+    expect(rows.find((e) => e.name === "fd")?.binary.error).toBe("not installed — the last sync did not reach it");
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("answers with the reason rather than throwing when the install record cannot be read", () => {
+    const root = mkdtempSync(join(tmpdir(), "pier-tools-status-"));
+    writeFileSync(join(root, "installed.json"), `{"rtk": {"tag": 1}}`);
+    const [rtk] = new ManagedTools({ root }).status([]);
+    expect(rtk?.binary.error).toMatch(/installed\.json is unreadable \(rtk is not \{tag, asset, sha256\}\)/);
     expect(rtk?.enabled).toBe(false);
   });
 });

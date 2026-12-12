@@ -132,7 +132,10 @@ pier tools sync                 # install/update the managed CLI tools
   queue), and answers `recycled` / `busy`.
 - `pier tools sync`: converges the tools switched on in Console → Settings into
   `~/.pier/tools/bin` (first on every session's PATH, beside the `pier` shim
-  Pier writes there at every start); one sync at a time per machine.
+  Pier writes there at every start), from each tool's latest GitHub release;
+  one sync at a time per machine. Its output names any file in that directory
+  Pier does not manage (a custom tool of the ubix era): install that tool on
+  the PATH yourself and delete the copy.
 - `~/.pier/pi/settings.json` is Pier's: the default model is set in Console →
   Settings → Models, packages in Console → Settings → Agent; any other key is
   edited on disk, then `pier reload`. A first boot with no file writes one:
