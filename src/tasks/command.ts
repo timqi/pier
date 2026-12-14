@@ -41,7 +41,10 @@ export function runBash(
   return new Promise((resolve, reject) => {
     if (signal.aborted) return reject(new Error("cancelled"));
     const encodedInput = JSON.stringify(input ?? null);
-    const child = spawn("/bin/bash", ["-lc", script], {
+    // A task runs with the service's PATH and BASH_ENV, as the agent's Bash does:
+    // not a login shell, since /etc/profile may reset PATH; --norc, since a socket
+    // stdin at SHLVL<2 reads as rshd and swaps BASH_ENV for ~/.bashrc.
+    const child = spawn("/bin/bash", ["--norc", "-c", script], {
       cwd,
       detached: process.platform !== "win32",
       env: { ...process.env, PIER_TASK_INPUT: encodedInput },

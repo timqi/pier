@@ -2,7 +2,7 @@
 // input reaches it, the exit code comes back, and output is capped as it
 // arrives rather than after.
 
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -25,6 +25,21 @@ describe("runBash", () => {
     const result = await run("exit 7");
     expect(result.exitCode).toBe(7);
     expect(result.stderr).toBe("");
+  });
+
+  it("keeps the service's PATH and loads its BASH_ENV", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "pier-command-env-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    writeFileSync(join(dir, "pier-on-path"), "#!/bin/sh\necho on-path\n");
+    chmodSync(join(dir, "pier-on-path"), 0o755);
+    writeFileSync(join(dir, "env.sh"), "pier_from_env() { echo from-env; }\n");
+    vi.stubEnv("PATH", `${dir}:${process.env.PATH ?? ""}`);
+    vi.stubEnv("BASH_ENV", join(dir, "env.sh"));
+    // The service has no SHLVL, the condition under which bash skips BASH_ENV.
+    vi.stubEnv("SHLVL", undefined);
+    onTestFinished(() => { vi.unstubAllEnvs(); });
+    const result = await run("pier-on-path && pier_from_env", null);
+    expect(result).toMatchObject({ exitCode: 0, stdout: "on-path\nfrom-env\n", stderr: "" });
   });
 
   it("caps output instead of holding a whole run in memory", async () => {
