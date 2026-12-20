@@ -11,9 +11,9 @@ scheduled tasks and live observability.
 2. **Bloat is a bug.** Growth that no feature needs is diagnosed, not written:
    the cause is usually a wrong-layer abstraction or a feature that shouldn't exist.
 3. **Two seams only.** `Channel` (platform ↔ core) and `AgentSession`
-   (core ↔ Pi). Only `agent/` imports the Pi SDK; only
-   `channels/` imports platform SDKs; `core/` is blind to both, so Pi stays
-   swappable (SDK → RPC later) and platform quirks stay out of core.
+   (core ↔ runtime). Only `agent/` imports a runtime SDK, one file per
+   runtime; only `channels/` imports platform SDKs; `core/` is blind to both,
+   so a runtime stays swappable and platform quirks stay out of core.
 4. **One event stream per session.** Web UI and logs are both
    consumers of it — never parallel bookkeeping.
 5. **Nothing that happened may look like nothing happening.** Every turn is
@@ -35,7 +35,7 @@ scheduled tasks and live observability.
 
 - `core/` routing, steer/follow-up policy, event fan-out
 - `channels/` one file per platform: normalize inbound, render outbound
-- `agent/` Pi SDK behind `AgentSession`
+- `agent/` Pi, Claude Code and Codex behind `AgentSession`
 - `websearch/` `pier web search|fetch` over the CLI socket: the provider's
   hosted search and fetch on the wire with the instance's model auth, no SDK import
 - `web/` chat + observability timeline, an event-stream consumer
@@ -122,7 +122,7 @@ the area is.
 | `core/` | 2.4k | platform- and Pi-blind routing, presentation vocabulary and the continuous conversation's chains with their chat commands and faces |
 | `channels/` | 5.3k | two adapters in one shape plus the shared layer that would otherwise be copied between them, and Slack as the user behind the CLI socket |
 | `web/` | 15.8k | the only implementation of every browser surface: password boundary, chat, Console, Files, Web Push, palette, voice input with its hold-to-talk mode, the composer's voice panel and ASR relay to two recognizers |
-| `agent/` | 3.2k | the Pi side of the seam: sessions, event translation, transcripts, the package registry and the role contracts |
+| `agent/` | 4.0k | the runtime side of the seam: sessions, event translation, transcripts, the package registry, the role contracts and system prompt, and what the runtimes beside Pi share — the routing factory, the relay, their tables and receipts |
 | `tasks/` | 4.5k | one delivery engine, the scheduler, the owner seam, the goal loop run as code with the review brief that carries delivered steering, the `--worktree` seam, an item's run tree across a lead's workers and handoffs, stopped whole, and a run kind's expected time |
 | root `src/*.ts` | 3.8k | one reason per file: credentials, service/update ops, the stop, managed CLI tools, the vault and the CLI socket's dispatch |
 | `websearch/` | 1.2k | two hosted tools on two wire formats with the fetched copy and `pier web`'s argv |

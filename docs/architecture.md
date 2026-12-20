@@ -19,7 +19,7 @@ Slack / Lark                     Web workbench (browser)       Tasks
 └──────────────────────────────┬─────────────────────────────────┘
                        │ AgentSession seam
                        ▼
-                agent/ (Pi SDK)
+                agent/ (Pi · Claude Code · Codex)
 ```
 
 ## Directory Layout
@@ -45,7 +45,16 @@ src/
                auth.json import), models.ts, roles.ts (the dispatcher's,
                feature lead's and worker's contracts, the preamble's last
                block, the run result's and the chat surface Pier's
-               baseline carries, injected from code)
+               baseline carries, injected from code), prompt.ts (the
+               system prompt's assembly and labelled blocks for every
+               runtime, the skill catalog and `/skill:` expansion),
+               runtimes.ts (`RuntimeFactory`: routes each session to Pi
+               or its runtime's adapter by its `runtime_sessions` row, and
+               holds what the adapters share), runtime-store.ts (the
+               `runtime_sessions` and `runtime_inputs` tables), receipts.ts
+               (an input's handed → confirmed → settled life and its
+               replay into a runtime's transcript), relay.ts (the loopback
+               model provider a runtime process reaches with a minted token)
   websearch/   `pier web search|fetch` behind `POST /web`: run.ts (the two
                operations and the validator), cli.ts (argv), provider.ts
                (backend + auth over agent's `WebContext`), anthropic.ts /
@@ -143,6 +152,10 @@ Dependency rules:
 - `websearch/` imports no SDK: it speaks Messages/Responses itself over the
   `WebAuth` seam (`agent/types.ts`), which `agent/pi.ts` implements with
   Pi's `ModelRegistry`; `main.ts` joins the two on the `/web` socket route.
+- `main.ts` hands every surface `RuntimeFactory`; only `ProviderManager` and
+  `WebAuth` are `PiAgentFactory` itself. A runtime beside Pi is one adapter
+  file in `agent/` (the only one importing its SDK), its test, and one line in
+  `runtimes.ts`'s registry. Its sessions are not in `search` yet.
 - `agent/packages.ts` is the second SDK-importing file in `agent/` because the
   registry is a second reason: `pi.ts` opens sessions, `packages.ts` changes
   what they open with. Nothing else imports `DefaultPackageManager` or
@@ -194,7 +207,7 @@ mirror them. The seams:
   Control that is not a prompt (`/stop`) goes through `ChannelControl`
   (`channels/control.ts`, built in `main.ts`, handed to each adapter by
   `channels/runtime.ts`) — the `Channel` seam has one inbound path.
-- `AgentSession` / `AgentFactory` — core ↔ Pi: prompt/steer/followUp (text
+- `AgentSession` / `AgentFactory` — core ↔ runtime: prompt/steer/followUp (text
   only — an inbound file is saved to `$PIER_HOME/inbox/` by the receiving
   surface and rides the prompt as a `[name](file:///…)` line; bytes in
   `core/inbox.ts`, grammar in `core/inbound-file.ts`), persisted system input,
