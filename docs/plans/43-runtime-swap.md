@@ -352,9 +352,10 @@ Lead run `8761sm6az6713erx`. Workers never edit this file; the lead does. Probe 
 | Verify 9 | after P2, on the built branch: it needs a real worker session on each runtime |
 | P1 | done: integrated at `9e768cf0` (8 commits, rebased from `runtime-swap-p1`), review clean after 2 rounds (goal `rgpxrbkgzxsjgp3h`). Contract: `src/agent/runtimes.ts` `RuntimeAdapter`, `AdapterLaunch`, `RuntimeContext`, `REGISTRY` |
 | P2, Claude | integrated (`src/agent/claude.ts`, 799 lines; goal `kpw2vzazeg1mzwgs` review clean after 1 round); live proof 7 of 7 in `/home/qiqi/.pier/workspace/scratch/p2-live/claude/live.log`; result and review: `p1-verify/p2-claude-result.md`, `p1-verify/p2-claude-review.md`. Worktree `/home/qiqi/code/dev/pier/.git.runtime-swap-claude` |
-| P2, Codex | running: goal `w0x0h888nxmsy159`, worktree `/home/qiqi/code/dev/pier/.git.runtime-swap-codex`, 2 reviews |
+| P2, Codex | integrated (`src/agent/codex.ts` 720 lines, `src/agent/codex-wire.ts` 390); live proof 13 of 13 in `/home/qiqi/.pier/workspace/scratch/p2-live/codex/live-run.log`; its goal `w0x0h888nxmsy159` stopped on a question before any review, so the integrated review is its first. Result: `p1-verify/p2-codex-result.md`. Worktree `/home/qiqi/code/dev/pier/.git.runtime-swap-codex` |
+| Integrated | both adapters on `runtime-swap`; gates green there: check 0, lint 0, `Tests 2661 passed`; `agent/` 5908 against a 4.0k row, raised by the fix worker |
 | After P2, before the review goal | lead: rebase + ff both, raise the `agent/` ceiling row, add the two modules to `docs/architecture.md`; one fix worker for P1 review 2's leftovers (`p1-verify/review2.md`: `listSessions` parses every prompt, IM pin list shows runtime rows, `docs/design/03-web-workbench.md` menu-row contract, clamp for built-in providers, relay `listen` rejection cached); then Verify 9. The fix worker also takes the Claude review's P2s (`dispose()` and `abort()` during startup, nested ternaries at 799/800 lines, `compactAt` fallback, `NaN` on a missing `pre_tokens`, replay split out of `claude.ts` as its own module) and one shared auto-title helper instead of a copy per adapter |
-| Review goal | not opened |
+| Review goal | fix worker + 3 reviews in this tree, brief in `p1-verify/prompts/fix.txt`; then Verify 9 |
 
 ## Verified, Codex
 
@@ -426,3 +427,14 @@ Corrections to the sections above:
 
 Open for the user, not decided by the build: text a user types goes to the CLI as typed, so `/clear`, `/model` and
 the like run as Claude Code's own commands, unseen by Pier.
+
+## P2 limits, Codex (as built)
+
+- Rewind and a model change are refused; `setCacheRetention` does nothing.
+- A command interrupted before it completed is not in the replay.
+- Every approval or user-input request from Codex is declined.
+- Dispose during a running turn waits up to 10 s for the interrupted turn.
+- This provider sends empty reasoning summaries: no thinking shows.
+- `thread/turns/list` is newest-first by default; the adapter sends `sortDirection: "asc"`. `thread/resume` emits the
+  stored `thread/tokenUsage/updated` under an older turn id before its answer: only `turn/started` adopts a turn id.
+- Fake transport only, never live: a killed app-server, a steer losing the race, compaction, stderr redaction.
