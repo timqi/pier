@@ -350,8 +350,9 @@ Lead run `8761sm6az6713erx`. Workers never edit this file; the lead does. Probe 
 | Verify, Codex | done 2026-12-21, `p1-verify/codex/RESULT.md`; the adapter's frame reference is `p1-verify/codex/shapes.md` (46 live samples). See §Verified, Codex |
 | Verify, Claude | done 2026-12-21, `p1-verify/claude/RESULT.md`; the adapter's message reference is `p1-verify/claude/shapes.md` (14 live samples). See §Verified, Claude |
 | Verify 9 | after P2, on the built branch: it needs a real worker session on each runtime |
-| P1 | built in worktree `runtime-swap-p1` at `1e3774fd` (goal root `yp7r8fr6qwg8rxcc`); review 1 found a relay P0 (absolute-form request target sends the key to another host), three P1s (config-sync schema version, adapter contract without role caps, orphan row on a failed create); fix goal running, 2 reviews. Handoff list: `/home/qiqi/.pier/workspace/scratch/p1-verify/p1-result.md`, review: `p1-verify/review1.md` |
-| P2 | not started: two workers, `runtime-swap-claude` and `runtime-swap-codex`, off the integrated P1 |
+| P1 | done: integrated at `9e768cf0` (8 commits, rebased from `runtime-swap-p1`), review clean after 2 rounds (goal `rgpxrbkgzxsjgp3h`). Contract: `src/agent/runtimes.ts` `RuntimeAdapter`, `AdapterLaunch`, `RuntimeContext`, `REGISTRY` |
+| P2 | running: `P2 claude adapter` (goal `kpw2vzazeg1mzwgs`, worktree `runtime-swap-claude`) and `P2 codex adapter` (goal `w0x0h888nxmsy159`, worktree `runtime-swap-codex`), 2 reviews each; prompts in `p1-verify/prompts/`. Each adds its file, tests and one `REGISTRY` line, and a live script under `/home/qiqi/.pier/workspace/scratch/p2-live/<runtime>/` |
+| After P2, before the review goal | lead: rebase + ff both, raise the `agent/` ceiling row, add the two modules to `docs/architecture.md`; one fix worker for P1 review 2's leftovers (`p1-verify/review2.md`: `listSessions` parses every prompt, IM pin list shows runtime rows, `docs/design/03-web-workbench.md` menu-row contract, clamp for built-in providers, relay `listen` rejection cached); then Verify 9 |
 | Review goal | not opened |
 
 ## Verified, Codex
@@ -403,5 +404,7 @@ Corrections to the sections above:
   row in AGENTS.md is raised once, by the lead, at integration.
 - The Console's menu save carries a row's `runtime` through unchanged; setting it is a raw `PUT /api/settings` or
   config sync until P3.
+- The relay picks the upstream auth header from the provider's wire API (`x-api-key` for `anthropic-messages`, `Bearer`
+  otherwise, the provider's own `headers` winning), whichever the runtime presented.
 - C5 is enforced where a launch originates (only a task run's menu row sets `launch.runtime`; the chat pin refuses
   a runtime row); the factory's refusal of the main conversation is a backstop.
