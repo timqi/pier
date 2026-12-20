@@ -1,11 +1,11 @@
 // Claude Code as a runtime beside Pi: one CLI child per live session, fed through
-// the Agent SDK's streaming input, its messages translated into Pier's event
-// stream, and its transcript read back for replay (docs/plans/43-runtime-swap.md).
-// The only file that imports the Agent SDK.
+// the Agent SDK's streaming input and translated into Pier's event stream
+// (docs/plans/43-runtime-swap.md). The only file that imports the Agent SDK;
+// replay is claude-history.ts, handed the SDK's read function from here.
 
 import { spawn as spawnChild, type ChildProcess } from "node:child_process";
 import type { UUID } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import type { Readable, Writable } from "node:stream";
@@ -18,15 +18,9 @@ import {
   type Query,
   type SDKMessage,
   type SDKUserMessage,
-  type SessionKey,
-  type SessionMessage,
-  type SessionStore,
-  type SessionStoreEntry,
 } from "@anthropic-ai/claude-agent-sdk";
 import {
-  capStepOutput,
   THINKING_LEVELS,
-  type ActivityStep,
   type AgentSession,
   type ChatTurn,
   type ContextUsage,
@@ -39,7 +33,8 @@ import {
 import { logger, type Logger } from "../log.js";
 import { retryNotice, unsay } from "./events.js";
 import { expandSkillCommand } from "./prompt.js";
-import { mergeHistory, Receipts, type Input, type RuntimeTurn } from "./receipts.js";
+import { blocksOf, readHistory, readOnlyStore, resultText, type Loose, type TranscriptStore } from "./claude-history.js";
+import { Receipts, type Input } from "./receipts.js";
 import type { RuntimeSessionRow } from "./runtime-store.js";
 import {
   clampThinking,
@@ -136,157 +131,6 @@ export function procDescendants(root: number): number[] {
   return out;
 }
 
-/** The private home's transcripts, read per call: Pier's own environment never
- *  carries `CLAUDE_CONFIG_DIR`, which every tool shell would inherit. */
-function readOnlyStore(home: string, log: Logger): SessionStore {
-  const dir = (projectKey: string) => join(home, "projects", projectKey);
-  return {
-    append: async () => {
-      throw new Error("Pier reads Claude Code's transcripts and never writes them");
-    },
-    load: async (key: SessionKey) => {
-      const file = join(dir(key.projectKey), key.subpath ? join(key.sessionId, `${key.subpath}.jsonl`) : `${key.sessionId}.jsonl`);
-      if (!existsSync(file)) return null;
-      const entries: SessionStoreEntry[] = [];
-      for (const [i, line] of readFileSync(file, "utf8").split("\n").entries()) {
-        if (!line.trim()) continue;
-        try {
-          entries.push(JSON.parse(line) as SessionStoreEntry);
-        } catch (err) {
-          // A live child may be mid-write on the last line.
-          log.warn(`${file}:${i + 1} is not JSON; skipped: ${message(err)}`);
-        }
-      }
-      return entries;
-    },
-    listSessions: async (projectKey: string) => {
-      const d = dir(projectKey);
-      if (!existsSync(d)) return [];
-      return readdirSync(d).filter((f) => f.endsWith(".jsonl"))
-        .map((f) => ({ sessionId: f.slice(0, -6), mtime: statSync(join(d, f)).mtimeMs }));
-    },
-  };
-}
-
-/** Read loosely: the wire carries fields and message types the SDK's union does not declare. */
-type Loose = Record<string, unknown>;
-type Block = { type?: string; text?: string; thinking?: string; id?: string; name?: string; input?: unknown; tool_use_id?: string; content?: unknown; is_error?: boolean };
-
-const blocksOf = (m: Loose): Block[] => {
-  const content = (m.message as Loose | undefined)?.content;
-  return Array.isArray(content) ? content as Block[] : typeof content === "string" ? [{ type: "text", text: content }] : [];
-};
-
-const resultText = (content: unknown): string => typeof content === "string"
-  ? content
-  : Array.isArray(content) ? (content as Block[]).map((b) => b.text ?? "").join("") : "";
-
-/** Rows the CLI writes for itself — a local command's output, a meta reminder —
- *  are no turn of the conversation. */
-const isHarnessRow = (m: Loose): boolean => m.is_meta === true || m.isMeta === true || m.isSynthetic === true;
-
-/** The row the CLI writes where an interrupt cut a turn; the read API drops the flag that marks it. */
-const INTERRUPTED = /^\[Request interrupted by user( for tool use)?\]$/;
-
-/** A local command as the transcript records it; its own uuid is the one Pier sent it with. */
-const COMMAND = /<command-name>([^<]*)<\/command-name>(?:[\s\S]*<command-args>([^<]*)<\/command-args>)?/;
-
-/** Where replay opens on a compacted session: Claude Code's transcript keeps only
- *  its summary of what came before, so those turns cannot be shown. */
-export const COMPACTED = "Context compacted — Claude Code keeps only its summary of the turns before this point, so they cannot be replayed.";
-
-/** The transcript Claude Code keeps, in the shape `mergeHistory` takes: one
- *  assistant turn per answer with its activity as steps. A turn with activity and
- *  no answer — an interrupt, a killed child — is an assistant turn with empty
- *  text; the CLI's synthetic `No response requested.` is not a reply. */
-export function toRuntimeTurns(messages: readonly SessionMessage[]): RuntimeTurn[] {
-  const out: RuntimeTurn[] = [];
-  let steps: ActivityStep[] = [];
-  const tools = new Map<string, ActivityStep>();
-  let group: { id: unknown; text: string; tools: boolean } | undefined;
-  let candidate: ChatTurn | undefined;
-
-  const closeGroup = (): void => {
-    if (group && !group.tools && group.text) {
-      candidate = { role: "assistant", text: unsay(group.text), ...(steps.length ? { steps } : {}) };
-      out.push({ turn: candidate });
-      steps = [];
-    }
-    group = undefined;
-  };
-  const closeTurn = (): void => {
-    closeGroup();
-    candidate = undefined;
-    if (steps.length) out.push({ turn: { role: "assistant", text: "", steps } });
-    steps = [];
-  };
-
-  for (const raw of messages) {
-    const m = raw as unknown as Loose;
-    if (raw.parent_tool_use_id) continue;
-    if (m.isCompactSummary === true) {
-      closeTurn();
-      out.push({ turn: { role: "system", text: COMPACTED } });
-      continue;
-    }
-    if (isHarnessRow(m)) continue;
-    if (raw.type === "assistant") {
-      const msg = (m.message ?? {}) as Loose;
-      if (msg.model === "<synthetic>") continue;
-      let g = group;
-      if (!g || g.id !== msg.id) {
-        closeGroup();
-        if (candidate) {
-          // Text, then more work in the same turn: the text was progress, not the answer.
-          out.pop();
-          steps = [...(candidate.steps ?? []), { kind: "progress", text: candidate.text }];
-          candidate = undefined;
-        }
-        g = group = { id: msg.id, text: "", tools: false };
-      }
-      for (const block of blocksOf(m)) {
-        if (block.type === "thinking" && block.thinking) steps.push({ kind: "thinking", text: block.thinking });
-        else if (block.type === "text" && block.text) {
-          if (g.tools) steps.push({ kind: "progress", text: unsay(block.text) });
-          else g.text += block.text;
-        } else if (block.type === "tool_use") {
-          if (g.text && !g.tools) steps.push({ kind: "progress", text: unsay(g.text) });
-          g.tools = true;
-          const step: ActivityStep = { kind: "tool", id: block.id, toolName: block.name ?? "", args: block.input };
-          steps.push(step);
-          if (block.id) tools.set(block.id, step);
-        }
-      }
-      continue;
-    }
-    if (raw.type !== "user") continue;
-    const blocks = blocksOf(m);
-    if (blocks.some((b) => b.type === "tool_result")) {
-      closeGroup();
-      for (const block of blocks) {
-        const step = block.type === "tool_result" ? tools.get(block.tool_use_id ?? "") : undefined;
-        if (!step) continue;
-        step.output = capStepOutput(resultText(block.content));
-        step.isError = block.is_error ?? false;
-        step.done = true;
-      }
-      continue;
-    }
-    let text = blocks.map((b) => b.text ?? "").join("");
-    if (INTERRUPTED.test(text)) continue;
-    if (m.isCompletedLocalCommand === true) {
-      const command = COMMAND.exec(text);
-      if (!command) continue; // the command's output, which Pier never sent
-      text = [command[1], command[2]?.trim()].filter(Boolean).join(" ");
-    }
-    closeTurn();
-    const at = typeof m.timestamp === "string" ? Date.parse(m.timestamp) : NaN;
-    out.push({ turn: { role: "user", text, ...(Number.isNaN(at) ? {} : { at }) }, inputId: raw.uuid });
-  }
-  closeTurn();
-  return out;
-}
-
 /** The SDK reads its prompt from this: Pier's messages, in the order handed. */
 class Inbox implements AsyncIterable<SDKUserMessage> {
   private readonly queue: SDKUserMessage[] = [];
@@ -318,6 +162,8 @@ interface Child {
   wire: Wire;
   inbox: Inbox;
   token: string;
+  /** The cache TTL it was spawned with, an environment variable it never rereads. */
+  retention: "short" | "long";
   pid?: number;
   exited: boolean;
   stderr: string[];
@@ -336,7 +182,7 @@ class ClaudeSession implements AgentSession {
   /** Handed and not settled, by input id: what a `result` settles. */
   private readonly waiting = new Map<string, { settle: () => void; at: number }>();
   private readonly idleWaiters: (() => void)[] = [];
-  private readonly store: SessionStore;
+  private readonly store: TranscriptStore;
   private child?: Child;
   private starting?: Promise<Child>;
   private turn?: LiveTurn;
@@ -345,6 +191,11 @@ class ClaudeSession implements AgentSession {
   private thinking: ThinkingLevel;
   /** Read at spawn: the TTL is an environment variable of the CLI. */
   private retention: "short" | "long" = "long";
+  /** A retention the running CLI cannot take was said once, at the turn it bit. */
+  private retentionSaid = false;
+  private thresholdSaid = false;
+  /** Bumped by every abort: a message whose CLI was still starting is not sent. */
+  private aborts = 0;
   /** Messages are handled in order, a `result` waiting on the context read. */
   private work: Promise<void> = Promise.resolve();
   private disposed = false;
@@ -388,9 +239,11 @@ class ClaudeSession implements AgentSession {
 
   history(): Promise<ChatTurn[]> {
     this.live();
-    return readHistory(this.row, this.ctx, this.deps, this.store);
+    return readHistory(this.deps.getSessionMessages, this.row, this.store, this.ctx.store.inputs(this.row.id));
   }
 
+  /** The spawn-time environment stays: the compaction window and, with no cheap
+   *  pin, the haiku slot keep the old model's until the CLI restarts. */
   async setModel(next: ModelRef): Promise<void> {
     this.live();
     const refused = modelChangeRefusal("claude", next, await this.ctx.models())
@@ -423,8 +276,10 @@ class ClaudeSession implements AgentSession {
     }
   }
 
-  /** The TTL is fixed when the CLI starts: a change reaches the next process, never the running one. */
+  /** The TTL is fixed when the CLI starts: a change reaches the next process,
+   *  and the next turn on the running one says so. */
   setCacheRetention(retention: "short" | "long"): void {
+    if (retention !== this.retention) this.retentionSaid = false;
     this.retention = retention;
   }
 
@@ -489,6 +344,7 @@ class ClaudeSession implements AgentSession {
   }
 
   async abort(): Promise<void> {
+    this.aborts++;
     const child = this.child;
     if (!child || child.exited || this.current === "idle") return;
     const idle = new Promise<void>((resolve) => this.idleWaiters.push(resolve));
@@ -516,6 +372,8 @@ class ClaudeSession implements AgentSession {
     if (this.disposed) return;
     this.disposed = true;
     this.opened.delete(this);
+    // A start in flight sees `disposed` at its next await; one past them has set `child`.
+    await this.starting?.catch(() => undefined);
     const child = this.child;
     if (!child) return;
     child.inbox.close();
@@ -544,6 +402,7 @@ class ClaudeSession implements AgentSession {
     if (held.length) this.emitQueue();
     const inputs = [...held, ...given];
     const handed = this.receipts.hand(inputs, { carrySeeds: true });
+    const aborts = this.aborts;
     let child: Child;
     try {
       child = await this.ensureChild();
@@ -551,6 +410,22 @@ class ClaudeSession implements AgentSession {
       this.receipts.refuse(handed.inputId, message(err));
       this.emit({ type: "error", message: message(err) });
       throw err;
+    }
+    if (this.disposed) {
+      const err = new Error(`session ${this.id} was closed before Claude Code started; the message was not sent`);
+      this.receipts.refuse(handed.inputId, err.message);
+      throw err;
+    }
+    if (aborts !== this.aborts) {
+      // Stopped before it reached the CLI: refused, which a stop is not a failure of.
+      const reason = "stopped before Claude Code started; the message was not sent";
+      this.receipts.refuse(handed.inputId, reason);
+      this.report(reason);
+      return { settled: Promise.resolve() };
+    }
+    if (child.retention !== this.retention && !this.retentionSaid) {
+      this.retentionSaid = true;
+      this.report(`cache retention ${this.retention} reaches Claude Code at its next start; this process keeps the ${child.retention === "long" ? "1h" : "5m"} cache it started with`);
     }
     const settled = new Promise<void>((settle) => this.waiting.set(handed.inputId, { settle, at: Date.now() }));
     if (this.current === "idle") {
@@ -586,14 +461,21 @@ class ClaudeSession implements AgentSession {
     return this.starting;
   }
 
+  /** Each await may outlast a dispose: past one, nothing more starts. */
   private async start(): Promise<Child> {
     const binary = await this.ctx.binary();
+    this.live();
     if (!binary && !this.deps.bundled()) throw new Error(noBinary());
     const nativeId = this.row.nativeId ?? this.row.id;
     // A row with no transcript yet (no message reached the CLI) opens fresh under its own id.
     const resume = await this.deps.getSessionInfo(nativeId, { dir: this.row.cwd, sessionStore: this.store }) !== undefined;
+    this.live();
     const model = this.row.model;
     const { token, url } = await this.ctx.relay.mint(model.provider);
+    if (this.disposed) {
+      this.ctx.relay.revoke(token);
+      this.live();
+    }
     const cheap = this.ctx.cheapModel(model.provider);
     const env = this.ctx.env({
       ANTHROPIC_BASE_URL: url,
@@ -606,7 +488,7 @@ class ClaudeSession implements AgentSession {
       ...(this.launch.compactAt !== undefined ? { CLAUDE_CODE_AUTO_COMPACT_WINDOW: String(this.launch.compactAt + COMPACT_MARGIN) } : {}),
       ...(this.retention === "long" ? { ENABLE_PROMPT_CACHING_1H: "1" } : {}),
     });
-    const child: Partial<Child> & Pick<Child, "inbox" | "token" | "exited" | "stderr"> = { inbox: new Inbox(), token, exited: false, stderr: [] };
+    const child: Partial<Child> & Pick<Child, "inbox" | "token" | "retention" | "exited" | "stderr"> = { inbox: new Inbox(), token, retention: this.retention, exited: false, stderr: [] };
     const options: Options = {
       cwd: this.row.cwd,
       model: model.id,
@@ -711,8 +593,10 @@ class ClaudeSession implements AgentSession {
       else this.deps.log.info(`session ${this.id}: claude exited`);
       return;
     }
-    const reason = `Claude Code exited mid-turn (${failure ?? "its stream ended"}${stderr}); ` +
-      `${lost.length} input${lost.length === 1 ? "" : "s"} in flight ha${lost.length === 1 ? "s" : "ve"} an unknown outcome and ${lost.length === 1 ? "is" : "are"} not re-sent`;
+    const outcome = lost.length === 1
+      ? "1 input in flight has an unknown outcome and is not re-sent"
+      : `${lost.length} inputs in flight have an unknown outcome and are not re-sent`;
+    const reason = `Claude Code exited mid-turn (${failure ?? "its stream ended"}${stderr}); ${outcome}`;
     for (const id of lost) this.receipts.lost(id);
     this.turn = undefined;
     this.emit({ type: "turn-end", text: "", error: reason });
@@ -797,9 +681,13 @@ class ClaudeSession implements AgentSession {
   private system(m: Loose): void {
     if (m.subtype === "compact_boundary") {
       const meta = (m.compact_metadata ?? {}) as Loose;
-      const before = Number(meta.pre_tokens);
       if (this.usage) this.usage = { ...this.usage, tokens: null };
-      this.emit({ type: "context-compacted", before, after: typeof meta.post_tokens === "number" ? meta.post_tokens : before });
+      if (typeof meta.pre_tokens !== "number") {
+        this.report(`Claude Code compacted the context without saying how large it was (compact_metadata: ${JSON.stringify(meta)})`);
+        return;
+      }
+      const after = typeof meta.post_tokens === "number" ? meta.post_tokens : meta.pre_tokens;
+      this.emit({ type: "context-compacted", before: meta.pre_tokens, after });
     } else if (m.subtype === "status" && m.compact_result === "failed") {
       this.report(`compaction failed: ${String(m.compact_error ?? "no reason given")}`);
     } else if (m.subtype === "api_retry" && !this.retrying) {
@@ -820,9 +708,8 @@ class ClaudeSession implements AgentSession {
     const answered = unsay(final && !final.tools ? final.text : "");
     const earlier = turn.groups.slice(0, final && !final.tools ? -1 : undefined).map((g) => unsay(g.text)).filter(Boolean).join("\n");
     const aborted = typeof m.terminal_reason === "string" && m.terminal_reason.startsWith("aborted");
-    const failure = turn.error ?? (m.is_error === true && !aborted
-      ? (Array.isArray(m.errors) && m.errors.length ? (m.errors as string[]).join("; ") : String(m.result ?? m.subtype))
-      : undefined);
+    let failure = turn.error;
+    if (!failure && m.is_error === true && !aborted) failure = resultError(m);
     const partial = aborted || m.stop_reason === "max_tokens";
     const now = Date.now();
     const started = Math.min(now, ...ids.map((id) => this.waiting.get(id)!.at));
@@ -850,7 +737,17 @@ class ClaudeSession implements AgentSession {
     try {
       const u = await child.wire.getContextUsage({ detail: "summary" });
       // With a compaction window set, the CLI reports it as the model's window too.
-      this.usage = { tokens: u.totalTokens, contextWindow: this.info?.contextWindow ?? u.rawMaxTokens, compactAt: u.autoCompactThreshold ?? u.maxTokens };
+      const contextWindow = this.info?.contextWindow ?? u.rawMaxTokens;
+      let compactAt = u.autoCompactThreshold;
+      if (compactAt === undefined) {
+        // Auto-compaction off runs to the window; on, a missing threshold is the CLI's omission.
+        if (u.isAutoCompactEnabled && !this.thresholdSaid) {
+          this.thresholdSaid = true;
+          this.report("Claude Code reported no auto-compact threshold; the context bar shows the window as the compaction point");
+        }
+        compactAt = contextWindow;
+      }
+      this.usage = { tokens: u.totalTokens, contextWindow, compactAt };
       return u.totalTokens;
     } catch (err) {
       this.report(`context usage unavailable: ${message(err)}`);
@@ -895,14 +792,15 @@ class ClaudeSession implements AgentSession {
   }
 }
 
+/** What a failed `result` says went wrong: its errors, else its text or subtype. */
+function resultError(m: Loose): string {
+  if (Array.isArray(m.errors) && m.errors.length) return (m.errors as string[]).join("; ");
+  return String(m.result ?? m.subtype);
+}
+
 const noBinary = (): string =>
   `claude is not on the service's PATH and the Agent SDK's bundled binary for ${process.platform}-${process.arch} is not installed` +
   " (an install with --omit=optional skips it)";
-
-async function readHistory(row: RuntimeSessionRow, ctx: RuntimeContext, deps: ClaudeDeps, store: SessionStore): Promise<ChatTurn[]> {
-  const messages = await deps.getSessionMessages(row.nativeId ?? row.id, { dir: row.cwd, sessionStore: store });
-  return mergeHistory(toRuntimeTurns(messages), ctx.store.inputs(row.id));
-}
 
 export function claudeAdapter(ctx: RuntimeContext, overrides: Partial<ClaudeDeps> = {}): RuntimeAdapter {
   const deps: ClaudeDeps = {
@@ -929,7 +827,7 @@ export function claudeAdapter(ctx: RuntimeContext, overrides: Partial<ClaudeDeps
   return {
     create: open,
     resume: open,
-    readHistory: (row) => readHistory(row, ctx, deps, readOnlyStore(ctx.home, deps.log)),
+    readHistory: (row) => readHistory(deps.getSessionMessages, row, readOnlyStore(ctx.home, deps.log), ctx.store.inputs(row.id)),
     disposeAll: async () => {
       await Promise.all([...opened].map((session) => session.dispose()));
     },

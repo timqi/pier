@@ -8,7 +8,8 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import type { SessionEventPayload, SystemInputOrigin } from "../core/types.js";
 import { openDb } from "../db.js";
 import type { Logger } from "../log.js";
-import { claudeAdapter, COMPACTED, toRuntimeTurns, type ClaudeDeps, type Wire } from "./claude.js";
+import { claudeAdapter, type ClaudeDeps, type Wire } from "./claude.js";
+import { COMPACTED, toRuntimeTurns } from "./claude-history.js";
 import type { Relay } from "./relay.js";
 import { RuntimeStore } from "./runtime-store.js";
 import { runtimeEnv, type RuntimeContext } from "./runtimes.js";
@@ -43,7 +44,7 @@ class FakeWire {
   onInput?: (m: SDKUserMessage) => void;
   onInterrupt?: () => void;
   interrupted = 0;
-  usage: { totalTokens: number; maxTokens: number; rawMaxTokens: number; autoCompactThreshold?: number } | Error =
+  usage: { totalTokens: number; maxTokens: number; rawMaxTokens: number; autoCompactThreshold?: number; isAutoCompactEnabled?: boolean } | Error =
     { totalTokens: 6574, maxTokens: 153_000, rawMaxTokens: 400_000, autoCompactThreshold: 120_000 };
   readonly proc: FakeProc;
   private readonly queue: Msg[] = [];
@@ -134,6 +135,8 @@ interface Setup {
   exists?: boolean;
   history?: Msg[];
   title?: (first: string, reply: string) => Promise<string>;
+  /** Holds the CLI's start at its transcript lookup until it resolves. */
+  gate?: Promise<void>;
 }
 
 function harness(setup: Setup = {}) {
@@ -173,7 +176,10 @@ function harness(setup: Setup = {}) {
       return wire as unknown as Wire;
     },
     getSessionMessages: async () => (setup.history ?? []) as unknown as SessionMessage[],
-    getSessionInfo: async () => (setup.exists ? { sessionId: SID, summary: "", lastModified: 0 } : undefined),
+    getSessionInfo: async () => {
+      await setup.gate;
+      return setup.exists ? { sessionId: SID, summary: "", lastModified: 0 } : undefined;
+    },
     spawn: (command, args, options) => {
       const proc = new FakeProc(command, args, options.env);
       procs.push(proc);
@@ -557,6 +563,53 @@ describe("claude adapter", () => {
     expect(idle.killed).toEqual([CLI, ...TREE]);
   });
 
+  it("a dispose during the CLI's start starts nothing and refuses the message", async () => {
+    let release!: () => void;
+    const h = harness({ gate: new Promise<void>((resolve) => (release = resolve)) });
+    const { session } = await h.open();
+    const sent = session.prompt("x");
+    await until(() => h.states().length === 1);
+    const disposed = session.dispose();
+    release();
+    await expect(sent).rejects.toThrow(/closed/);
+    await disposed;
+    expect(h.wires).toHaveLength(0);
+    expect(h.revoked).toEqual([]);
+    expect(h.store.inputs(SID)[0]).toMatchObject({ state: "refused" });
+  });
+
+  it("an abort during the CLI's start refuses the message, saying so", async () => {
+    let release!: () => void;
+    const h = harness({ gate: new Promise<void>((resolve) => (release = resolve)) });
+    const { session, events } = await h.open();
+    const sent = session.prompt("x");
+    await until(() => h.states().length === 1);
+    await session.abort();
+    release();
+    await sent;
+    expect(h.wires[0]?.sent ?? []).toEqual([]);
+    expect(h.store.inputs(SID)[0]).toMatchObject({ state: "refused" });
+    expect(events).toContainEqual({ type: "error", message: "stopped before Claude Code started; the message was not sent" });
+    expect(session.state).toBe("idle");
+  });
+
+  it("a compaction without its size and a missing threshold are errors, not guesses", async () => {
+    const h = harness();
+    const { session, events } = await h.open();
+    const done = session.prompt("x");
+    await until(() => h.wires[0]?.sent.length === 1);
+    const wire = h.wires[0]!;
+    const boundary = structuredClone(SHAPES["compaction: system/compact_boundary"]!);
+    delete (boundary.compact_metadata as Msg).pre_tokens;
+    wire.usage = { totalTokens: 9_000, maxTokens: 153_000, rawMaxTokens: 400_000, isAutoCompactEnabled: true };
+    wire.emit(answer([wire.sent[0]!.uuid!], "")[0]!, boundary, ...answer([wire.sent[0]!.uuid!], "ok").slice(1));
+    await done;
+    expect(events.some((e) => e.type === "context-compacted")).toBe(false);
+    expect(events).toContainEqual({ type: "error", message: expect.stringContaining("compacted the context without saying how large it was") });
+    expect(events).toContainEqual({ type: "error", message: expect.stringContaining("no auto-compact threshold") });
+    expect(session.contextUsage).toEqual({ tokens: 9_000, contextWindow: 1_000_000, compactAt: 1_000_000 });
+  });
+
   it("refuses what this runtime lacks, with the reason", async () => {
     const h = harness();
     const { session, events } = await h.open();
@@ -571,6 +624,17 @@ describe("claude adapter", () => {
     expect(h.wires[0]!.options.env!.ENABLE_PROMPT_CACHING_1H).toBeUndefined();
     h.wires[0]!.emit(...answer([h.wires[0]!.sent[0]!.uuid!], "ok"));
     await done;
+    // After it, the running CLI keeps its TTL, and the next turn says so once.
+    session.setCacheRetention("long");
+    for (const text of ["y", "z"]) {
+      const next = session.prompt(text);
+      await until(() => h.wires[0]!.sent.some((m) => m.message.content === text));
+      h.wires[0]!.emit(...answer([h.wires[0]!.sent.at(-1)!.uuid!], "ok"));
+      await next;
+    }
+    expect(events.filter((e) => e.type === "error").slice(2)).toEqual([
+      { type: "error", message: "cache retention long reaches Claude Code at its next start; this process keeps the 5m cache it started with" },
+    ]);
 
     const none = harness({ binary: false, bundled: false });
     await expect(none.open()).rejects.toThrow(/bundled binary .* is not installed/);
