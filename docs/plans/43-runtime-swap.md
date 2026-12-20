@@ -1,0 +1,340 @@
+# 43 — Claude Code and Codex as agent runtimes beside Pi
+
+The feature's state: what the user confirmed, what P0 measured, what is built. Branch `runtime-swap`. Status: **final 2026-12-21 — C1–C6 confirmed, P0 run on both runtimes, build is P1 and P2, never merged by the build**.
+
+Inputs: `/home/qiqi/.pier/artifacts/2026-12-20-pier-runtime-swap.md` (dependency map, coverage matrix),
+`/home/qiqi/.pier/artifacts/2026-12-20-orca-reference.md` (Orca v1.4.279), avibe `~/code/ref/avibe` at `d6297dbe5`.
+Out of scope: `native/`, converting Pi transcripts, protocol translation, removing Pi.
+
+## Goal
+
+A session runs on one of three runtimes — `pi` (today), `claude` (Claude Agent SDK driving Claude Code), `codex`
+(`codex app-server` over stdio JSON-RPC) — fixed at creation. Pi stays the default and keeps every session it has.
+`core/`, `channels/`, `web/`, `tasks/` stay runtime-blind behind `AgentSession` / `AgentFactory`.
+
+## Confirmed by the user
+
+| # | Choice | Decision |
+|---|---|---|
+| C1 | Order | Claude and Codex in parallel: P0 runs every gate for both, one build phase carries both adapters |
+| C2 | How a session picks its runtime | A model-menu row carries `runtime`; tiers and `--model` resolve to it |
+| C3 | Credentials | Stored as today and never handed to a runtime: Pier is the runtime's provider, a loopback pass-through that swaps a per-session token for the real key (decided without waiting for G2) |
+| C4 | Claude integration | `@anthropic-ai/claude-agent-sdk`, pinned, driving the `claude` installed on the machine; the SDK's bundled binary only when none is installed |
+| C5 | MVP surface | Task-run sessions (lead, worker, review, goal) and web chat into them; main conversation and IM chats stay on Pi |
+| C6 | P0 probes spend real requests on the configured providers | Yes, in private homes under scratch, a few dozen short turns |
+
+## Standing instructions from the user (2026-12-20)
+
+- When P0 is in: write its results here, settle what they leave open by this doc's recommendation, finalize and
+  build, without asking again.
+- The build is never merged into the main branch: it stops at a reviewed branch in this worktree, which the user
+  tries by hand before deciding.
+
+## Settled after P0 by this doc's recommendation (the user asleep, per the instruction above)
+
+| # | Question P0 raised | Settled as |
+|---|---|---|
+| S1 | Claude's env scrub hides the token but forces permission mode `default`, needs `bwrap` and prefixes every Bash output with a bus error | Not set. A Claude tool shell inherits the session token and the loopback URL; Codex's `exclude` costs nothing and is set |
+| S2 | Claude `priority: "now"` cuts the turn instead of steering it | Steer is `priority: "next"` |
+| S3 | Claude Code has no working thinking-off | `off` and `minimal` clamp to `low` on a `claude` session, which reports `low` |
+| S4 | Both harnesses leave a command running past its timeout or an interrupt | Abort and dispose kill it (§Inputs); a command a turn left behind on purpose lives, as `&` does under Pi |
+| S5 | Per-turn token counts are live-only on both | Stored on the input's row at settle |
+| S6 | A dead endpoint makes Codex retry without end | `features.unbounded_connection_retries = false`: the turn fails and says so |
+
+## Binaries
+
+- Claude: `pathToClaudeCodeExecutable` is the `claude` on the service's PATH; absent, the SDK's bundled binary;
+  neither, a `claude` session is refused with that reason. The bundled binary is an optional dependency (324 MB):
+  `npm install -g --omit=optional` skips it, and Pier's runtime tree has no other optional package it needs.
+- Measured: the SDK with its peers is 73 MB, without them (`--omit=peer`) 5.4 MB, and it runs turns with `zod`
+  and `@modelcontextprotocol/sdk` unresolvable.
+- Codex: the `codex` on the service's PATH (0.179.0 here); absent, refused with that reason. No npm dependency.
+- Both run in Pier's private homes whichever binary they are.
+- The SDK is pinned in the lockfile, the installed CLIs are not: each session open logs the CLI's version, and a
+  CLI older than the pair P0 passed on (Claude Code 2.1.353 with SDK 0.3.353, Codex 0.179.0) is refused.
+
+## What the references do, and what Pier takes
+
+| Topic | Orca | avibe | Pier |
+|---|---|---|---|
+| Claude transport | TS Agent SDK, streaming input, user's installed CLI | Python Agent SDK, long-lived client | Orca's (C4) |
+| Codex transport | app-server, shared pool keyed by binary, env, skill roots | app-server per cwd, generations | app-server, one per instance |
+| Per-session CLI identity on Codex | `shell_environment_policy.set.<KEY>` in the thread's `config` | the same key, plus `BASH_ENV` | the same key for `PIER_SESSION_ID` |
+| Provider credentials | each CLI's own account home | "Model Hub": a local translating gateway (CLIProxyAPI) every backend points at, `ANTHROPIC_BASE_URL` + token, Codex `model_providers.*` + `env_key` | avibe's wiring onto a pass-through that translates nothing: a provider drives the runtime that speaks its wire API |
+| System prompt | Claude preset + append; Codex `developerInstructions`, fixed at thread start | the same; one prompt registry for all backends | the same; one assembler |
+| Skills | canonical tree linked into each harness's skill dirs, `skills/extraRoots/set` | own discovery and catalog in the prompt; native skills off (`skills: []`, `skills.include_instructions=false`) | avibe's: Pier's catalog in the prompt, native discovery off |
+| Permissions | modes mapped per provider | `bypassPermissions`; `approvalPolicy: never` + `danger-full-access` | avibe's, the trust a Pi session has today |
+| Delivery receipts | write / echo / turn / settle kept apart; unknown outcome never re-sent | `replay-user-messages` echo; `expectedTurnId` | Orca's states, on Pier's existing outbox |
+| History | own SQLite journal | own message rows | the runtime's transcript, plus only what it cannot say |
+
+Not taken: Orca's session host, journal, PTY/hook status path, process pool; avibe's gateway, failover, model
+catalog overlay, 6.6k-line Claude agent. Both are evidence the two transports carry a full product, nothing more.
+
+## Runtime selection (C2)
+
+- `core/types.ts`: `AGENT_RUNTIMES = ["pi", "claude", "codex"]`; `AgentLaunchOptions.runtime?`, `SessionSummary.runtime?`,
+  `RunModel.runtime?`; absent is `pi`. `ModelRef` stays `{provider, id}`: the provider is where credentials live,
+  the runtime is which harness runs the loop.
+- `settings.ts` `ModelMenuEntry.runtime?`; a row's identity becomes provider/id/thinking/runtime. Saving a row whose
+  provider does not speak the runtime's wire API is refused with the provider's `api` named.
+- `pier task run --model <tier|name>` resolves to a row, so the row's runtime rides as `launch.runtime`; a name that
+  matches rows on two runtimes gets the existing "matches n of the menu" refusal, rows printed with ` @<runtime>`.
+- A launch with no menu row (instance default, Console task form) is `pi`.
+- A live session's model picker offers its own runtime's models; another runtime's is refused: `this session runs on
+  <runtime> — start a new session`.
+- A review round is a run, so `--review-model` may land on another runtime than the build: cross-runtime review
+  needs no code of its own.
+
+## Reusing Pier's provider information (C3)
+
+Source of truth stays `models.json` providers and the `CredentialStore`; the Console's provider pane, probe, config
+sync, `pier web` and the title model stay on Pi's `ModelRuntime`.
+
+**Pier is the runtime's provider.** `agent/relay.ts` listens on `127.0.0.1:0` for the life of the process:
+
+- A request carries a token Pier minted for one runtime process (`x-api-key` or `Authorization: Bearer`); the token
+  names a Pier provider. Anything else is 401.
+- Per request the relay asks the call `webContext` already makes (`getApiKeyAndHeaders`) for that provider's
+  `{baseUrl, apiKey, headers}`, replaces the auth header, and forwards method, path, query, the other headers and
+  the body to `baseUrl` + the path as sent — Claude Code sends `/v1/messages`, Codex `/responses`, the joins Pi's two
+  clients make on the same stored URL; the response streams back unbuffered; a client disconnect aborts upstream.
+- Bytes in, bytes out: no translation, no retry, no failover, no model rewrite. It logs method, path, model, status
+  and ms, never a header or a body. An upstream failure is the runtime's error to report, and it does.
+- A token dies with its runtime process; nothing is persisted.
+
+| Runtime | Requires | What the runtime is given |
+|---|---|---|
+| `claude` | provider `api: anthropic-messages` | env `ANTHROPIC_BASE_URL=http://127.0.0.1:<port>`, `ANTHROPIC_AUTH_TOKEN=<token>`, `NO_PROXY=127.0.0.1,localhost`; `--model <id>`; `ANTHROPIC_DEFAULT_HAIKU_MODEL` = the `cheap` tier's pin on the same provider, else the session's model |
+| `codex` | provider `api: openai-responses` | `$PIER_HOME/codex/config.toml` rendered at start from provider info: `[model_providers.pier-<id>]` `base_url = "http://127.0.0.1:<port>"` (bare), `env_key` naming the token, `wire_api = "responses"`, `requires_openai_auth = false`, `model_context_window` from `models.json`; `NO_PROXY` as above; `thread/start {model, modelProvider}` |
+
+Measured through a pass-through of this shape (27 turns each): Claude Code calls `POST /v1/messages` once per
+assistant message and nothing else — no small-model call with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`; Codex
+calls `POST /responses` once per model step and nothing else. HTTP/1.1, no upgrade, first byte 1.6–3.4 s. Without
+`NO_PROXY` an inherited `HTTP_PROXY` takes the loopback traffic and no request arrives. Codex's own headers
+(`originator`, `session-id`, `x-codex-*`) travel upstream as sent.
+
+What the relay buys over handing the key to the runtime: no dependence on two harnesses' env-scrub switches; a key
+rotated in the Console holds from the next request; an OAuth-stored provider's refresh stays in Pier's store; one
+place that sees every request a runtime makes (the count and model of background calls now, the true system prompt
+for the inspector in P3).
+
+- This instance qualifies today: `anthropic` (2 models, `anthropic-messages`) and `openai` (3 models,
+  `openai-responses`), both on a custom `baseUrl`. `deepseek` (completions) stays Pi-only.
+- Inherited `ANTHROPIC_*`, `CLAUDE_CODE_USE_*`, `OPENAI_*`, `CODEX_API_KEY` are blanked in the child env, never deleted:
+  the SDK merges over `process.env` (avibe `build_claude_hub_env`).
+- Private homes: `CLAUDE_CONFIG_DIR=$PIER_HOME/claude`, `CODEX_HOME=$PIER_HOME/codex`. The operator's own `~/.claude`
+  and `~/.codex` are never read or written; Pier is the one writer of both, as it is of `$PIER_HOME/pi`.
+- Thinking: Pier's seven levels map by table to Claude `effort` (`low`…`max`; S3) and Codex `effort` on
+  `turn/start`, clamped to `ModelCapability.effort` as today. Claude `thinking: {type: "adaptive", display:
+  "summarized"}`, without which thinking arrives as empty signed blocks.
+- Never: a key on argv, in a log, in config sync; a Pi OAuth token handed to another client.
+
+Limits:
+
+| Limit | Handling |
+|---|---|
+| The session token in a tool shell | Codex: kept out by `shell_environment_policy.exclude = [<env_key>]` (never `include_only`, which drops `PIER_SESSION_ID`). Claude: inherited (S1). It reaches one provider, on loopback, while that runtime process lives, and never shows the real key; the token rides in a header, never in the URL, which every tool shell sees. `/proc/<parent>/environ` shows it on both |
+| OAuth-stored providers (subscription logins) | The relay can serve them; not in this build — whether the upstream accepts that token from this client is unprobed, and it is the terms question of §Billing |
+| Cross-protocol (a GPT model in Claude Code) | Refused. That is avibe's gateway; Pi already covers it |
+| Codex's own idea of a model | It knows `gpt-6.2-sol` as a 500K window where `models.json` says 272K: `model_context_window` is always rendered. An id it does not know runs with a `warning` and the classic tool shape |
+| Cache TTL (`setCacheRetention`) | Spawn-time by role on Claude (`ENABLE_PROMPT_CACHING_1H`, unverified), a no-op after; no equivalent on Codex |
+| Compaction caps (100K main, 180K worker, 200K lead) | Claude: `CLAUDE_CODE_AUTO_COMPACT_WINDOW=<cap + 33000>` per process (100000 gave a 67,000 threshold; `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` and `CLAUDE_CODE_MAX_CONTEXT_TOKENS` change nothing). Codex: `model_auto_compact_token_limit` in the thread's `config` (compaction fired at 5000 from `config.toml`). `compactAt` is what the runtime reports, never Pier's arithmetic |
+| Provider request probe, title, `pier web` | Unchanged, on Pi |
+
+## Runtime boundary
+
+- `agent/runtimes.ts`: `RuntimeFactory implements AgentFactory`, wired in `main.ts` where `PiAgentFactory` is.
+  `create` goes by `opts.runtime`; `resume`, `find`, `readHistory`, `readSystemPrompt` by the session's row, a miss
+  falling through to Pi; `list` and `search` merge. `ProviderManager` and `WebAuth` stay on `PiAgentFactory`.
+- `agent/claude.ts` is the one file importing the Agent SDK; `agent/codex.ts` holds the JSON-RPC client and declares
+  the dozen shapes it reads, validated at the boundary — no generated bindings, no Codex npm import.
+- New table `runtime_sessions(id, runtime, native_id, cwd, name, title, created_at, modified_at, model, thinking,
+  prompt)`: a row exists before the first prompt, so a seed-only session lists and resumes. `id` is a UUID Pier
+  generates; Claude takes it as `sessionId` (`native_id` differs only after a fork), Codex returns its thread id
+  from `thread/start`. A Codex thread is not on disk until its first turn (`no rollout found for thread id`), so a
+  row with no settled turn opens with `thread/start`, never `thread/resume`.
+- New table `runtime_inputs(session_id, input_id, origin, state, text, at, settled_at, tokens)`: what the runtime
+  cannot say — a system input's typed origin, a display-only chat command, a prompt refused before the turn, and
+  the `TurnMeta` of the turn an input opened (S5).
+- No capability object. An operation a runtime lacks rejects with its reason on the event stream; a flag earns its
+  place at the third branch.
+- Seam wording: `AgentSession` is "core ↔ runtime"; `setCacheRetention` may be a no-op; `setThinkingLevel` takes
+  effect on the next turn.
+- AGENTS.md principle 3 becomes "only `agent/` imports a runtime SDK, one file per runtime". `agent/` ceiling
+  3.2k → about 5.2k: two adapters (≤800 each), the factory, the relay (~200); the prompt assembler moves, it does not grow.
+
+Process model: Claude — one child per live session, disposed on the router's idle eviction, reopened with
+`resume`. Codex — one app-server per instance, threads multiplexed (two threads, two cwds, overlapping turns:
+measured), notifications routed by `threadId`; a frame with no owner is logged and dropped, a server request with
+no owner is declined. `initialize` sets `capabilities.experimentalApi: true`, which `thread/backgroundTerminals/*` needs.
+
+## Identity
+
+- Claude: `env.PIER_SESSION_ID` on the session's own process. The `pier` shim already prefers it over `PI_SESSION_ID`.
+- Codex: `config["shell_environment_policy.set.PIER_SESSION_ID"]` on `thread/start` and on every `thread/resume`
+  — a resume without it runs commands with the variable empty (Orca `codex-structured-thread-open.ts`, avibe
+  `codex/agent.py` `_inject_caller_env_config`). Never in the app-server's global env.
+- Measured on both: two concurrent sessions each read their own id, also after resume and after a steer.
+- The env var routes identity; the socket's role checks (`tasks/operations.ts`) stay the boundary.
+
+## System prompt
+
+- The assembler leaves `pi.ts` for an SDK-free module: baseline (role, chat surface) → `SYSTEM.md` → role contract →
+  `AGENTS.md` files (global, cwd chain) → `contextFiles` → Skills → cwd. The baseline's tool lines (`edit`, `write`,
+  the `<cwd>` note) become a per-runtime block.
+- Claude: `systemPrompt: {type: "preset", preset: "claude_code", append: <assembled>}`, `settingSources: []`,
+  `strictMcpConfig`, auto-memory off, `permissionMode: "bypassPermissions"`. No `CLAUDE.md`, no project hooks, no
+  user settings (measured: neither file's codeword reached the model, the `append` rules held in 6 of 6 turns).
+  `disallowedTools: ["Agent", "ListAgents", "SendMessage", "Workflow", "TaskStop", "Skill", "CronCreate",
+  "CronDelete", "CronList", "ScheduleWakeup", "EnterWorktree", "ExitWorktree"]` leaves `Bash, Edit, Monitor,
+  NotebookEdit, Read, ReportFindings, ToolSearch, WebFetch, WebSearch, Write` and takes the first request from
+  20.9K to 6.9K input tokens. `skills: []` alone leaves 16 bundled skills; disallowing `Skill` removes them.
+- Codex: `developerInstructions: <assembled>`, sent after Codex's base instructions, which stay. In `config.toml`:
+  `project_doc_max_bytes = 0` and no `$CODEX_HOME/AGENTS.md` (else the cwd's `AGENTS.md` is read twice),
+  `agents.enabled = false`, `features.goals = false`, `features.sleep_tool = false`,
+  `skills.include_instructions = false`. `approvalPolicy: "never"`, `sandbox: "danger-full-access"`: no
+  server→client request arrived in any run. First request 8.5K input tokens.
+- Codex's two ask-the-user tools have no off switch; a call surfaces as an `agentMessage` with `delivery:
+  "async"`, rendered as assistant text.
+- The full `config` is sent on every `thread/resume`: `skills.include_instructions` and the identity are not persisted.
+- Fixed at session creation on both; a Console change reaches the next session. Pi rebuilds on every open — the
+  one behavioural difference.
+- `readSystemPrompt` returns the recorded `prompt` with its blocks and a first block naming the vendor part Pier
+  cannot read.
+- Off on both: the harness's own subagents, scheduling, worktrees, auto-memory, native goals. Delegation is `pier
+  task`; memory is Pier's markers.
+- Not Pier's to remove: Claude Code adds a git-attribution reminder (`Co-Authored-By`) to the first user message;
+  both tool shells are `zsh -lc`, so the operator's login files run in every command.
+
+## Skills
+
+- Discovery stays Pi's loader (Pier's `skills/`, user and package skills, the off-list, a worker without
+  `pier-tasks`), so the Console's package pane keeps one registry. Extensions remain Pi-only.
+- New runtimes get the catalog as the prompt's Skills block — name, description, absolute `SKILL.md` path — and read
+  the file with their own tool. Nothing is copied or linked into a harness directory.
+- `/skill:<name>` is expanded by the adapter before the text is sent; `skills()` answers from the same list.
+
+## Inputs, receipts, queue
+
+| State | Claude | Codex |
+|---|---|---|
+| handed | written to the SDK input stream with a UUID Pier chose | `turn/start` / `turn/steer` sent with `clientUserMessageId` |
+| confirmed | `--replay-user-messages` echo of that UUID, which arrives with the first byte of the request that consumed it | `item/started` `userMessage.clientId`; the RPC result carries no id |
+| settled | the `result` whose `user_message_uuids` holds it | `turn/completed` of that turn |
+
+- `pendingSystemInputs()` is handed-not-confirmed. An unknown outcome (EOF mid-write, timeout) is never re-sent: it
+  is an `error` on the stream and the outbox's next sweep decides from history.
+- Follow-ups are held by the adapter and sent as one batch at turn end; `clearQueue()` recalls them exactly.
+- Steer: Claude `priority: "next"` — read after the running tool's result, answered in the same turn, one `result`
+  (S2); Codex `turn/steer {expectedTurnId, clientUserMessageId}`, the same turn. A steer that loses the race to turn
+  end (Codex `-32600` `no active turn to steer` / `expected active turn id`) becomes a prompt. A handed steer
+  cannot be recalled.
+- A killed child: Claude's iterator throws `terminated by signal`, with no echo and nothing in the transcript;
+  Codex's next `thread/read` holds the turn as `interrupted` or not at all. Both are the unknown outcome above.
+- A turn nobody asked for: Claude Code moves a Bash command that outlives its timeout to the background and, when
+  it ends, runs a model request of its own — a `result` with `origin.kind: "task-notification"` and no
+  `user_message_uuids`. It is a turn of its own on the event stream, never an answer to an input.
+- A late item: Codex's `exec_command` returns after 10 s with the process alive, so `item/completed` may follow
+  `turn/completed`; it updates that turn's item by id.
+- `append` (a seed) is held and prefixed to the next prompt; a display-only chat command is a `runtime_inputs` row and
+  never reaches the model.
+- Abort, Claude: `interrupt()` kills the tool and ends the turn (`result` `error_during_execution`,
+  `terminal_reason: "aborted_tools"`, 6 ms); the same query takes the next prompt. On a deadline Pier kills the
+  process group it spawned — SIGKILL of the CLI alone orphans the tool's process tree.
+- Abort, Codex: `turn/interrupt` ends the turn (`status: "interrupted"`) and leaves the command running, so
+  `thread/backgroundTerminals/clean {threadId}` follows it, and runs at dispose.
+
+## History and events
+
+- Live: each adapter has one translator, native message → `SessionEventPayload`, the shape of `agent/events.ts`.
+- Replay: the same translator family over the runtime's read API (`getSessionMessages`; `thread/turns/list
+  {itemsView: "full"}` — the default view keeps only the first user message and the final answer), merged with
+  `runtime_inputs` by input id. No second transcript, no parsing of rollout files.
+- Measured equal to live on a fixture with text, a tool call, a steer and an interrupt, on both: the ids Pier
+  sent, tool calls with their output, agent text; in a new process too. Live-only, and stored (S5): per-turn
+  tokens. Live-only, and lost on replay: a Codex command that was interrupted before it completed.
+- `thread/inject_items` adds context without a turn and never shows in a read: not used.
+- After `kill -9` mid-tool Claude's `resume` works and adds a synthetic `tool_result` and an assistant row `No
+  response requested.`; the turn replays as interrupted and that row is not a reply.
+- Context is the last request's total, never a sum: Claude `getContextUsage({detail: "summary"})` (`"full"` costs
+  25 `count_tokens` requests and is never called); Codex `tokenUsage.last.totalTokens`, its `modelContextWindow`
+  95% of the configured window. Unknown is `null`.
+- Rewind is `forkSession` + `resumeSessionAt` / `thread/fork`, the row's `native_id` moving; never `rewindFiles`.
+
+## run / review / goal
+
+`tasks/` uses `systemInput`, `pendingSystemInputs`, `subscribe`, `history`, `contextUsage`, `model`,
+`thinkingLevel`, `state`, `abort`, `dispose`, `setCacheRetention` and the factory's `availableModels`, nothing
+else; no change there. A run's result is the turn's final text, `earlier`
+feeds the markers, `Verdict` is parsed from text. `--session` reuse resumes by id on the row's runtime. The
+dispatcher's dispatch-ends-turn has no verified equivalent, which is why the main conversation stays on Pi (P4).
+
+## Billing and authorization
+
+- The relay sends the operator's own provider key to the endpoint Pi already sends it to. No subscription login, no token
+  taken from another client's store, no telemetry or auto-update traffic from the private homes.
+- Cost per turn rises by the harness's own prompt and tool schemas: 6.9K input tokens on Claude Code and 8.5K on
+  Codex before Pier's prompt and the first user word, with the configurations above. The same task on Pi was not
+  measured.
+- A subscription login (C3's alternative) is the operator's own account on their own machine; exposing it to other
+  people through IM is a terms question Pier does not answer — opt-in, per instance, with that sentence shown.
+- New install weight: the SDK (5.4 MB) and its peers `zod` and `@modelcontextprotocol/sdk` (pulls `express`,
+  `hono`, `cors`; 73 MB together), which Pier never imports and the SDK runs without; the 324 MB binary only
+  without `--omit=optional` (§Binaries).
+
+## P0 results
+
+Run 2026-12-20 on Claude Code 2.1.353 with SDK 0.3.353 and Codex 0.179.0, every model turn through a throwaway
+pass-through holding the key (27 turns each, `claude-opus-5-5` and `gpt-6.2-sol`). Reports, scripts and logs:
+`/home/qiqi/.pier/workspace/scratch/p0-claude/RESULTS.md`, `/home/qiqi/.pier/workspace/scratch/p0-codex/RESULTS.md`.
+A runtime that failed G1–G4 would not ship; neither did.
+
+| Gate | Claude | Codex |
+|---|---|---|
+| G1 identity | pass | pass, `config` re-sent on resume |
+| G2 relay | pass with `NO_PROXY`; the token is inherited by tool shells (S1) | pass with `NO_PROXY`; the token is excluded from tool shells |
+| G3 receipts | pass; steer is `next`, not `now` (S2) | pass |
+| G4 abort, resume | pass, also after `kill -9` | pass, also after `kill -9`; interrupt needs the terminal clean (S4) |
+| G5 prompt | pass; the disallow list of §System prompt | pass; ask-the-user tools stay |
+| G6 cost, context | pass; thinking-off fails (S3); a compaction firing not run | pass; compaction fired; the default limit not read |
+| G7 replay | pass | pass, bar an interrupted command |
+
+G5's "a worker refuses to delegate" and G6's comparison with Pi were not run.
+
+## Build verifies first
+
+Claims this design leans on that P0 did not run; each is a check before the code that depends on it.
+
+| Claim | If it fails |
+|---|---|
+| The relay reaches Pier's stored `baseUrl` with the paths as sent (P0's URL came from the vault and ended in `/v1`) | The relay joins per `api`, as Pi's client for it does |
+| `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` makes a timed-out Bash command end instead of moving to the background | `TaskStop` leaves the disallow list; the self-started turn stays as §Inputs has it |
+| A compaction fires at `CLAUDE_CODE_AUTO_COMPACT_WINDOW`'s threshold; `model_auto_compact_token_limit` is honoured in a thread's `config` | `compactAt` reports the runtime's own threshold; the lowest role cap goes in `config.toml` |
+| `skills.include_instructions = false` in `config.toml` survives a resume | `skills.bundled.enabled = false` |
+| Killing the process group stops a Claude tool's process tree | The tool's pids are found under the child and killed one by one, each a pid Pier's child spawned |
+| `getSessionMessages` reads Pier's private home without `CLAUDE_CONFIG_DIR` in Pier's own environment, which every tool shell inherits | It is set in Pier's process and unset in the shells Pier builds |
+| `settings: {includeCoAuthoredBy: false}` removes the attribution reminder | It stays, listed as a limit |
+| `ANTHROPIC_DEFAULT_HAIKU_MODEL`, `ENABLE_PROMPT_CACHING_1H`, Codex `effort` below `low` | The row's own model; no cache-TTL switch; clamp to `low` |
+| A worker on each runtime refuses to delegate; tokens per turn against the same task on Pi | Reported to the user with the build, not fixed silently |
+
+## Phases
+
+This build is P1 and P2, on branch `runtime-swap`, reviewed and left unmerged (§Standing instructions). P3 and P4
+each need the user's go.
+
+| Phase | Scope | Days |
+|---|---|---:|
+| P0 | Gates G1–G7 for both runtimes | done |
+| P1 | Seam fields, `RuntimeFactory`, tables, `agent/relay.ts`, assembler move; menu row `runtime` (settings + CLI, no new UI) | 5–7 |
+| P2 | `agent/claude.ts` and `agent/codex.ts` side by side, each in its own file on P1's seam: task-run sessions and web chat into them | 10–15 |
+| P3 | Chat parity: IM and web chats on a runtime, rewind, in-session model change, FTS search, stop-and-resume ledger, Console (runtime on menu rows, provider compatibility, inspector wording) with screenshots | 6–9 |
+| P4 | Main conversation on a runtime: dispatch-ends-turn, rotation by context, markers; only if wanted | separate design |
+
+P2 limits, stated in the UI where they bite: no rewind, no in-session model change, no cache-TTL switch, sessions
+not in `pier search` until P3, prompt inspector shows Pier's part only.
+
+## Read, not run
+
+From the SDK's types and Codex's generated bindings only, none of it in this build's path except the first:
+`spawnClaudeCodeProcess` (the process group of §Inputs), `forkSession` + `resumeSessionAt` and `thread/fork`
+(rewind, P3), the env blanking rule (avibe's source).
