@@ -558,6 +558,24 @@ describe("CodexSession turns", () => {
     const { session } = await open();
     await expect(session.rewindToUserTurn()).rejects.toThrow(/rewind is not available on a codex session/);
     await expect(session.setModel({ provider: "anthropic", id: "opus" })).rejects.toThrow(/runs on codex/);
+    await expect(session.setModel({ provider: "openai", id: "gpt-other" })).rejects.toThrow(/runs on codex/);
+  });
+
+  it("says at the next turn, once, that the long cache it was asked for does not exist", async () => {
+    const { open } = setup();
+    const { session, events, fake } = await open();
+    session.setCacheRetention("short");
+    session.setCacheRetention("long");
+    fake.turnIds = [TURN, "turn-2"];
+    for (const [i, [text, turnId]] of [["x", TURN], ["y", "turn-2"]].entries()) {
+      const done = session.prompt(text!);
+      await tick();
+      fake.play([...userMessage(`in-${i + 1}`, text!, turnId), ...finalAnswer("ok", turnId), completed(turnId)]);
+      await done;
+    }
+    expect(events.filter((e) => e.type === "error")).toEqual([
+      { type: "error", message: "codex has no cache-TTL switch: the 1h prompt cache asked for is not available, the provider's own caching applies" },
+    ]);
   });
 
   it("cleans the thread's background commands at dispose", async () => {

@@ -323,8 +323,14 @@ export class RuntimeFactory implements AgentFactory {
     return { ...row.prompt, blocks: [VENDOR_PART[row.runtime], ...row.prompt.blocks] };
   }
 
-  /** Runtime sessions are not indexed until P3: only Pi's transcripts answer. */
+  /** Runtime sessions are not indexed until P3: only Pi's transcripts answer,
+   *  and a search only of runtime sessions is refused rather than found empty. */
   search(query: string, scope: SearchScope): Promise<SearchHit[]> {
+    const rows = scope.sessions?.map((id) => this.store.getSession(id));
+    const row = rows?.[0];
+    if (row && rows.every(Boolean)) {
+      return Promise.reject(new Error(`session ${row.id} runs on ${row.runtime}, whose transcripts are not searchable yet`));
+    }
     return this.pi.search(query, scope);
   }
 

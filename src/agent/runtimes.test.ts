@@ -176,7 +176,9 @@ describe("RuntimeFactory routing", () => {
     expect((await factory.list()).map((s) => [s.id, s.runtime])).toEqual([["pi-1", undefined], [id, "claude"]]);
     calls.length = 0;
     await factory.search("x", { limit: 5 });
-    expect(calls).toEqual(["pi.search x"]);
+    await factory.search("y", { limit: 5, sessions: ["pi-1", id] });
+    expect(calls).toEqual(["pi.search x", "pi.search y"]);
+    await expect(factory.search("z", { limit: 5, sessions: [id] })).rejects.toThrow(`session ${id} runs on claude, whose transcripts are not searchable yet`);
   });
 
   it("disposes every adapter it loaded", async () => {

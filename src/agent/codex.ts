@@ -186,6 +186,7 @@ export class CodexSession implements AgentSession {
   private thinking: ThinkingLevel;
   private capability?: ModelCapability;
   private readonly title: AutoTitle;
+  private longCacheAsked = false;
   private disposed = false;
   private readonly owner: ThreadOwner = {
     notify: (method, params) => this.notify(method, params),
@@ -312,8 +313,11 @@ export class CodexSession implements AgentSession {
     this.ctx.store.updateSession(this.id, { thinking: this.thinking });
   }
 
-  /** Codex has no cache-TTL switch. */
-  setCacheRetention(): void {}
+  /** Codex has no cache-TTL switch: the provider caches briefly on its own,
+   *  which is what `short` asks; a request for the long cache is said at the next turn. */
+  setCacheRetention(retention: "short" | "long"): void {
+    this.longCacheAsked = retention === "long";
+  }
 
   skills(): { name: string; description: string }[] {
     return this.launch.skills.map(({ name, description }) => ({ name, description }));
@@ -419,6 +423,10 @@ export class CodexSession implements AgentSession {
    *  which resolves only when the turn carrying it settles. */
   private async deliver(input: Input, mode: "prompt" | "steer" | "followUp"): Promise<void> {
     const turn = this.turn;
+    if (this.longCacheAsked) {
+      this.longCacheAsked = false;
+      this.emit({ type: "error", message: "codex has no cache-TTL switch: the 1h prompt cache asked for is not available, the provider's own caching applies" });
+    }
     if (!turn) return this.run(this.receipts.hand([input], { carrySeeds: true }));
     if (mode === "steer") return this.steerInto(turn, this.receipts.hand([input]));
     this.receipts.followUp(input);
