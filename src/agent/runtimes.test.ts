@@ -25,6 +25,9 @@ const opus: ModelRef = { provider: "anthropic", id: "claude-opus" };
 const CATALOG: RegistryModel[] = [
   { provider: "anthropic", id: "claude-opus", api: "anthropic-messages", contextWindow: 1_000_000 },
   { provider: "openai", id: "gpt", api: "openai-responses" },
+  // Built-in providers declare no models: their catalog flags are the capability.
+  { provider: "openai", id: "gpt-x", api: "openai-responses", reasoning: true, thinkingLevelMap: { xhigh: "xhigh", max: null } },
+  { provider: "openai", id: "gpt-mini", api: "openai-responses", reasoning: false },
 ];
 const PROVIDERS: ProviderInfo[] = [{
   id: "anthropic", name: "Anthropic", builtin: false, methods: [], configured: true,
@@ -210,6 +213,9 @@ describe("RuntimeFactory routing", () => {
     const ctx = seen.ctx!;
     expect(await ctx.modelInfo(opus)).toEqual({ contextWindow: 1_000_000, capability: { id: "claude-opus", reasoning: true, effort: "xhigh" } });
     expect(await ctx.modelInfo({ provider: "openai", id: "gpt" })).toEqual({});
+    expect(await ctx.modelInfo({ provider: "openai", id: "gpt-x" })).toEqual({ capability: { id: "gpt-x", reasoning: true, effort: "xhigh" } });
+    expect(await ctx.clampThinking({ provider: "openai", id: "gpt-x" }, "max")).toBe("xhigh");
+    expect(await ctx.clampThinking({ provider: "openai", id: "gpt-mini" }, "high")).toBe("low");
     expect(await ctx.modelInfo({ provider: "anthropic", id: "gone" })).toBeUndefined();
     expect(ctx.cheapModel("anthropic")).toEqual({ provider: "anthropic", id: "claude-haiku" });
     expect(ctx.cheapModel("acme")).toBeUndefined();

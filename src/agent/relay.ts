@@ -55,15 +55,17 @@ export class Relay {
   }
 
   async close(): Promise<void> {
-    const listening = await this.server;
+    const listening = await this.server?.catch(() => undefined);
     this.tokens.clear();
     if (!listening) return;
     listening.server.closeAllConnections();
     await new Promise<void>((resolve) => listening.server.close(() => resolve()));
   }
 
+  /** A failed listen is not kept: the next mint tries again, and close has nothing to close. */
   private listen(): Promise<{ server: Server; url: string }> {
-    return this.server ??= new Promise((resolve, reject) => {
+    if (this.server) return this.server;
+    const listening = new Promise<{ server: Server; url: string }>((resolve, reject) => {
       const server = createServer((req, res) => void this.forward(req, res));
       server.once("error", reject);
       server.listen(0, "127.0.0.1", () => {
@@ -71,6 +73,9 @@ export class Relay {
         resolve({ server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` });
       });
     });
+    this.server = listening;
+    listening.catch(() => { if (this.server === listening) this.server = undefined; });
+    return listening;
   }
 
   private async forward(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -253,8 +258,8 @@ function causeOf(err: unknown): string {
   return String(cause);
 }
 
-/** Both runtimes' SDKs read `error.message` from this shape. */
-/** `close` when the request body may be left unread: the socket cannot carry another request past it. */
+/** Both runtimes' SDKs read `error.message` from this shape. `close` when the
+ *  request body may be left unread: the socket cannot carry another request past it. */
 function reply(res: ServerResponse, status: number, message: string, close = false): void {
   res.writeHead(status, { "content-type": "application/json", ...(close ? { connection: "close" } : {}) });
   res.end(JSON.stringify({ type: "error", error: { type: status === 401 ? "authentication_error" : "api_error", message } }));

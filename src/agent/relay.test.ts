@@ -1,7 +1,7 @@
 import { createServer, request, type IncomingHttpHeaders, type IncomingMessage, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { Server as NetServer, type AddressInfo } from "node:net";
 import { gzipSync } from "node:zlib";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Logger } from "../log.js";
 import { Relay } from "./relay.js";
 import type { ProviderAuthType, RegistryModel, WebContext } from "./types.js";
@@ -239,6 +239,16 @@ describe("relay", () => {
     expect(await text(res)).not.toContain(KEY);
     expect(up.seen).toEqual([]);
     expect(lines).toEqual([expect.stringMatching(/^POST \/v1\/messages m1 502 \d+ms$/)]);
+  });
+
+  it("does not keep a failed listen: the next mint listens again", async () => {
+    const { relay: r } = relay("http://127.0.0.1:1");
+    vi.spyOn(NetServer.prototype, "listen").mockImplementationOnce(function (this: NetServer) {
+      process.nextTick(() => this.emit("error", new Error("listen EADDRINUSE")));
+      return this;
+    });
+    await expect(r.mint("acme")).rejects.toThrow("EADDRINUSE");
+    await expect(r.mint("acme")).resolves.toMatchObject({ url: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+/) });
   });
 
   it("refuses an OAuth-stored provider at mint", async () => {

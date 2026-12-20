@@ -154,7 +154,8 @@ export function createControl({ router, factory, conversations, store, modelMenu
       };
     },
 
-    pins: modelMenu,
+    // C5: a row on another runtime is for task runs; a chat stays on Pi, as the web picker shows it.
+    pins: () => modelMenu().filter((pin) => !pin.runtime),
 
     async setModel(key, model) {
       const session = await live(key);

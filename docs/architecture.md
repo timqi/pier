@@ -94,7 +94,7 @@ src/
   main.ts      wiring only
   system-ca.ts the OS certificate store trusted, called first by cli.ts and
                main.ts; NODE_OPTIONS carries --use-system-ca to child Node
-  paths.ts     where PIER_HOME resolves, once
+  paths.ts     where things are on disk: PIER_HOME's paths, and a cwd's real path
   lock.ts      the claim on the instance directory: one Pier per PIER_HOME
   db.ts        the one connection, and the migration list that owns the schema
   log.ts       what a log line looks like, and where it goes

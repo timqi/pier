@@ -150,6 +150,12 @@ describe("setModel / setThinking", () => {
     expect(s.calls).toEqual(["setModel:anthropic/sonnet"]);
     expect(factory.resumed).toEqual([]);
   });
+
+  it("pins leave out the rows on another runtime, as the web picker does", () => {
+    const pi = { provider: "anthropic", id: "sonnet", thinking: "high" } as const;
+    control = createControl({ router, factory: factory as unknown as AgentFactory, conversations, store, modelMenu: () => [pi, { ...pi, runtime: "claude" }] });
+    expect(control.pins()).toEqual([pi]);
+  });
 });
 
 describe("the launch record", () => {

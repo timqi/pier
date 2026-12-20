@@ -1,4 +1,5 @@
-// Where Pier keeps its state, resolved once, in a leaf every area may import.
+// Where things are on disk, resolved once, in a leaf every area may import:
+// Pier's state under PIER_HOME, and the real path a session's cwd is compared by.
 
 import { realpathSync } from "node:fs";
 import { homedir } from "node:os";

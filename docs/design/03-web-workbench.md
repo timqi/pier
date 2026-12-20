@@ -653,7 +653,12 @@ Settings is an overlay route: it opens over its origin, and ✕ or Esc returns t
   tier is what `--model <tier>` takes; Pin model offers
   the whole catalog, so one model may be pinned at several levels (each row its
   own tier), and only the same model at the same level twice is refused; a refused save
-  shows the server's error, which names the row and field. Instance: Public URL, Accent (a
+  shows the server's error, which names the row and field. A row's `runtime`
+  (absent is Pi; `claude`, `codex`) is the harness a task run launched from it
+  runs on; `PUT /api/settings {modelMenu}` answers 400 `modelMenu row <n>:
+  <provider>/<id> cannot run on <runtime>: …` for a row whose provider does
+  not speak that runtime's wire API (`RUNTIME_API`, `agent/types.ts`). The chat
+  model pickers, web and the IM panel, hide runtime rows: a chat runs on Pi. Instance: Public URL, Accent (a
   swatch radio group over `GET /api/settings`' `accents`; a pick sets
   `<html data-accent>` at once and `PUT {accent}` behind it, reverting on a
   refusal), Voice input (a Doubao / Qwen / Off segmented control, `PUT

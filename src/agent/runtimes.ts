@@ -206,7 +206,7 @@ const VENDOR_PART: Record<ForeignRuntime, SystemPrompt["blocks"][number]> = {
   codex: { label: "Codex's own prompt", text: "Codex's base instructions come first; Pier's blocks below are its developer instructions, and Pier cannot read the base." },
 };
 
-const summaryOf = (row: RuntimeSessionRow): SessionSummary => ({
+const summaryOf = (row: Omit<RuntimeSessionRow, "prompt">): SessionSummary => ({
   id: row.id,
   cwd: row.cwd,
   createdAt: row.createdAt,
@@ -393,8 +393,14 @@ export class RuntimeFactory implements AgentFactory {
     return compactAt === undefined ? {} : { compactAt };
   }
 
+  /** A custom provider's declaration, else the catalog's own flags: a built-in provider declares no models. */
   private async capability(model: ModelRef): Promise<ModelCapability | undefined> {
-    return (await this.pi.providers()).find((p) => p.id === model.provider)?.models?.find((m) => m.id === model.id);
+    const declared = (await this.pi.providers()).find((p) => p.id === model.provider)?.models?.find((m) => m.id === model.id);
+    if (declared) return declared;
+    const known = (await this.pi.webContext()).modelRegistry.getAll().find((m) => m.provider === model.provider && m.id === model.id);
+    if (known?.reasoning === undefined) return undefined;
+    const effort = (["max", "xhigh"] as const).find((level) => typeof known.thinkingLevelMap?.[level] === "string");
+    return { id: known.id, reasoning: known.reasoning, ...(effort ? { effort } : {}) };
   }
 
   private async clamp(model: ModelRef, level: ThinkingLevel): Promise<ThinkingLevel> {

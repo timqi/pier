@@ -18,6 +18,7 @@ describe("runtime sessions", () => {
       .toEqual({ id: "a", runtime: "codex", nativeId: null, cwd: "/w", name: "fix", createdAt: 10, modifiedAt: 10, model: { provider: "openai", id: "gpt" }, thinking: "high", prompt });
     s.createSession({ id: "b", runtime: "claude", nativeId: "b", cwd: "/v", createdAt: 20 });
     expect(s.listSessions().map((r) => r.id)).toEqual(["b", "a"]);
+    expect(s.listSessions()[1]).not.toHaveProperty("prompt");
     s.updateSession("a", { nativeId: "thr-1", title: "Fix the parser", thinking: "low", modifiedAt: 30 });
     s.updateSession("a", {});
     expect(s.getSession("a")).toMatchObject({ nativeId: "thr-1", title: "Fix the parser", thinking: "low", modifiedAt: 30, name: "fix" });

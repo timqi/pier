@@ -129,9 +129,13 @@ export class RuntimeStore {
     return r && sessionOf(r);
   }
 
-  /** Newest activity first, as Pi's listing is. */
-  listSessions(): RuntimeSessionRow[] {
-    return (this.sql("SELECT * FROM runtime_sessions ORDER BY modified_at DESC, rowid DESC").all() as unknown as SessionRecord[]).map(sessionOf);
+  /** Newest activity first, as Pi's listing is; without the prompt, tens of KB
+   *  a row that only `getSession` reads. */
+  listSessions(): Omit<RuntimeSessionRow, "prompt">[] {
+    return (this.sql(`
+      SELECT id, runtime, native_id, cwd, name, title, created_at, modified_at, model, thinking, NULL AS prompt
+      FROM runtime_sessions ORDER BY modified_at DESC, rowid DESC
+    `).all() as unknown as SessionRecord[]).map(sessionOf);
   }
 
   /** A field given as `undefined` is left as it is; `name`/`title` cleared by `""` is stored as none. */

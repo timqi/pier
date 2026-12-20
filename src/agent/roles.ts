@@ -196,8 +196,9 @@ export const SURFACE_END = "so do not call one or go looking for one in the shel
 
 /** Deployment facts an agent cannot discover: a guessed host links nowhere
  *  (a Host header is whatever a proxy passed on); GPT models carry
- *  `apply_patch` from post-training and go hunting for it in the shell on Pi,
- *  the one runtime without it, and read `skills/pier-*` beside the user's own skills instead of where Pier ships them;
+ *  `apply_patch` from post-training and go hunting for it in the shell where
+ *  the harness has none: Pi runs them without it, Codex has it, and Claude
+ *  Code runs no GPT model, so the line is Pi's; and they read `skills/pier-*` beside the user's own skills instead of where Pier ships them;
  *  a file that is no project's change otherwise lands beside the project. */
 export function surfacePrompt(
   instance: { publicUrl: string; skillsDir: string; scratchDir: string; artifactsDir: string },

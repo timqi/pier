@@ -299,6 +299,9 @@ export interface RegistryModel {
   headers?: unknown;
   maxTokens?: number;
   contextWindow?: number;
+  reasoning?: boolean;
+  /** Pi's per-level provider values: `xhigh` and `max` exist only where mapped, `null` is unsupported. */
+  thinkingLevelMap?: Partial<Record<ThinkingLevel, string | null>>;
 }
 
 /** The wire API each runtime beside Pi speaks: a provider drives the runtime
