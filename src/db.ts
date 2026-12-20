@@ -513,6 +513,35 @@ const MIGRATIONS: readonly string[] = [
   `
   DROP TABLE slack_sends;
   `,
+  // 48 — sessions on Claude Code or Codex (agent/runtime-store.ts): the row exists before the
+  // first prompt; the inputs are what the runtime's own transcript cannot say.
+  `
+  CREATE TABLE runtime_sessions (
+    id TEXT PRIMARY KEY,
+    runtime TEXT NOT NULL,
+    native_id TEXT,
+    cwd TEXT NOT NULL,
+    name TEXT,
+    title TEXT,
+    created_at INTEGER NOT NULL,
+    modified_at INTEGER NOT NULL,
+    model TEXT,
+    thinking TEXT,
+    prompt TEXT
+  );
+  CREATE TABLE runtime_inputs (
+    session_id TEXT NOT NULL REFERENCES runtime_sessions(id) ON DELETE CASCADE,
+    input_id TEXT NOT NULL,
+    origin TEXT,
+    state TEXT NOT NULL,
+    text TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    settled_at INTEGER,
+    tokens INTEGER,
+    error TEXT,
+    PRIMARY KEY (session_id, input_id)
+  );
+  `,
 ];
 
 /** `BEGIN IMMEDIATE`: taking the write lock up front turns a race with another

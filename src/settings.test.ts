@@ -134,7 +134,7 @@ describe("chain mode", () => {
   it("is gone: the migration deletes the switch's row and nothing reads one", () => {
     const path = dbPath();
     const before = openDb(path);
-    before.exec("ALTER TABLE chains DROP COLUMN accent; ALTER TABLE chains DROP COLUMN glyph;" +
+    before.exec("DROP TABLE runtime_inputs; DROP TABLE runtime_sessions; ALTER TABLE chains DROP COLUMN accent; ALTER TABLE chains DROP COLUMN glyph;" +
       " INSERT INTO settings(key, value) VALUES ('chainMode', '1'); PRAGMA user_version = 42");
     before.close();
     const db = openDb(path);
