@@ -149,6 +149,8 @@ interface LiveTurn {
   error?: string;
   retrying?: boolean;
   aborted?: boolean;
+  /** Aborted by a dispose: a turn not yet sent is refused as closed. */
+  disposing?: boolean;
   ended?: boolean;
   done: Deferred<void>;
 }
@@ -270,6 +272,10 @@ export class CodexSession implements AgentSession {
       if (resume) server.disown(resume, this.owner);
       throw err;
     }
+    if (this.disposed) {
+      if (resume) server.disown(resume, this.owner);
+      throw new Error(`session ${this.id} was closed while codex opened its thread`);
+    }
     if (!resume) {
       this.ctx.store.updateSession(this.id, { nativeId: threadId });
       this.row = { ...this.row, nativeId: threadId };
@@ -388,6 +394,7 @@ export class CodexSession implements AgentSession {
 
   async dispose(): Promise<void> {
     if (this.disposed) return;
+    if (this.turn) this.turn.disposing = true;
     if (this.turn && this.server?.ended === undefined) await this.abort();
     else await this.cleanTerminals();
     this.disposed = true;
@@ -432,9 +439,17 @@ export class CodexSession implements AgentSession {
     let opened: { server: AppServer; threadId: string };
     try {
       opened = await this.open();
+      // A dispose waits on this turn's abort, which waits here: neither may send it.
+      if (this.disposed || turn.disposing) throw new Error(`session ${this.id} was closed before codex started the turn; the message was not sent`);
     } catch (err) {
       this.refuse(turn, handed.inputId, err);
       throw err;
+    }
+    if (turn.aborted) {
+      const reason = "stopped before codex started the turn; the message was not sent";
+      this.refuse(turn, handed.inputId, new Error(reason));
+      this.emit({ type: "error", message: reason });
+      return;
     }
     try {
       const result = await opened.server.request("turn/start", {
@@ -811,10 +826,16 @@ export class CodexRuntime implements RuntimeAdapter {
     return this.open(row, launch);
   }
 
+  /** Tracked from before its thread opens, so a disposeAll meanwhile reaches it. */
   private async open(row: RuntimeSessionRow, launch: AdapterLaunch): Promise<CodexSession> {
     const session = new CodexSession(this, this.ctx, row, launch, this.deps.now, this.deps.newId);
-    await session.open();
     this.sessions.add(session);
+    try {
+      await session.open();
+    } catch (err) {
+      this.sessions.delete(session);
+      throw err;
+    }
     return session;
   }
 

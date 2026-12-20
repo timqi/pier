@@ -486,6 +486,61 @@ describe("CodexSession turns", () => {
     await next;
   });
 
+  /** A session whose app-server died, the next thread/start held until `answer`. */
+  async function reopening() {
+    let starts = 0;
+    const held: Obj[] = [];
+    const h = setup({ handlers: { "thread/start": (params) => (++starts === 2 ? (held.push(params), "hold") : (undefined as never)) } });
+    const opened = await h.open();
+    opened.fake.die("codex app-server exited (signal SIGKILL)");
+    const fresh = () => h.spawned[1]!.fake;
+    const answer = () => {
+      const request = fresh().sent.find((f) => f.method === "thread/start")!;
+      fresh().push({ id: request.id, result: (fx("thread/start", 1) as { result: unknown }).result });
+    };
+    return { ...h, ...opened, fresh, answer, held };
+  }
+
+  it("an abort while the thread reopens refuses the message, says so, and sends no turn", async () => {
+    const { session, events, store, fresh, answer, held } = await reopening();
+    const done = session.prompt("x");
+    await tick();
+    expect(held).toHaveLength(1);
+    const stopped = session.abort();
+    answer();
+    await done;
+    await stopped;
+    expect(fresh().requests("turn/start")).toEqual([]);
+    expect(states(store)).toEqual(["in-1:refused"]);
+    expect(events).toContainEqual({ type: "error", message: "stopped before codex started the turn; the message was not sent" });
+    expect(session.state).toBe("idle");
+  });
+
+  it("a dispose while the thread reopens refuses the message and sends no turn", async () => {
+    const { session, store, fresh, answer, held } = await reopening();
+    const done = session.prompt("x");
+    await tick();
+    expect(held).toHaveLength(1);
+    const disposed = session.dispose();
+    answer();
+    await expect(done).rejects.toThrow(/closed/);
+    await disposed;
+    expect(fresh().requests("turn/start")).toEqual([]);
+    expect(states(store)).toEqual(["in-1:refused"]);
+  });
+
+  it("disposeAll during a create's thread/start leaves no session behind", async () => {
+    const { runtime, row, launch, spawned } = setup({ handlers: { "thread/start": () => "hold" } });
+    const created = runtime.create(row(), launch);
+    await tick();
+    await tick();
+    expect(spawned[0]!.fake.requests("thread/start")).toHaveLength(1);
+    await runtime.disposeAll();
+    await expect(created).rejects.toThrow();
+    expect((runtime as unknown as { sessions: Set<unknown> }).sessions.size).toBe(0);
+    expect(spawned[0]!.fake.closed).toBe(true);
+  });
+
   it("clamps thinking to the runtime's levels and sends it as effort", async () => {
     const { open } = setup({ thinking: "off" });
     const { session, fake } = await open();
