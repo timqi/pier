@@ -98,7 +98,7 @@ type AdapterModule = { adapter: (ctx: RuntimeContext) => RuntimeAdapter };
 const REGISTRY: Record<ForeignRuntime, (() => Promise<AdapterModule>) | undefined> = {
   claude: () => import("./claude.js"),
   // Kept apart so the two registrations land as separate hunks.
-  codex: undefined,
+  codex: () => import("./codex.js"),
 };
 
 /** The pair P0 passed on: an older CLI is refused, a newer one logged. */

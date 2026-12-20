@@ -1,0 +1,1557 @@
+{
+ "initialize": [
+  {
+   "_note": "client→server, out/e.jsonl seq 1",
+   "id": 1,
+   "method": "initialize",
+   "params": {
+    "clientInfo": {
+     "name": "pier-probe",
+     "title": "Pier probe",
+     "version": "0.0.1"
+    },
+    "capabilities": {
+     "experimentalApi": true,
+     "requestAttestation": false
+    }
+   }
+  },
+  {
+   "_note": "response, seq 2",
+   "id": 1,
+   "result": {
+    "userAgent": "pier-probe/0.179.0 (Debian 13.0.0; x86_64) unknown (pier-probe; 0.0.1)",
+    "codexHome": "/w/home",
+    "platformFamily": "unix",
+    "platformOs": "linux"
+   }
+  }
+ ],
+ "thread/start": [
+  {
+   "_note": "client→server, out/e.jsonl seq 4",
+   "id": 2,
+   "method": "thread/start",
+   "params": {
+    "model": "gpt-6.2-sol",
+    "modelProvider": "pier-openai",
+    "approvalPolicy": "never",
+    "sandbox": "danger-full-access",
+    "cwd": "/w/work/a",
+    "config": {
+     "shell_environment_policy.set.PIER_SESSION_ID": "sess-E"
+    },
+    "developerInstructions": "You are a probe. Follow the user literally."
+   }
+  },
+  {
+   "_note": "response, seq 6",
+   "id": 2,
+   "result": {
+    "thread": {
+     "id": "01a29440-135f-7cb1-8a0b-d05202c89049",
+     "environments": [
+      {
+       "environmentId": "local",
+       "cwd": "/w/work/a",
+       "runtimeWorkspaceRoots": [
+        "/w/work/a"
+       ]
+      }
+     ],
+     "extra": null,
+     "sessionId": "01a29440-135f-7cb1-8a0b-d05202c89049",
+     "forkedFromId": null,
+     "attachedToThreadId": null,
+     "parentThreadId": null,
+     "preview": "",
+     "ephemeral": false,
+     "section": null,
+     "sectionEnteredAt": null,
+     "projectId": null,
+     "historyMode": "paginated",
+     "modelProvider": "pier-openai",
+     "model": "gpt-6.2-sol",
+     "reasoningEffort": null,
+     "createdAt": 1797783556,
+     "updatedAt": 1797783556,
+     "recencyAt": 1797783556,
+     "status": {
+      "type": "idle"
+     },
+     "path": "/w/home/sessions/2026/12/21/rollout-2026-12-21T00-19-16-01a29440-135f-7cb1-8a0b-d05202c89049.jsonl",
+     "cwd": "/w/work/a",
+     "cliVersion": "0.179.0",
+     "originator": "pier-probe",
+     "source": "vscode",
+     "canAcceptDirectInput": true,
+     "threadSource": null,
+     "agentNickname": null,
+     "agentRole": null,
+     "gitInfo": null,
+     "name": null,
+     "daybreakEnabled": null,
+     "daybreakProgramPropagationEnrolled": false,
+     "turns": []
+    },
+    "model": "gpt-6.2-sol",
+    "modelProvider": "pier-openai",
+    "serviceTier": null,
+    "disabledPluginIds": [],
+    "cwd": "/w/work/a",
+    "runtimeWorkspaceRoots": [
+     "/w/work/a"
+    ],
+    "instructionSources": [],
+    "approvalPolicy": "never",
+    "approvalsReviewer": "user",
+    "sandbox": {
+     "type": "dangerFullAccess"
+    },
+    "activePermissionProfile": null,
+    "reasoningEffort": null,
+    "multiAgentMode": "explicitRequestOnly"
+   }
+  }
+ ],
+ "thread/resume (params; result has the thread/start result shape)": [
+  {
+   "_note": "client→server, out/b1.jsonl seq 23",
+   "id": 4,
+   "method": "thread/resume",
+   "params": {
+    "model": "gpt-6.2-sol",
+    "modelProvider": "pier-openai",
+    "approvalPolicy": "never",
+    "sandbox": "danger-full-access",
+    "threadId": "01a2943e-8e39-7c30-86da-6e0d0463a1cd",
+    "config": {
+     "shell_environment_policy.set.PIER_SESSION_ID": "sess-B"
+    }
+   }
+  },
+  {
+   "_note": "response, seq 25",
+   "id": 4,
+   "result": {
+    "thread": {
+     "id": "01a2943e-8e39-7c30-86da-6e0d0463a1cd",
+     "environments": [
+      {
+       "environmentId": "local",
+       "cwd": "/w/work/a",
+       "runtimeWorkspaceRoots": [
+        "/w/work/a"
+       ]
+      }
+     ],
+     "extra": null,
+     "sessionId": "01a2943e-8e39-7c30-86da-6e0d0463a1cd",
+     "forkedFromId": null,
+     "attachedToThreadId": null,
+     "parentThreadId": null,
+     "preview": "Reply with the single word OK. Do not run any command.",
+     "ephemeral": false,
+     "section": null,
+     "sectionEnteredAt": null,
+     "projectId": null,
+     "historyMode": "paginated",
+     "modelProvider": "pier-openai",
+     "model": "gpt-6.2-sol",
+     "reasoningEffort": null,
+     "createdAt": 1797783457,
+     "updatedAt": 1797783459,
+     "recencyAt": 1797783457,
+     "status": {
+      "type": "idle"
+     },
+     "path": "/w/home/sessions/2026/12/21/rollout-2026-12-21T00-17-37-01a2943e-8e39-7c30-86da-6e0d0463a1cd.jsonl",
+     "cwd": "/w/work/a",
+     "cliVersion": "0.179.0",
+     "originator": "pier-probe",
+     "source": "vscode",
+     "canAcceptDirectInput": true,
+     "threadSource": null,
+     "agentNickname": null,
+     "agentRole": null,
+     "gitInfo": null,
+     "name": null,
+     "daybreakEnabled": null,
+     "daybreakProgramPropagationEnrolled": false,
+     "turns": [
+      {
+       "id": "01a2943e-8e3e-7da2-b697-8ae92f1de5e3",
+       "clientTurnId": null,
+       "rootTurnId": "01a2943e-8e3e-7da2-b697-8ae92f1de5e3",
+       "items": [
+        {
+         "type": "userMessage",
+         "id": "01a2943e-8e60-77f0-bae9-b15d7f9d3127",
+         "clientId": null,
+         "content": [
+          {
+           "type": "text",
+           "text": "Reply with the single word OK. Do not run any command.",
+           "text_elements": []
+          }
+         ],
+         "startedAtMs": 1797783457376,
+         "completedAtMs": 1797783457376
+        },
+        {
+         "type": "agentMessage",
+         "moderation": null,
+         "id": "msg_05ed44e4f5f75702016b27ffa3a39487d0a65c6788b455d805",
+         "text": "OK",
+         "phase": "final_answer",
+         "memoryCitation": null,
+         "delivery": null,
+         "questions": null,
+         "startedAtMs": 1797783459889,
+         "completedAtMs": 1797783459894
+        }
+       ],
+       "itemsView": "full",
+       "status": "completed",
+       "error": null,
+       "startedAt": 1797783457,
+       "completedAt": 1797783459,
+       "durationMs": 2592
+      }
+     ]
+    },
+    "model": "gpt-6.2-sol",
+    "modelProvider": "pier-openai",
+    "serviceTier": null,
+    "disabledPluginIds": [],
+    "cwd": "/w/work/a",
+    "runtimeWorkspaceRoots": [
+     "/w/work/a"
+    ],
+    "instructionSources": [],
+    "approvalPolicy": "never",
+    "approvalsReviewer": "user",
+    "sandbox": {
+     "type": "dangerFullAccess"
+    },
+    "activePermissionProfile": null,
+    "reasoningEffort": null,
+    "collaborationMode": {
+     "mode": "default",
+     "settings": {
+      "model": "gpt-6.2-sol",
+      "reasoning_effort": null,
+      "developer_instructions": null
+     }
+    },
+    "multiAgentMode": "explicitRequestOnly",
+    "initialTurnsPage": null,
+    "turnsBackwardsCursor": "{\"requestedThreadId\":\"01a2943e-8e39-7c30-86da-6e0d0463a1cd\",\"rolloutOrdinal\":1,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}",
+    "itemsBackwardsCursor": "{\"requestedThreadId\":\"01a2943e-8e39-7c30-86da-6e0d0463a1cd\",\"rolloutOrdinal\":11,\"includeAnchor\":true,\"scope\":{\"kind\":\"itemsByCreatedAtOrdinal\"}}",
+    "itemsRevision": "6B68D329515C2253BE608083FF0175B4"
+   }
+  }
+ ],
+ "turn/start with clientUserMessageId and effort": [
+  {
+   "_note": "client→server, out/e.jsonl seq 7",
+   "id": 3,
+   "method": "turn/start",
+   "params": {
+    "threadId": "01a29440-135f-7cb1-8a0b-d05202c89049",
+    "clientUserMessageId": "e-1",
+    "effort": "medium",
+    "input": [
+     {
+      "type": "text",
+      "text": "Create the file note.txt in the current directory containing the single line hello, using apply_patch (not a shell redir…(+64 chars)",
+      "text_elements": []
+     }
+    ]
+   }
+  },
+  {
+   "_note": "response, seq 9",
+   "id": 3,
+   "result": {
+    "turn": {
+     "id": "01a29440-1365-7752-9b6d-c306cb8efd85",
+     "clientTurnId": null,
+     "rootTurnId": "01a29440-1365-7752-9b6d-c306cb8efd85",
+     "items": [],
+     "itemsView": "notLoaded",
+     "status": "inProgress",
+     "error": null,
+     "startedAt": null,
+     "completedAt": null,
+     "durationMs": null
+    }
+   }
+  }
+ ],
+ "turn/steer, accepted": [
+  {
+   "_note": "client→server, out/e.jsonl seq 61",
+   "id": 6,
+   "method": "turn/steer",
+   "params": {
+    "threadId": "01a29440-135f-7cb1-8a0b-d05202c89049",
+    "expectedTurnId": "01a29440-3457-7c31-8c13-cf40ef7307c5",
+    "clientUserMessageId": "e-steer",
+    "input": [
+     {
+      "type": "text",
+      "text": "After that, also run `echo steered` before replying.",
+      "text_elements": []
+     }
+    ]
+   }
+  },
+  {
+   "_note": "response, seq 62",
+   "id": 6,
+   "result": {
+    "turnId": "01a29440-3457-7c31-8c13-cf40ef7307c5"
+   }
+  }
+ ],
+ "turn/steer, wrong expectedTurnId (-32600)": [
+  {
+   "_note": "client→server, out/e.jsonl seq 59",
+   "id": 5,
+   "method": "turn/steer",
+   "params": {
+    "threadId": "01a29440-135f-7cb1-8a0b-d05202c89049",
+    "expectedTurnId": "not-the-turn",
+    "clientUserMessageId": "e-steer-bad",
+    "input": [
+     {
+      "type": "text",
+      "text": "x",
+      "text_elements": []
+     }
+    ]
+   }
+  },
+  {
+   "_note": "response, seq 60",
+   "error": {
+    "code": -32600,
+    "message": "expected active turn id `not-the-turn` but found `01a29440-3457-7c31-8c13-cf40ef7307c5`"
+   },
+   "id": 5
+  }
+ ],
+ "turn/steer after the turn ended (-32600)": [
+  {
+   "_note": "client→server, out/e.jsonl seq 106",
+   "id": 7,
+   "method": "turn/steer",
+   "params": {
+    "threadId": "01a29440-135f-7cb1-8a0b-d05202c89049",
+    "expectedTurnId": "01a29440-3457-7c31-8c13-cf40ef7307c5",
+    "clientUserMessageId": "e-steer-late",
+    "input": [
+     {
+      "type": "text",
+      "text": "x",
+      "text_elements": []
+     }
+    ]
+   }
+  },
+  {
+   "_note": "response, seq 107",
+   "error": {
+    "code": -32600,
+    "message": "no active turn to steer"
+   },
+   "id": 7
+  }
+ ],
+ "item/started userMessage with clientId (a steer's)": [
+  {
+   "_note": "server→client, out/e.jsonl seq 67",
+   "method": "item/started",
+   "params": {
+    "item": {
+     "type": "userMessage",
+     "id": "01a29440-3d97-7933-a149-908b47cceba0",
+     "clientId": "e-steer",
+     "content": [
+      {
+       "type": "text",
+       "text": "After that, also run `echo steered` before replying.",
+       "text_elements": []
+      }
+     ],
+     "startedAtMs": 1797783567768,
+     "completedAtMs": null
+    },
+    "threadId": "01a29440-135f-7cb1-8a0b-d05202c89049",
+    "turnId": "01a29440-3457-7c31-8c13-cf40ef7307c5",
+    "startedAtMs": 1797783567768
+   },
+   "emittedAtMs": 1797783567768
+  }
+ ],
+ "item/completed userMessage": [
+  {
+   "_note": "server→client, out/e.jsonl seq 14",
+   "method": "item/completed",
+   "params": {
+    "item": {
+     "type": "userMessage",
+     "id": "01a29440-136e-7551-aea6-580b085c0e05",
+     "clientId": "e-1",
+     "content": [
+      {
+       "type": "text",
+       "text": "Create the file note.txt in the current directory containing the single line hello, using apply_patch (not a shell redir…(+64 chars)",
+       "text_elements": []
+      }
+     ],
+     "startedAtMs": 1797783556974,
+     "completedAtMs": 1797783556974
+    },
+    "threadId": "01a29440-135f-7cb1-8a0b-d05202c89049",
+    "turnId": "01a29440-1365-7752-9b6d-c306cb8efd85",
+    "contentTokenCount": null,
+    "completedAtMs": 1797783556974
+   },
+   "emittedAtMs": 1797783556975
+  }
+ ],
+ "item/started agentMessage": [
+  {
+   "_note": "server→client, out/e.jsonl seq 15",
+   "method": "item/started",
+   "params": {
+    "item": {
+     "type": "agentMessage",
+     "moderation": null,
+     "id": "msg_0f65632c4adf8a41016b280007ceb887d0b926031cd4586151",
+     "text": "",
+     "phase": "commentary",
+     "memoryCitation": null,
+     "delivery": null,
+     "questions": null,
+     "startedAtMs": 1797783560019,
+     "completedAtMs": null
+    },
+    "threadId": "01a29440-135f-7cb1-8a0b-d05202c89049",
+    "turnId": "01a29440-1365-7752-9b6d-c306cb8efd85",
+    "startedAtMs": 1797783560019
+   },
+   "emittedAtMs": 1797783560019
+  }
+ ],
+ "item/agentMessage/delta": [
+  {
+   "_note": "server→client, out/e2.jsonl seq 18",
+   "method": "item/agentMessage/delta",
+   "params": {
+    "threadId": "01a29441-86d4-7b83-bb08-2fbd95374270",
+    "turnId": "01a29441-86d9-79e1-8335-97d3424a11c8",
+    "itemId": "msg_049bb608303e2d94016b28006bced487d087731f7ba83ddf1c",
+    "delta": "13"
+   },
+   "emittedAtMs": 1797783659873
+  }
+ ],
+ "item/completed agentMessage (final answer)": [
+  {
+   "_note": "server→client, out/e.jsonl seq 50",
+   "method": "item/completed",
+   "params": {
+    "item": {
+     "type": "agentMessage",
+     "moderation": null,
+     "id": "msg_0f65632c4adf8a41016b28000d39d487d0b49f10ebcc9664e8",
+     "text": "hello",
+     "phase": "final_answer",
+     "memoryCitation": null,
+     "delivery": null,
+     "questions": null,
+     "startedAtMs": 1797783565351,
+     "completedAtMs": 1797783565359
+    },
+    "threadId": "01a29440-135f-7cb1-8a0b-d05202c89049",
+    "turnId": "01a29440-1365-7752-9b6d-c306cb8efd85",
+    "contentTokenCount": 2,
+    "completedAtMs": 1797783565359
+   },
+   "emittedAtMs": 1797783565360
+  }
+ ],
+ "item/completed agentMessage, delivery \"async\" (send_message_to_user_async)": [
+  {
+   "_note": "server→client, out/e.jsonl seq 116",
+   "method": "item/completed",
+   "params": {
+    "item": {
+     "type": "agentMessage",
+     "moderation": null,
+     "id": "call_80418b41c74d4c1a8ffbf8cc19004b0c",
+     "text": "probe hello",
+     "phase": "final_answer",
+     "memoryCitation": null,
+     "delivery": "async",
+     "questions": null,
+     "startedAtMs": 1797783587422,
+     "completedAtMs": 1797783587422
+    },
+    "threadId": "01a29440-135f-7cb1-8a0b-d05202c89049",
+    "turnId": "01a29440-8042-7333-a069-60f7e5fde9c9",
+    "contentTokenCount": null,
+    "completedAtMs": 1797783587422
+   },
+   "emittedAtMs": 1797783587423
+  }
+ ],
+ "item/started + item/completed reasoning (effort high, summary detailed)": [
+  {
+   "_note": "server→client, out/e2.jsonl seq 15",
+   "method": "item/started",
+   "params": {
+    "item": {
+     "type": "reasoning",
+     "id": "rs_049bb608303e2d94016b28006669fc87d0aa8dc1111b987aef",
+     "summary": [],
+     "content": [],
+     "startedAtMs": 1797783654554,
+     "completedAtMs": null
+    },
+    "threadId": "01a29441-86d4-7b83-bb08-2fbd95374270",
+    "turnId": "01a29441-86d9-79e1-8335-97d3424a11c8",
+    "startedAtMs": 1797783654554
+   },
+   "emittedAtMs": 1797783654554
+  },
+  {
+   "_note": "server→client, out/e2.jsonl seq 16",
+   "method": "item/completed",
+   "params": {
+    "item": {
+     "type": "reasoning",
+     "id": "rs_049bb608303e2d94016b28006669fc87d0aa8dc1111b987aef",
+     "summary": [],
+     "content": [],
+     "startedAtMs": 1797783654554,
+     "completedAtMs": 1797783659829
+    },
+    "threadId": "01a29441-86d4-7b83-bb08-2fbd95374270",
+    "turnId": "01a29441-86d9-79e1-8335-97d3424a11c8",
+    "contentTokenCount": null,
+    "completedAtMs": 1797783659829
+   },
+   "emittedAtMs": 1797783659831
+  }
+ ],
+ "item/started commandExecution": [
+  {
+   "_note": "server→client, out/e.jsonl seq 43",
+   "method": "item/started",
+   "params": {
+    "item": {
+     "type": "commandExecution",
+     "id": "exec-1176ef8d-97d4-4053-b5a1-1ed9ad53bf0c",
+     "pluginId": null,
+     "scriptPath": null,
+     "command": "/bin/zsh -lc 'cat note.txt'",
+     "cwd": "/w/work/a",
+     "processId": "92852",
+     "source": "unifiedExecStartup",
+     "status": "inProgress",
+     "commandActions": [
+      {
+       "type": "read",
+       "command": "cat note.txt",
+       "name": "note.txt",
+       "path": "/w/work/a/note.txt"
+      }
+     ],
+     "aggregatedOutput": null,
+     "exitCode": null,
+     "durationMs": null,
+     "startedAtMs": 1797783563513,
+     "completedAtMs": null
+    },
+    "threadId": "01a29440-135f-7cb1-8a0b-d05202c89049",
+    "turnId": "01a29440-1365-7752-9b6d-c306cb8efd85",
+    "startedAtMs": 1797783563513
+   },
+   "emittedAtMs": 1797783563514
+  }
+ ],
+ "item/commandExecution/outputDelta": [
+  {
+   "_note": "server→client, out/e.jsonl seq 222",
+   "method": "item/commandExecution/outputDelta",
+   "params": {
+    "threadId": "01a29440-ae91-7ee0-9e15-35055e35659c",
+    "turnId": "01a29440-ae93-79a3-9306-babe6e83023f",
+    "itemId": "exec-52a4006a-59b9-4e83-8d32-9be67ca9d64c",
+    "delta": "late-done\n"
+   },
+   "emittedAtMs": 1797783623806
+  }
+ ],
+ "item/completed commandExecution": [
+  {
+   "_note": "server→client, out/e.jsonl seq 44",
+   "method": "item/completed",
+   "params": {
+    "item": {
+     "type": "commandExecution",
+     "id": "exec-1176ef8d-97d4-4053-b5a1-1ed9ad53bf0c",
+     "pluginId": null,
+     "scriptPath": null,
+     "command": "/bin/zsh -lc 'cat note.txt'",
+     "cwd": "/w/work/a",
+     "processId": "92852",
+     "source": "unifiedExecStartup",
+     "status": "completed",
+     "commandActions": [
+      {
+       "type": "read",
+       "command": "cat note.txt",
+       "name": "note.txt",
+       "path": "/w/work/a/note.txt"
+      }
+     ],
+     "aggregatedOutput": "hello\n",
+     "exitCode": 0,
+     "durationMs": 0,
+     "startedAtMs": 1797783563513,
+     "completedAtMs": 1797783563513
+    },
+    "threadId": "01a29440-135f-7cb1-8a0b-d05202c89049",
+    "turnId": "01a29440-1365-7752-9b6d-c306cb8efd85",
+    "contentTokenCount": null,
+    "completedAtMs": 1797783563513
+   },
+   "emittedAtMs": 1797783563514
+  }
+ ],
+ "item/completed commandExecution, declined at approval": [
+  {
+   "_note": "server→client, out/e.jsonl seq 172",
+   "method": "item/completed",
+   "params": {
+    "item": {
+     "type": "commandExecution",
+     "id": "exec-9e943989-7ad0-45df-b342-50464844093a",
+     "pluginId": null,
+     "scriptPath": null,
+     "command": "/bin/zsh -lc 'touch approval-probe.txt'",
+     "cwd": "/w/work/a",
+     "processId": null,
+     "source": "agent",
+     "status": "declined",
+     "commandActions": [
+      {
+       "type": "unknown",
+       "command": "touch approval-probe.txt"
+      }
+     ],
+     "aggregatedOutput": null,
+     "exitCode": null,
+     "durationMs": null,
+     "startedAtMs": 1797783594675,
+     "completedAtMs": 1797783594676
+    },
+    "threadId": "01a29440-135f-7cb1-8a0b-d05202c89049",
+    "turnId": "01a29440-9a8e-7912-87df-37960295fc49",
+    "contentTokenCount": null,
+    "completedAtMs": 1797783594676
+   },
+   "emittedAtMs": 1797783594676
+  }
+ ],
+ "item/completed commandExecution after interrupt + backgroundTerminals/clean": [
+  {
+   "_note": "server→client, out/e2.jsonl seq 62",
+   "method": "item/completed",
+   "params": {
+    "item": {
+     "type": "commandExecution",
+     "id": "exec-6b4d1fc1-1f89-498e-bf32-f45f3c774e03",
+     "pluginId": null,
+     "scriptPath": null,
+     "command": "/bin/zsh -lc 'echo $$ > /w/work/a/pid40; sleep 40'",
+     "cwd": "/w/work/a",
+     "processId": "62574",
+     "source": "unifiedExecStartup",
+     "status": "failed",
+     "commandActions": [
+      {
+       "type": "unknown",
+       "command": "echo $$ > /w/work/a/pid40; sleep 40"
+      }
+     ],
+     "aggregatedOutput": null,
+     "exitCode": 143,
+     "durationMs": 3061,
+     "startedAtMs": 1797783663553,
+     "completedAtMs": 1797783666615
+    },
+    "threadId": "01a29441-86d4-7b83-bb08-2fbd95374270",
+    "turnId": "01a29441-a652-7b11-b189-ecbacf411856",
+    "contentTokenCount": null,
+    "completedAtMs": 1797783666615
+   },
+   "emittedAtMs": 1797783666616
+  }
+ ],
+ "item/started + item/completed fileChange": [
+  {
+   "_note": "server→client, out/e.jsonl seq 36",
+   "method": "item/started",
+   "params": {
+    "item": {
+     "type": "fileChange",
+     "id": "exec-a56ccdad-4c57-4d56-97a7-e055efa297bf",
+     "changes": [
+      {
+       "path": "/w/work/a/note.txt",
+       "kind": {
+        "type": "add"
+       },
+       "diff": "hello\n"
+      }
+     ],
+     "status": "inProgress",
+     "startedAtMs": 1797783560962,
+     "completedAtMs": null
+    },
+    "threadId": "01a29440-135f-7cb1-8a0b-d05202c89049",
+    "turnId": "01a29440-1365-7752-9b6d-c306cb8efd85",
+    "startedAtMs": 1797783560962
+   },
+   "emittedAtMs": 1797783560962
+  },
+  {
+   "_note": "server→client, out/e.jsonl seq 37",
+   "method": "item/completed",
+   "params": {
+    "item": {
+     "type": "fileChange",
+     "id": "exec-a56ccdad-4c57-4d56-97a7-e055efa297bf",
+     "changes": [
+      {
+       "path": "/w/work/a/note.txt",
+       "kind": {
+        "type": "add"
+       },
+       "diff": "hello\n"
+      }
+     ],
+     "status": "completed",
+     "startedAtMs": 1797783560962,
+     "completedAtMs": 1797783560963
+    },
+    "threadId": "01a29440-135f-7cb1-8a0b-d05202c89049",
+    "turnId": "01a29440-1365-7752-9b6d-c306cb8efd85",
+    "contentTokenCount": null,
+    "completedAtMs": 1797783560963
+   },
+   "emittedAtMs": 1797783560963
+  }
+ ],
+ "turn/diff/updated": [
+  {
+   "_note": "server→client, out/e.jsonl seq 38",
+   "method": "turn/diff/updated",
+   "params": {
+    "threadId": "01a29440-135f-7cb1-8a0b-d05202c89049",
+    "turnId": "01a29440-1365-7752-9b6d-c306cb8efd85",
+    "diff": "diff --git a/note.txt b/note.txt\nnew file mode 100644\nindex 0000000000000000000000000000000000000000..ce013625030ba8dba9…(+73 chars)"
+   },
+   "emittedAtMs": 1797783560963
+  }
+ ],
+ "item/started + item/completed contextCompaction": [
+  {
+   "_note": "server→client, out/a-start.jsonl seq 29",
+   "method": "item/started",
+   "params": {
+    "item": {
+     "type": "contextCompaction",
+     "id": "01a2943d-b905-7102-9065-41306d796cb9",
+     "startedAtMs": 1797783402757,
+     "completedAtMs": null
+    },
+    "threadId": "01a2943d-ac4a-7c91-b434-ec86ca9342d0",
+    "turnId": "01a2943d-ac53-75e3-9cfd-dfcfdc5117c7",
+    "startedAtMs": 1797783402757
+   },
+   "emittedAtMs": 1797783402757
+  },
+  {
+   "_note": "server→client, out/a-start.jsonl seq 36",
+   "method": "item/completed",
+   "params": {
+    "item": {
+     "type": "contextCompaction",
+     "id": "01a2943d-b905-7102-9065-41306d796cb9",
+     "startedAtMs": 1797783402757,
+     "completedAtMs": 1797783405518
+    },
+    "threadId": "01a2943d-ac4a-7c91-b434-ec86ca9342d0",
+    "turnId": "01a2943d-ac53-75e3-9cfd-dfcfdc5117c7",
+    "contentTokenCount": null,
+    "completedAtMs": 1797783405518
+   },
+   "emittedAtMs": 1797783405520
+  }
+ ],
+ "turn/started": [
+  {
+   "_note": "server→client, out/e.jsonl seq 12",
+   "method": "turn/started",
+   "params": {
+    "threadId": "01a29440-135f-7cb1-8a0b-d05202c89049",
+    "turn": {
+     "id": "01a29440-1365-7752-9b6d-c306cb8efd85",
+     "clientTurnId": null,
+     "rootTurnId": "01a29440-1365-7752-9b6d-c306cb8efd85",
+     "items": [],
+     "itemsView": "notLoaded",
+     "status": "inProgress",
+     "error": null,
+     "startedAt": 1797783556,
+     "completedAt": null,
+     "durationMs": null
+    }
+   },
+   "emittedAtMs": 1797783556970
+  }
+ ],
+ "turn/completed, completed": [
+  {
+   "_note": "server→client, out/e.jsonl seq 56",
+   "method": "turn/completed",
+   "params": {
+    "threadId": "01a29440-135f-7cb1-8a0b-d05202c89049",
+    "turn": {
+     "id": "01a29440-1365-7752-9b6d-c306cb8efd85",
+     "clientTurnId": null,
+     "rootTurnId": "01a29440-1365-7752-9b6d-c306cb8efd85",
+     "items": [
+      {
+       "type": "agentMessage",
+       "moderation": null,
+       "id": "msg_0f65632c4adf8a41016b28000d39d487d0b49f10ebcc9664e8",
+       "text": "hello",
+       "phase": "final_answer",
+       "memoryCitation": null,
+       "delivery": null,
+       "questions": null,
+       "startedAtMs": 1797783565351,
+       "completedAtMs": 1797783565359
+      }
+     ],
+     "itemsView": "summary",
+     "status": "completed",
+     "error": null,
+     "startedAt": 1797783556,
+     "completedAt": 1797783565,
+     "durationMs": 8430
+    }
+   },
+   "emittedAtMs": 1797783565398
+  }
+ ],
+ "turn/completed, interrupted": [
+  {
+   "_note": "server→client, out/e2.jsonl seq 57",
+   "method": "turn/completed",
+   "params": {
+    "threadId": "01a29441-86d4-7b83-bb08-2fbd95374270",
+    "turn": {
+     "id": "01a29441-a652-7b11-b189-ecbacf411856",
+     "clientTurnId": null,
+     "rootTurnId": "01a29441-a652-7b11-b189-ecbacf411856",
+     "items": [],
+     "itemsView": "notLoaded",
+     "status": "interrupted",
+     "error": null,
+     "startedAt": 1797783660,
+     "completedAt": 1797783665,
+     "durationMs": 5444
+    }
+   },
+   "emittedAtMs": 1797783665561
+  }
+ ],
+ "turn/completed, failed (upstream 400)": [
+  {
+   "_note": "server→client, out/c.jsonl seq 18",
+   "method": "turn/completed",
+   "params": {
+    "threadId": "01a2943c-a6b2-7140-9960-f020598408b1",
+    "turn": {
+     "id": "01a2943c-a6b7-7a21-89dd-1e7facf9aef5",
+     "clientTurnId": null,
+     "rootTurnId": "01a2943c-a6b7-7a21-89dd-1e7facf9aef5",
+     "items": [],
+     "itemsView": "notLoaded",
+     "status": "failed",
+     "error": {
+      "message": "{\"error\":{\"code\":\"unsupported_value\",\"message\":\"Unsupported value: 'none' is not supported with the 'gpt-6.2-sol' model.…(+128 chars)",
+      "codexErrorInfo": "other",
+      "additionalDetails": null,
+      "misalignment": null
+     },
+     "startedAt": 1797783332,
+     "completedAt": 1797783334,
+     "durationMs": 1842
+    }
+   },
+   "emittedAtMs": 1797783334382
+  }
+ ],
+ "turn/completed, failed (relay gone)": [
+  {
+   "_note": "server→client, out/d.jsonl seq 50",
+   "method": "turn/completed",
+   "params": {
+    "threadId": "01a2943e-f40f-7283-a705-2fb4fc3ffd36",
+    "turn": {
+     "id": "01a2943e-fbf3-72a0-99d9-a79a87a8708a",
+     "clientTurnId": null,
+     "rootTurnId": "01a2943e-fbf3-72a0-99d9-a79a87a8708a",
+     "items": [],
+     "itemsView": "notLoaded",
+     "status": "failed",
+     "error": {
+      "message": "Connection failed: error sending request",
+      "codexErrorInfo": {
+       "httpConnectionFailed": {
+        "httpStatusCode": null
+       }
+      },
+      "additionalDetails": null,
+      "misalignment": null
+     },
+     "startedAt": 1797783485,
+     "completedAt": 1797783518,
+     "durationMs": 33047
+    }
+   },
+   "emittedAtMs": 1797783518478
+  }
+ ],
+ "error notification, retrying and final": [
+  {
+   "_note": "server→client, out/d.jsonl seq 42",
+   "method": "error",
+   "params": {
+    "error": {
+     "message": "Reconnecting... 1/5",
+     "codexErrorInfo": {
+      "responseStreamDisconnected": {
+       "httpStatusCode": null
+      }
+     },
+     "additionalDetails": "Connection failed: error sending request",
+     "misalignment": null
+    },
+    "willRetry": true,
+    "threadId": "01a2943e-f40f-7283-a705-2fb4fc3ffd36",
+    "turnId": "01a2943e-fbf3-72a0-99d9-a79a87a8708a"
+   },
+   "emittedAtMs": 1797783497020
+  }
+ ],
+ "error notification, final (willRetry false)": [
+  {
+   "_note": "server→client, out/d.jsonl seq 48",
+   "method": "error",
+   "params": {
+    "error": {
+     "message": "Connection failed: error sending request",
+     "codexErrorInfo": {
+      "httpConnectionFailed": {
+       "httpStatusCode": null
+      }
+     },
+     "additionalDetails": null,
+     "misalignment": null
+    },
+    "willRetry": false,
+    "threadId": "01a2943e-f40f-7283-a705-2fb4fc3ffd36",
+    "turnId": "01a2943e-fbf3-72a0-99d9-a79a87a8708a"
+   },
+   "emittedAtMs": 1797783518465
+  }
+ ],
+ "error notification, upstream 400": [
+  {
+   "_note": "server→client, out/c.jsonl seq 16",
+   "method": "error",
+   "params": {
+    "error": {
+     "message": "{\"error\":{\"code\":\"unsupported_value\",\"message\":\"Unsupported value: 'none' is not supported with the 'gpt-6.2-sol' model.…(+128 chars)",
+     "codexErrorInfo": "other",
+     "additionalDetails": null,
+     "misalignment": null
+    },
+    "willRetry": false,
+    "threadId": "01a2943c-a6b2-7140-9960-f020598408b1",
+    "turnId": "01a2943c-a6b7-7a21-89dd-1e7facf9aef5"
+   },
+   "emittedAtMs": 1797783334378
+  }
+ ],
+ "thread/tokenUsage/updated": [
+  {
+   "_note": "server→client, out/e.jsonl seq 40",
+   "method": "thread/tokenUsage/updated",
+   "params": {
+    "threadId": "01a29440-135f-7cb1-8a0b-d05202c89049",
+    "turnId": "01a29440-1365-7752-9b6d-c306cb8efd85",
+    "tokenUsage": {
+     "total": {
+      "totalTokens": 8598,
+      "inputTokens": 8539,
+      "cachedInputTokens": 0,
+      "cacheWriteInputTokens": 0,
+      "outputTokens": 59,
+      "reasoningOutputTokens": 0
+     },
+     "last": {
+      "totalTokens": 8598,
+      "inputTokens": 8539,
+      "cachedInputTokens": 0,
+      "cacheWriteInputTokens": 0,
+      "outputTokens": 59,
+      "reasoningOutputTokens": 0
+     },
+     "modelContextWindow": 258400
+    }
+   },
+   "emittedAtMs": 1797783560995
+  }
+ ],
+ "turn/interrupt": [
+  {
+   "_note": "client→server, out/e2.jsonl seq 54",
+   "id": 5,
+   "method": "turn/interrupt",
+   "params": {
+    "threadId": "01a29441-86d4-7b83-bb08-2fbd95374270",
+    "turnId": "01a29441-a652-7b11-b189-ecbacf411856"
+   }
+  },
+  {
+   "_note": "response, seq 55",
+   "id": 5,
+   "result": {}
+  }
+ ],
+ "turn/interrupt, no active turn (-32600)": [
+  {
+   "_note": "client→server, out/e.jsonl seq 143",
+   "id": 13,
+   "method": "turn/interrupt",
+   "params": {
+    "threadId": "01a29440-135f-7cb1-8a0b-d05202c89049",
+    "turnId": "none"
+   }
+  },
+  {
+   "_note": "response, seq 144",
+   "error": {
+    "code": -32600,
+    "message": "no active turn to interrupt"
+   },
+   "id": 13
+  }
+ ],
+ "thread/backgroundTerminals/list": [
+  {
+   "_note": "client→server, out/e2.jsonl seq 58",
+   "id": 6,
+   "method": "thread/backgroundTerminals/list",
+   "params": {
+    "threadId": "01a29441-86d4-7b83-bb08-2fbd95374270"
+   }
+  },
+  {
+   "_note": "response, seq 59",
+   "id": 6,
+   "result": {
+    "data": [
+     {
+      "itemId": "exec-6b4d1fc1-1f89-498e-bf32-f45f3c774e03",
+      "processId": "62574",
+      "command": "echo $$ > /w/work/a/pid40; sleep 40",
+      "cwd": "/w/work/a",
+      "osPid": null,
+      "cpuPercent": null,
+      "rssKb": null
+     }
+    ],
+    "nextCursor": null
+   }
+  }
+ ],
+ "thread/backgroundTerminals/clean": [
+  {
+   "_note": "client→server, out/e2.jsonl seq 60",
+   "id": 7,
+   "method": "thread/backgroundTerminals/clean",
+   "params": {
+    "threadId": "01a29441-86d4-7b83-bb08-2fbd95374270"
+   }
+  },
+  {
+   "_note": "response, seq 61",
+   "id": 7,
+   "result": {}
+  }
+ ],
+ "thread/turns/list {itemsView:\"full\"}": [
+  {
+   "_note": "client→server, out/e.jsonl seq 195",
+   "id": 15,
+   "method": "thread/turns/list",
+   "params": {
+    "threadId": "01a29440-135f-7cb1-8a0b-d05202c89049",
+    "itemsView": "full"
+   }
+  },
+  {
+   "_note": "response, seq 196",
+   "id": 15,
+   "result": {
+    "data": [
+     {
+      "id": "01a29440-9a8e-7912-87df-37960295fc49",
+      "clientTurnId": null,
+      "rootTurnId": "01a29440-9a8e-7912-87df-37960295fc49",
+      "items": [
+       {
+        "type": "userMessage",
+        "id": "01a29440-9a94-7790-a811-a9f26b31e4d6",
+        "clientId": "e-5",
+        "content": [
+         {
+          "type": "text",
+          "text": "Run the shell command `touch approval-probe.txt` once, then reply with what happened.",
+          "text_elements": []
+         }
+        ],
+        "startedAtMs": 1797783591572,
+        "completedAtMs": 1797783591572
+       },
+       {
+        "type": "agentMessage",
+        "moderation": null,
+        "id": "msg_0f65632c4adf8a41016b280029c8ec87d08da57efcf36b4d12",
+        "text": "I’ll run the command once and report the result.",
+        "phase": "commentary",
+        "memoryCitation": null,
+        "delivery": null,
+        "questions": null,
+        "startedAtMs": 1797783594564,
+        "completedAtMs": 1797783594573
+       },
+       {
+        "type": "commandExecution",
+        "id": "exec-9e943989-7ad0-45df-b342-50464844093a",
+        "pluginId": null,
+        "scriptPath": null,
+        "command": "/bin/zsh -lc 'touch approval-probe.txt'",
+        "cwd": "/w/work/a",
+        "processId": null,
+        "source": "agent",
+        "status": "declined",
+        "commandActions": [
+         {
+          "type": "unknown",
+          "command": "touch approval-probe.txt"
+         }
+        ],
+        "aggregatedOutput": null,
+        "exitCode": null,
+        "durationMs": null,
+        "startedAtMs": 1797783594675,
+        "completedAtMs": 1797783594676
+       },
+       {
+        "type": "agentMessage",
+        "moderation": null,
+        "id": "msg_0f65632c4adf8a41016b28002c5d2487d0a261a8ba85a72c51",
+        "text": "The command was rejected by the user and did not execute.",
+        "phase": "final_answer",
+        "memoryCitation": null,
+        "delivery": null,
+        "questions": null,
+        "startedAtMs": 1797783596470,
+        "completedAtMs": 1797783596634
+       }
+      ],
+      "itemsView": "full",
+      "status": "completed",
+      "error": null,
+      "startedAt": 1797783591,
+      "completedAt": 1797783596,
+      "durationMs": 5114,
+      "metadata": null
+     },
+     {
+      "id": "01a29440-94a9-7a72-a4fa-b07e8fd2f731",
+      "clientTurnId": null,
+      "rootTurnId": "01a29440-94a9-7a72-a4fa-b07e8fd2f731",
+      "items": [
+       {
+        "type": "userMessage",
+        "id": "01a29440-94ad-79c0-a08b-df057f7bb266",
+        "clientId": "e-4",
+        "content": [
+         {
+          "type": "text",
+          "text": "Run the shell command `sleep 40` once and wait for it, then reply DONE.",
+          "text_elements": []
+         }
+        ],
+        "startedAtMs": 1797783590061,
+        "completedAtMs": 1797783590061
+       }
+      ],
+      "itemsView": "full",
+      "status": "interrupted",
+      "error": null,
+      "startedAt": 1797783590,
+      "completedAt": 1797783591,
+      "durationMs": 1505,
+      "metadata": null
+     },
+     {
+      "id": "01a29440-8042-7333-a069-60f7e5fde9c9",
+      "clientTurnId": null,
+      "rootTurnId": "01a29440-8042-7333-a069-60f7e5fde9c9",
+      "items": [
+       {
+        "type": "userMessage",
+        "id": "01a29440-8046-7883-a83a-5dd683984ba7",
+        "clientId": "e-3",
+        "content": [
+         {
+          "type": "text",
+          "text": "Call the send_message_to_user_async tool once with the message \"probe hello\". Then reply FINISHED.",
+          "text_elements": []
+         }
+        ],
+        "startedAtMs": 1797783584838,
+        "completedAtMs": 1797783584838
+       },
+       {
+        "type": "agentMessage",
+        "moderation": null,
+        "id": "call_80418b41c74d4c1a8ffbf8cc19004b0c",
+        "text": "probe hello",
+        "phase": "final_answer",
+        "memoryCitation": null,
+        "delivery": "async",
+        "questions": null,
+        "startedAtMs": 1797783587422,
+        "completedAtMs": 1797783587422
+       },
+       {
+        "type": "agentMessage",
+        "moderation": null,
+        "id": "msg_0f65632c4adf8a41016b280025ea3c87d0b21ff0f9dd6aa3df",
+        "text": "FINISHED",
+        "phase": "final_answer",
+        "memoryCitation": null,
+        "delivery": null,
+        "questions": null,
+        "startedAtMs": 1797783590024,
+        "completedAtMs": 1797783590043
+       }
+      ],
+      "itemsView": "full",
+      "status": "completed",
+      "error": null,
+      "startedAt": 1797783584,
+      "completedAt": 1797783590,
+      "durationMs": 5220,
+      "metadata": null
+     },
+     "…(+2 more)"
+    ],
+    "itemsRevision": null,
+    "nextCursor": null,
+    "backwardsCursor": "{\"requestedThreadId\":\"01a29440-135f-7cb1-8a0b-d05202c89049\",\"rolloutOrdinal\":72,\"includeAnchor\":true,\"scope\":{\"kind\":\"turns\"}}"
+   }
+  }
+ ],
+ "thread/read": [
+  {
+   "_note": "client→server, out/e.jsonl seq 197",
+   "id": 16,
+   "method": "thread/read",
+   "params": {
+    "threadId": "01a29440-135f-7cb1-8a0b-d05202c89049"
+   }
+  },
+  {
+   "_note": "response, seq 198",
+   "id": 16,
+   "result": {
+    "thread": {
+     "id": "01a29440-135f-7cb1-8a0b-d05202c89049",
+     "environments": [
+      {
+       "environmentId": "local",
+       "cwd": "/w/work/a",
+       "runtimeWorkspaceRoots": [
+        "/w/work/a"
+       ]
+      }
+     ],
+     "extra": null,
+     "sessionId": "01a29440-135f-7cb1-8a0b-d05202c89049",
+     "forkedFromId": null,
+     "attachedToThreadId": null,
+     "parentThreadId": null,
+     "preview": "Create the file note.txt in the current directory containing the single line hello, using apply_patch (not a shell redir…(+64 chars)",
+     "ephemeral": false,
+     "section": null,
+     "sectionEnteredAt": null,
+     "projectId": null,
+     "historyMode": "paginated",
+     "modelProvider": "pier-openai",
+     "model": "gpt-6.2-sol",
+     "reasoningEffort": "medium",
+     "createdAt": 1797783556,
+     "updatedAt": 1797783596,
+     "recencyAt": 1797783591,
+     "status": {
+      "type": "idle"
+     },
+     "path": "/w/home/sessions/2026/12/21/rollout-2026-12-21T00-19-16-01a29440-135f-7cb1-8a0b-d05202c89049.jsonl",
+     "cwd": "/w/work/a",
+     "cliVersion": "0.179.0",
+     "originator": "pier-probe",
+     "source": "vscode",
+     "canAcceptDirectInput": true,
+     "threadSource": null,
+     "agentNickname": null,
+     "agentRole": null,
+     "gitInfo": null,
+     "name": null,
+     "daybreakEnabled": null,
+     "daybreakProgramPropagationEnrolled": false,
+     "turns": []
+    },
+    "readState": {
+     "firstUnread": {
+      "type": "turn",
+      "turnId": "01a29440-1365-7752-9b6d-c306cb8efd85"
+     },
+     "revision": "e26b6cf7-cf14-42bd-8b3f-ee9b4479ede7"
+    }
+   }
+  }
+ ],
+ "Server→client request item/commandExecution/requestApproval, and the decline sent": [
+  {
+   "_note": "server→client, out/e.jsonl seq 168",
+   "method": "item/commandExecution/requestApproval",
+   "id": 0,
+   "params": {
+    "kind": "command",
+    "threadId": "01a29440-135f-7cb1-8a0b-d05202c89049",
+    "turnId": "01a29440-9a8e-7912-87df-37960295fc49",
+    "itemId": "exec-9e943989-7ad0-45df-b342-50464844093a",
+    "startedAtMs": 1797783594675,
+    "environmentId": "local",
+    "command": "/bin/zsh -lc 'touch approval-probe.txt'",
+    "cwd": "/w/work/a",
+    "commandActions": [
+     {
+      "type": "unknown",
+      "command": "touch approval-probe.txt"
+     }
+    ],
+    "proposedExecpolicyAmendment": [
+     "touch",
+     "approval-probe.txt"
+    ],
+    "availableDecisions": [
+     "accept",
+     {
+      "acceptWithExecpolicyAmendment": {
+       "execpolicy_amendment": [
+        "touch",
+        "approval-probe.txt"
+       ]
+      }
+     },
+     "cancel"
+    ]
+   }
+  }
+ ],
+ "decline response (client→server)": [
+  {
+   "_note": "client→server, out/e.jsonl seq 169",
+   "id": 0,
+   "result": {
+    "decision": "decline"
+   }
+  }
+ ],
+ "serverRequest/resolved": [
+  {
+   "_note": "server→client, out/e.jsonl seq 170",
+   "method": "serverRequest/resolved",
+   "params": {
+    "threadId": "01a29440-135f-7cb1-8a0b-d05202c89049",
+    "requestId": 0
+   },
+   "emittedAtMs": 1797783594675
+  }
+ ],
+ "thread/status/changed": [
+  {
+   "_note": "server→client, out/e.jsonl seq 11",
+   "method": "thread/status/changed",
+   "params": {
+    "threadId": "01a29440-135f-7cb1-8a0b-d05202c89049",
+    "status": {
+     "type": "active",
+     "activeFlags": []
+    }
+   },
+   "emittedAtMs": 1797783556970
+  },
+  {
+   "_note": "server→client, out/e.jsonl seq 55",
+   "method": "thread/status/changed",
+   "params": {
+    "threadId": "01a29440-135f-7cb1-8a0b-d05202c89049",
+    "status": {
+     "type": "idle"
+    }
+   },
+   "emittedAtMs": 1797783565398
+  }
+ ],
+ "thread/started": [
+  {
+   "_note": "server→client, out/e.jsonl seq 8",
+   "method": "thread/started",
+   "params": {
+    "thread": {
+     "id": "01a29440-135f-7cb1-8a0b-d05202c89049",
+     "environments": [
+      {
+       "environmentId": "local",
+       "cwd": "/w/work/a",
+       "runtimeWorkspaceRoots": [
+        "/w/work/a"
+       ]
+      }
+     ],
+     "extra": null,
+     "sessionId": "01a29440-135f-7cb1-8a0b-d05202c89049",
+     "forkedFromId": null,
+     "attachedToThreadId": null,
+     "parentThreadId": null,
+     "preview": "",
+     "ephemeral": false,
+     "section": null,
+     "sectionEnteredAt": null,
+     "projectId": null,
+     "historyMode": "paginated",
+     "modelProvider": "pier-openai",
+     "model": "gpt-6.2-sol",
+     "reasoningEffort": null,
+     "createdAt": 1797783556,
+     "updatedAt": 1797783556,
+     "recencyAt": 1797783556,
+     "status": {
+      "type": "idle"
+     },
+     "path": "/w/home/sessions/2026/12/21/rollout-2026-12-21T00-19-16-01a29440-135f-7cb1-8a0b-d05202c89049.jsonl",
+     "cwd": "/w/work/a",
+     "cliVersion": "0.179.0",
+     "originator": "pier-probe",
+     "source": "vscode",
+     "canAcceptDirectInput": true,
+     "threadSource": null,
+     "agentNickname": null,
+     "agentRole": null,
+     "gitInfo": null,
+     "name": null,
+     "daybreakEnabled": null,
+     "daybreakProgramPropagationEnrolled": false,
+     "turns": []
+    }
+   },
+   "emittedAtMs": 1797783556964
+  }
+ ],
+ "thread/settings/updated": [
+  {
+   "_note": "server→client, out/e.jsonl seq 10",
+   "method": "thread/settings/updated",
+   "params": {
+    "threadId": "01a29440-135f-7cb1-8a0b-d05202c89049",
+    "threadSettings": {
+     "disabledPluginIds": [],
+     "cwd": "/w/work/a",
+     "environments": [
+      {
+       "environmentId": "local",
+       "cwd": "/w/work/a",
+       "runtimeWorkspaceRoots": [
+        "/w/work/a"
+       ]
+      }
+     ],
+     "approvalPolicy": "never",
+     "approvalsReviewer": "user",
+     "sandboxPolicy": {
+      "type": "dangerFullAccess"
+     },
+     "activePermissionProfile": null,
+     "model": "gpt-6.2-sol",
+     "modelProvider": "pier-openai",
+     "serviceTier": null,
+     "effort": "medium",
+     "summary": null,
+     "collaborationMode": {
+      "mode": "default",
+      "settings": {
+       "model": "gpt-6.2-sol",
+       "reasoning_effort": "medium",
+       "developer_instructions": null
+      }
+     },
+     "multiAgentMode": "explicitRequestOnly",
+     "personality": null
+    }
+   },
+   "emittedAtMs": 1797783556966
+  }
+ ],
+ "turn/moderationMetadata (payload elided)": [
+  {
+   "_note": "server→client, out/e.jsonl seq 39",
+   "method": "turn/moderationMetadata",
+   "params": {
+    "threadId": "01a29440-135f-7cb1-8a0b-d05202c89049",
+    "turnId": "01a29440-1365-7752-9b6d-c306cb8efd85",
+    "metadata": "…"
+   },
+   "emittedAtMs": 1797783560989
+  }
+ ]
+}
