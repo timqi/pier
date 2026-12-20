@@ -24,7 +24,7 @@ delivery.
 - The preamble runs general to specific: Pier's baseline with the chat
   surface (`surfacePrompt`, after `# Working style`; a worker's is the reply
   language and the instance's facts alone), the user's `SYSTEM.md`,
-  then the role contract, its last block (`pierSystemPrompt`, `agent/pi.ts`);
+  then the role contract, its last block (`pierSystemPrompt`, `agent/prompt.ts`);
   the project context holds only real files, the cwd's `AGENTS.md` then
   `AgentLaunchOptions.contextFiles` (a missing one skipped, an unreadable one
   loaded as `(could not be read: …)` and logged).
@@ -61,7 +61,7 @@ delivery.
 - The branch's commits land as they are, rebased onto the target: a worker squashes its WIP and fixups and writes each message per the project's conventions before its run ends (`WORKER`), a fix round folds into the commit it corrects (`fixPrompt`), and a goal's review reads `git log` and finds a WIP or fixup commit or a message off the project's conventions, a P1 (`reviewPrompt`); `wt merge` takes no message and its squash writes its own, so nothing squashes at the merge.
 - Models are `MODEL_TABLE` (`agent/roles.ts`), carried by `DISPATCHER` and `lead("build")`.
 - Where an agent writes a file is `surfacePrompt`'s, for every role: a project's change in the project or its worktree, never beside or above it; a deliverable that belongs to no project in `$PIER_HOME/artifacts/<YYYY-MM-DD>-<slug>.<ext>` (`PIER_ARTIFACTS`; `web/` is `pier web fetch`'s), named by absolute path in the reply, which the web opens like any file reference; scratch in `$PIER_HOME/workspace/scratch` (`PIER_SCRATCH`), apart from the IM chats that start in the workspace; a place the user or the project names wins. Pier creates both directories at startup (`main.ts`).
-- A rule has one owner, the lowest layer every reader of it loads: the reply language is `surfacePrompt`'s, what stops a run and the `Approved:` line lifting it the baseline's Working style (`agent/pi.ts`), the result's shape `RUN_RESULT`'s, the merge being the head's `DISPATCHER`'s — `WORKER` and `lead("build")` carry it as one clause.
+- A rule has one owner, the lowest layer every reader of it loads: the reply language is `surfacePrompt`'s, what stops a run and the `Approved:` line lifting it the baseline's Working style (`agent/prompt.ts`), the result's shape `RUN_RESULT`'s, the merge being the head's `DISPATCHER`'s — `WORKER` and `lead("build")` carry it as one clause.
 
 ### Prompt vocabulary
 

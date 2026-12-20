@@ -123,7 +123,7 @@ const taskStore = new TaskStore(db);
 const factory = new PiAgentFactory(
   // Getters, read per session open: a Console change reaches the next session
   // without a restart.
-  (role) => surfacePrompt({ publicUrl: settings.get().publicUrl, skillsDir, scratchDir: PIER_SCRATCH, artifactsDir: PIER_ARTIFACTS }, role),
+  (role, runtime) => surfacePrompt({ publicUrl: settings.get().publicUrl, skillsDir, scratchDir: PIER_SCRATCH, artifactsDir: PIER_ARTIFACTS }, role, runtime),
   // Documents Pier's own tools, so it loads only inside a Pier session.
   [skillsDir],
   new CredentialStore(db, secrets),

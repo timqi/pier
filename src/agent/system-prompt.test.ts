@@ -2,7 +2,7 @@
 // back off the transcript and compared with the wire, on a real Pi session and
 // Anthropic's provider, fetch stubbed so nothing leaves the process.
 
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -10,7 +10,8 @@ import { openDb } from "../db.js";
 import { Secrets } from "../secrets.js";
 import { PiConfigStore } from "./config.js";
 import { CredentialStore } from "./credentials.js";
-import { PiAgentFactory, pierSystemPrompt } from "./pi.js";
+import { PiAgentFactory } from "./pi.js";
+import { assembleSystemPrompt, pierSystemPrompt } from "./prompt.js";
 import { DISPATCHER, lead, ROLE_GUARD, surfacePrompt, WORKER } from "./roles.js";
 import { replaySystemPrompt } from "./system-prompt.js";
 
@@ -126,6 +127,46 @@ describe("a session's system prompt", () => {
     // The timeline row the run's input renders as is still the custom message.
     expect((await session.history())[0]).toMatchObject({ role: "system", text: "do the task", origin: { kind: "task-delegation", runId: "r" } });
     await session.dispose();
+  });
+});
+
+describe("Pi's assembled prompt", () => {
+  // Pinned to system-prompt.pin.txt, paths masked: the assembler may move, the
+  // text a Pi session sends may not. An intended wording change rewrites the file.
+  it("is the same text, byte for byte, for a lead with SYSTEM.md, files and a skill", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "pier-system-prompt-pin-"));
+    const skills = mkdtempSync(join(tmpdir(), "pier-system-prompt-skills-"));
+    mkdirSync(join(skills, "pier-pin"));
+    writeFileSync(join(skills, "pier-pin", "SKILL.md"), "---\nname: pier-pin\ndescription: Pins & checks <things>.\n---\nbody");
+    writeFileSync(join(cwd, "AGENTS.md"), "project rules");
+    const extra = join(cwd, "charter.md");
+    writeFileSync(extra, "charter");
+    const agentDir = process.env.PI_CODING_AGENT_DIR!;
+    writeFileSync(join(agentDir, "SYSTEM.md"), "# Mine\nlocal rules");
+    try {
+      const pinned = new PiAgentFactory((role, runtime) => surfacePrompt(instance, role, runtime), [skills], undefined, new PiConfigStore(agentDir));
+      const session = await pinned.create({ cwd, role: "lead", phase: "build", model: { provider: "anthropic", id: "claude-sonnet-4-6" }, contextFiles: [extra] });
+      await session.prompt("hello").catch(() => {});
+      await session.dispose();
+      const masked = sent.at(-1)!.replaceAll(cwd, "<cwd>").replaceAll(skills, "<skills>");
+      expect(masked).toBe(readFileSync(new URL("./system-prompt.pin.txt", import.meta.url), "utf8"));
+
+      // Another runtime gets Pi's text in Pi's order; only the lines about the harness's own tools differ.
+      const launch = { cwd, role: "lead" as const, phase: "build" as const, contextFiles: [extra] };
+      const sources = await pinned.promptSources("codex", launch);
+      expect(sources.skills).toEqual([{ name: "pier-pin", description: "Pins & checks <things>.", path: join(skills, "pier-pin", "SKILL.md") }]);
+      const codex = assembleSystemPrompt("codex", launch, sources);
+      const fromPi = sent.at(-1)!
+        .replace(/\n- Change files with `edit`[^\n]*/, "\n- Change files with `apply_patch`, a file's changes in one patch: it fails on a mismatch, a shell write has no guard. `sed`/scripts only for a mechanical change across many files.")
+        .replace("- A shell command starts in a fresh shell in the working directory,", "- Commands run in the working directory,")
+        .replace(/\n\nEditing: there is no `apply_patch` here[^\n]*\n[^\n]*/, "")
+        .replace("Use the read tool to load a skill's file", "Load a skill's file");
+      expect(codex.text).toBe(fromPi);
+      expect(codex.blocks.map((b) => b.label)).toEqual(["Pier baseline", "SYSTEM.md", "Role · lead · build", "AGENTS.md", "charter.md", "Skills", "Working directory"]);
+      expect(codex.blocks.map((b) => b.text).join("")).not.toContain("<project_instructions");
+    } finally {
+      rmSync(join(agentDir, "SYSTEM.md"));
+    }
   });
 });
 

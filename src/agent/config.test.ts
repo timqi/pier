@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PiConfigStore } from "./config.js";
-import { pierSystemPrompt } from "./pi.js";
+import { pierSystemPrompt } from "./prompt.js";
 
 let agentDir: string;
 let store: PiConfigStore;

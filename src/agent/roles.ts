@@ -4,7 +4,7 @@
 // each the preamble's last block, and the chat surface's, which every
 // session's baseline carries. Their words follow that doc's §Prompt vocabulary.
 
-import type { AgentRole, LeadPhase } from "../core/types.js";
+import type { AgentRole, AgentRuntime, LeadPhase } from "../core/types.js";
 
 /** Which tier and thinking level each kind of run takes; the head and a build
  *  lead both launch runs, so both contracts carry it verbatim. */
@@ -101,7 +101,7 @@ A run that changes a repository's files commits them before ending its turn, unl
 Your final reply is the run result your supervisor reads verbatim:${RUN_RESULT}`;
 
 /** A worker's and a lead's tool results crowd their context to compaction,
- *  so both hear the reading rule in Pier's baseline (agent/pi.ts). */
+ *  so both hear the reading rule in Pier's baseline (agent/prompt.ts). */
 export const toolCalls = `# Tool calls
 - Every tool result stays in your context: \`rg -n\` locates, then read only that line range; filter or cap command output in its pipe; a large output goes to a file, read back in parts.
 
@@ -142,7 +142,7 @@ ${MODEL_TABLE}`;
  *  section it can act on: a design lead never builds, a build lead never designs. */
 export const lead = (phase: LeadPhase): string => LEAD_HEAD + (phase === "design" ? LEAD_DESIGN : LEAD_BUILD);
 
-/** The surface contract in every agent's baseline (main.ts, agent/pi.ts); the
+/** The surface contract in every agent's baseline (main.ts, agent/prompt.ts); the
  *  syntax it tells the agent to emit is parsed back by core/reply.ts. A worker's
  *  replies are read by an agent, so it is taught none of it, only the language. */
 const SURFACE_CHAT = `# Pier chat surface
@@ -196,12 +196,13 @@ export const SURFACE_END = "so do not call one or go looking for one in the shel
 
 /** Deployment facts an agent cannot discover: a guessed host links nowhere
  *  (a Host header is whatever a proxy passed on); GPT models carry
- *  `apply_patch` from post-training and go hunting for it in the shell, and
- *  read `skills/pier-*` beside the user's own skills instead of where Pier ships them;
+ *  `apply_patch` from post-training and go hunting for it in the shell on Pi,
+ *  the one runtime without it, and read `skills/pier-*` beside the user's own skills instead of where Pier ships them;
  *  a file that is no project's change otherwise lands beside the project. */
 export function surfacePrompt(
   instance: { publicUrl: string; skillsDir: string; scratchDir: string; artifactsDir: string },
   role?: AgentRole,
+  runtime: AgentRuntime = "pi",
 ): string {
   const reach = instance.publicUrl
     ? `Address: ${instance.publicUrl} — this instance's web workbench.`
@@ -221,8 +222,8 @@ it. Any other file goes under Pier's directory: a deliverable (report, plan,
 review, a draft the reader keeps) to
 \`${instance.artifactsDir}/<YYYY-MM-DD>-<slug>.<ext>\`, named by absolute path
 in your reply; scratch (notes, temp files, large output) in
-\`${instance.scratchDir}\`. A place the user or the project names wins.
+\`${instance.scratchDir}\`. A place the user or the project names wins.${runtime === "pi" ? `
 
 Editing: there is no \`apply_patch\` here — not as a tool, not as a command —
-${SURFACE_END}`;
+${SURFACE_END}` : ""}`;
 }

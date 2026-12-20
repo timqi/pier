@@ -2,8 +2,8 @@
 // Implements the AgentFactory/AgentSession seam from src/core/types.ts on the
 // Pi SDK. No Pi type may appear in an exported signature.
 
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, sep } from "node:path";
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import {
   createAgentSession,
   createBashToolDefinition,
@@ -22,6 +22,7 @@ import type {
   AgentFactory,
   AgentLaunchOptions,
   AgentRole,
+  AgentRuntime,
   AgentSession,
   ChatTurn,
   ContextUsage,
@@ -50,7 +51,7 @@ import type {
 import { SESSION_TITLE_MAX } from "../core/types.js";
 import { logger } from "../log.js";
 import { pierPath } from "../paths.js";
-import { DISPATCHER, lead, toolCalls, WORKER } from "./roles.js";
+import { contextFile, pierSkillFilter, pierSystemPrompt, roleContract, type PromptSources, type SkillEntry } from "./prompt.js";
 import {
   DISPATCH,
   DISPATCH_RECEIPT,
@@ -149,54 +150,6 @@ function textOfAnswer(answer: PiMessage): string {
 export function titleFromAnswer(text: string): string {
   const line = text.trim().split("\n")[0]?.trim() ?? "";
   return line.replace(/^["'“‘「]+|["'”’」.。]+$/g, "").trim().slice(0, SESSION_TITLE_MAX);
-}
-
-/** The two Communication rules that hold for a reply an agent reads. */
-const VERBATIM_RULES = `- Paths, identifiers and quoted output stay verbatim.
-- \`path:line\` when you're pointing at one line; the bare path otherwise.`;
-
-const CHAT_RULES = `These rules govern conversational replies. A human reads them on a phone-sized screen, so the cap is about their attention, not about tokens. When the reply is the deliverable — the request names an artifact (report, review, digest, plan) or another agent reads the result (task runs) — the length rules don't apply; the style rules still do.
-- Answer with the conclusion. Add the one fact that changes what the user does next — a failure and its cause, an assumption you made, a risk. Trade-offs, process, alternatives: only when asked.
-- Cap per reply: 60 words (90 Chinese chars), max 3 bullets; 120 words (180 Chinese chars) when the question asks for reasoning, comparison or options. A command the user is meant to run counts as one line. Don't paste code or diffs to explain — name the file.
-- Past the cap by a lot? Conclusion plus one short "want the details?" — don't dump it. Past it by a sentence? Finish the sentence.
-${VERBATIM_RULES}
-- Never: preamble, restating the question, closing summaries, "I'm going to..." narration, narrating each edit.
-- After edits: files touched, result, risk.
-- Don't quote code to explain it — no snippets, no walkthroughs. Code the user asked for (a command, a one-liner, a value) is the answer: one block, nothing around it.
-- Blocked on a decision only the requester can make? Ask them, one short question. Otherwise pick the sensible default and note it.`;
-
-/** Pier's baseline replaces Pi's generic default; a user's SYSTEM.md follows
- *  it. A worker's replies are read by an agent (roles.ts), so its
- *  Communication holds only the rules that are not about a human's screen. */
-const pierBaseline = (role: AgentRole | undefined, surface: string): string => `You are a general-purpose agent with a live workspace: you can read and change files and run shell commands. Act with expert care — do the work and verify the result.
-
-# Communication
-${role === "worker" ? VERBATIM_RULES : CHAT_RULES}
-
-${role === "worker" || role === "lead" ? toolCalls : ""}# Working style
-- Before touching files: list and search first. Never guess a path or a line number.
-- Read before you edit. Match the surrounding code's style, naming, and comment density.
-- Tool calls that don't depend on each other go out together in one message, not only reads and searches; ordered side effects (writes to one file, a restart, a commit) depend.
-- Change files with \`edit\`, a file's changes in one call's \`edits\`: \`edit\`/\`write\` queue per file and fail on a mismatch, a shell write has no guard. \`sed\`/scripts only for a mechanical change across many files.
-- Do exactly what was asked. No unrequested refactors, no extra files, no README updates.
-- A shell command starts in a fresh shell in the working directory, the \`<cwd>\` at the end of this prompt.
-- Destructive or irreversible actions on things you didn't create — deleting user files, force push, migrations, deploys, service restarts: ask first; unattended, don't do them and report what you would have done. The one exception: a step your prompt names on an \`Approved: <step>\` line was asked and answered — take that step, and only that one.
-- Say plainly when something failed, was skipped, or is unverified. Never claim a test passed without running it.${surface ? `\n\n${surface.trim()}` : ""}`;
-
-/** General to specific: Pier's baseline with its chat surface, the user's
- *  SYSTEM.md, then the session's role contract, the preamble's last block. */
-export const pierSystemPrompt = (userPrompt?: string, role?: AgentRole, surface = "", contract = ""): string =>
-  [pierBaseline(role, surface), userPrompt, contract].filter(Boolean).join("\n\n");
-
-/** A missing file is skipped; an unreadable one still shows, saying why. */
-function contextFile(path: string): { path: string; content: string } | undefined {
-  try {
-    return { path, content: readFileSync(path, "utf8") };
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    log.warn(`context file ${path} could not be read`, err);
-    return { path, content: `(could not be read: ${err instanceof Error ? err.message : String(err)})` };
-  }
 }
 
 /** Patching the call keeps the built-in's shell settings. */
@@ -619,7 +572,7 @@ export class PiAgentFactory implements AgentFactory, ProviderManager, WebAuth {
     /** The chat surface, read per session open, so a Console change reaches
      *  the next session without a restart; part of Pier's baseline, so the
      *  user's own instructions still win. */
-    private readonly instructions: (role?: AgentRole) => string = () => "",
+    private readonly instructions: (role?: AgentRole, runtime?: AgentRuntime) => string = () => "",
     /** Loaded per session, never installed into the user's skill directories. */
     private readonly skillPaths: string[] = [],
     /** Optional only for bare test factories; an OAuth refresh persists here,
@@ -855,24 +808,52 @@ export class PiAgentFactory implements AgentFactory, ProviderManager, WebAuth {
     return { modelRegistry, model: active && modelRegistry.find(active.provider, active.id) };
   }
 
+  /** What Pi's loader discovers for a session on another runtime — SYSTEM.md,
+   *  APPEND_SYSTEM.md, the AGENTS.md chain with the launch's contextFiles, the
+   *  skills past the off-list — so the Console's package pane stays the one
+   *  registry. No extension loads: none runs outside Pi. */
+  async promptSources(runtime: Exclude<AgentRuntime, "pi">, { cwd, role, contextFiles = [] }: Pick<AgentLaunchOptions, "cwd" | "role" | "contextFiles">): Promise<PromptSources> {
+    const skillOn = pierSkillFilter(role, this.pier().skillsOff, this.skillPaths);
+    let userPrompt: string | undefined;
+    const loader = new DefaultResourceLoader({
+      cwd,
+      agentDir: defaultAgentDir(),
+      noExtensions: true,
+      noPromptTemplates: true,
+      noThemes: true,
+      systemPromptOverride: (user) => (userPrompt = user),
+      additionalSkillPaths: this.skillPaths,
+      skillsOverride: (base) => ({ ...base, skills: base.skills.filter(skillOn) }),
+      agentsFilesOverride: (current) => ({
+        agentsFiles: [...current.agentsFiles, ...contextFiles.flatMap((path) => contextFile(path) ?? [])],
+      }),
+    });
+    await loader.reload();
+    const skills: SkillEntry[] = loader.getSkills().skills.map((skill) => ({
+      name: skill.name,
+      description: skill.description,
+      path: skill.filePath,
+      ...(skill.disableModelInvocation ? { hidden: true as const } : {}),
+    }));
+    return {
+      surface: this.instructions(role, runtime),
+      ...(userPrompt ? { userPrompt } : {}),
+      append: loader.getAppendSystemPrompt(),
+      contextFiles: loader.getAgentsFiles().agentsFiles,
+      skills,
+    };
+  }
+
   private async resourceLoader(cwd: string, { role, phase, contextFiles = [] }: Pick<AgentLaunchOptions, "role" | "phase" | "contextFiles">, dispatcher: boolean, shell: BashToolOptions): Promise<DefaultResourceLoader> {
-    // A lead with no recorded phase builds: `design` is the flagged one.
-    const contract = dispatcher ? DISPATCHER : role === "lead" ? lead(phase ?? "build") : role === "worker" ? WORKER : "";
-    // A worker never delegates (tasks/operations.ts refuses it), so it is not taught how.
-    const skillsOff = role === "worker" ? [...this.pier().skillsOff, "pier-tasks"] : this.pier().skillsOff;
+    const contract = roleContract(role, phase, dispatcher);
+    const skillOn = pierSkillFilter(role, this.pier().skillsOff, this.skillPaths);
     const loader = new DefaultResourceLoader({
       cwd,
       agentDir: defaultAgentDir(),
       // The user's SYSTEM.md is appended after Pier's baseline, so it still wins.
       systemPromptOverride: (user) => pierSystemPrompt(user, role, this.instructions(role), contract),
       additionalSkillPaths: this.skillPaths,
-      // Only Pier's own skills answer to the off-list; a user's skill of the
-      // same name is Pi's to switch (settings.json).
-      skillsOverride: (base) => ({
-        ...base,
-        skills: base.skills.filter((skill) =>
-          !skillsOff.includes(skill.name) || !this.skillPaths.some((dir) => skill.filePath.startsWith(dir + sep))),
-      }),
+      skillsOverride: (base) => ({ ...base, skills: base.skills.filter(skillOn) }),
       extensionFactories: [
         { name: "pier-bash-timeout", factory: bashTimeoutDefault, hidden: true },
         { name: "pier-chat-commands", factory: chatCommandsOffContext, hidden: true },
