@@ -191,7 +191,7 @@ class ClaudeSession implements AgentSession {
   private thinking: ThinkingLevel;
   /** Read at spawn: the TTL is an environment variable of the CLI. */
   private retention: "short" | "long" = "long";
-  /** A retention the running CLI cannot take was said once, at the turn it bit. */
+  /** Said once per session, at the turn it first bit: task runs flip it on every run. */
   private retentionSaid = false;
   private thresholdSaid = false;
   /** Bumped by every abort: a message whose CLI was still starting is not sent. */
@@ -279,7 +279,6 @@ class ClaudeSession implements AgentSession {
   /** The TTL is fixed when the CLI starts: a change reaches the next process,
    *  and the next turn on the running one says so. */
   setCacheRetention(retention: "short" | "long"): void {
-    if (retention !== this.retention) this.retentionSaid = false;
     this.retention = retention;
   }
 
@@ -754,7 +753,6 @@ class ClaudeSession implements AgentSession {
       return undefined;
     }
   }
-
 
   // --- plumbing -------------------------------------------------------------
 

@@ -62,7 +62,7 @@ interface ProviderStructure {
 
 /** Pi reads the two highest levels off the model's own map. The rest of a
  *  hand-written map (an `off: null`) is left alone: the Console does not offer it. */
-const effortOf = (map: Record<string, unknown> | undefined): ModelEffort | undefined =>
+export const effortOf = (map: Record<string, unknown> | undefined): ModelEffort | undefined =>
   typeof map?.max === "string" ? "max" : typeof map?.xhigh === "string" ? "xhigh" : undefined;
 
 function withEffort(map: Record<string, unknown> | undefined, effort: ModelEffort | undefined): Record<string, unknown> | undefined {

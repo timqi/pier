@@ -25,6 +25,7 @@ import {
 } from "../core/types.js";
 import { logger } from "../log.js";
 import { isMainSession, realPath, runtimeHome } from "../paths.js";
+import { effortOf } from "./config.js";
 import type { PiAgentFactory } from "./pi.js";
 import { assembleSystemPrompt, type SkillEntry } from "./prompt.js";
 import { Relay } from "./relay.js";
@@ -253,8 +254,8 @@ export class RuntimeFactory implements AgentFactory {
   async create(opts: AgentLaunchOptions): Promise<AgentSession> {
     const runtime = opts.runtime;
     if (!runtime || runtime === "pi") return this.pi.create(opts);
-    // C5: only a task run's resolved menu row sets a runtime (chats are refused in
-    // channels/panel.ts); this backstops the main conversation.
+    // C5: only a task run's resolved menu row sets a runtime (neither chat pin
+    // list offers a runtime row); this backstops the main conversation.
     if (isMainSession(opts.cwd, opts.role)) {
       throw new Error(`the main conversation stays on pi; ${runtime} runs task sessions only`);
     }
@@ -405,7 +406,7 @@ export class RuntimeFactory implements AgentFactory {
     if (declared) return declared;
     const known = (await this.pi.webContext()).modelRegistry.getAll().find((m) => m.provider === model.provider && m.id === model.id);
     if (known?.reasoning === undefined) return undefined;
-    const effort = (["max", "xhigh"] as const).find((level) => typeof known.thinkingLevelMap?.[level] === "string");
+    const effort = effortOf(known.thinkingLevelMap);
     return { id: known.id, reasoning: known.reasoning, ...(effort ? { effort } : {}) };
   }
 

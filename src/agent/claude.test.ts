@@ -624,9 +624,12 @@ describe("claude adapter", () => {
     expect(h.wires[0]!.options.env!.ENABLE_PROMPT_CACHING_1H).toBeUndefined();
     h.wires[0]!.emit(...answer([h.wires[0]!.sent[0]!.uuid!], "ok"));
     await done;
-    // After it, the running CLI keeps its TTL, and the next turn says so once.
+    // After it, the running CLI keeps its TTL, and the next turn says so once per session,
+    // though a task run's cycle flips it back and forth.
     session.setCacheRetention("long");
-    for (const text of ["y", "z"]) {
+    for (const text of ["y", "z", "w"]) {
+      if (text === "w") session.setCacheRetention("short");
+      if (text === "w") session.setCacheRetention("long");
       const next = session.prompt(text);
       await until(() => h.wires[0]!.sent.some((m) => m.message.content === text));
       h.wires[0]!.emit(...answer([h.wires[0]!.sent.at(-1)!.uuid!], "ok"));

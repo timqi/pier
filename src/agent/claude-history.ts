@@ -28,7 +28,7 @@ export interface TranscriptStore {
 }
 
 /** The SDK's `SessionMessage`, as `getSessionMessages` returns it. */
-export interface TranscriptMessage {
+interface TranscriptMessage {
   type: string;
   uuid: string;
   message: unknown;
@@ -36,7 +36,7 @@ export interface TranscriptMessage {
 }
 
 /** `getSessionMessages`, which only claude.ts imports. */
-export type ReadTranscript = (sessionId: string, options: { dir: string; sessionStore: TranscriptStore }) => Promise<readonly TranscriptMessage[]>;
+type ReadTranscript = (sessionId: string, options: { dir: string; sessionStore: TranscriptStore }) => Promise<readonly TranscriptMessage[]>;
 
 /** The private home's transcripts, read per call: Pier's own environment never
  *  carries `CLAUDE_CONFIG_DIR`, which every tool shell would inherit. */
@@ -72,7 +72,7 @@ export function readOnlyStore(home: string, log: Logger): TranscriptStore {
 
 /** Read loosely: the wire carries fields and message types the SDK's union does not declare. */
 export type Loose = Record<string, unknown>;
-export type Block = { type?: string; text?: string; thinking?: string; id?: string; name?: string; input?: unknown; tool_use_id?: string; content?: unknown; is_error?: boolean };
+type Block = { type?: string; text?: string; thinking?: string; id?: string; name?: string; input?: unknown; tool_use_id?: string; content?: unknown; is_error?: boolean };
 
 /** A message's content blocks; a plain string is one text block. */
 export function blocksOf(m: Loose): Block[] {

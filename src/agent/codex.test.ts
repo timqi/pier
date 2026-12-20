@@ -23,6 +23,7 @@ const THREAD = "01a29440-135f-7cb1-8a0b-d05202c89049";
 const TURN = "01a29440-1365-7752-9b6d-c306cb8efd85";
 const TOKEN = "relay-token-0123456789abcdef";
 const MODEL: ModelRef = { provider: "openai", id: "gpt-6.2-sol" };
+const OTHER: ModelRef = { provider: "openai", id: "gpt-6.2-mini" };
 
 type Heading = keyof typeof FIXTURES;
 
@@ -174,7 +175,7 @@ function setup(opts: { handlers?: FakeCodex["handlers"]; compactAt?: number; thi
     env: (extra = {}) => ({ CODEX_HOME: home, NO_PROXY: "127.0.0.1,localhost", ...extra }),
     binary: async () => ({ path: "/opt/codex", version: "0.179.0" }),
     clampThinking: async (_model, level) => clampThinking(level, capability),
-    models: async () => [MODEL],
+    models: async () => [MODEL, OTHER],
     modelInfo: async () => ({ contextWindow: 272_000, capability }),
     cheapModel: () => undefined,
     suggestTitle: () => undefined,
@@ -516,6 +517,21 @@ describe("CodexSession turns", () => {
     expect(session.state).toBe("idle");
   });
 
+  it("a prompt held behind a refused turn is answered, its message left queued", async () => {
+    const { session, events, fresh, answer } = await reopening();
+    const done = session.prompt("x");
+    await tick();
+    const behind = session.prompt("y");
+    await tick();
+    const stopped = session.abort();
+    answer();
+    await expect(done).resolves.toBeUndefined();
+    await stopped;
+    await behind;
+    expect(fresh().requests("turn/start")).toEqual([]);
+    expect(events.filter((e) => e.type === "queue-state").at(-1)).toEqual({ type: "queue-state", steering: [], followUp: ["y"] });
+  });
+
   it("a dispose while the thread reopens refuses the message and sends no turn", async () => {
     const { session, store, fresh, answer, held } = await reopening();
     const done = session.prompt("x");
@@ -559,15 +575,19 @@ describe("CodexSession turns", () => {
     await expect(session.rewindToUserTurn()).rejects.toThrow(/rewind is not available on a codex session/);
     await expect(session.setModel({ provider: "anthropic", id: "opus" })).rejects.toThrow(/runs on codex/);
     await expect(session.setModel({ provider: "openai", id: "gpt-other" })).rejects.toThrow(/runs on codex/);
+    await expect(session.setModel(OTHER)).rejects.toThrow("a codex session keeps the model it started with — start a new session for another");
   });
 
-  it("says at the next turn, once, that the long cache it was asked for does not exist", async () => {
+  it("says at the next turn, once per session, that the long cache it was asked for does not exist", async () => {
     const { open } = setup();
     const { session, events, fake } = await open();
     session.setCacheRetention("short");
     session.setCacheRetention("long");
-    fake.turnIds = [TURN, "turn-2"];
-    for (const [i, [text, turnId]] of [["x", TURN], ["y", "turn-2"]].entries()) {
+    fake.turnIds = [TURN, "turn-2", "turn-3"];
+    for (const [i, [text, turnId]] of [["x", TURN], ["y", "turn-2"], ["z", "turn-3"]].entries()) {
+      // A task run's cycle: short for the run, long again after it.
+      if (i === 2) session.setCacheRetention("short");
+      if (i === 2) session.setCacheRetention("long");
       const done = session.prompt(text!);
       await tick();
       fake.play([...userMessage(`in-${i + 1}`, text!, turnId), ...finalAnswer("ok", turnId), completed(turnId)]);
