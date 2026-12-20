@@ -54,7 +54,14 @@ src/
                `runtime_sessions` and `runtime_inputs` tables), receipts.ts
                (an input's handed → confirmed → settled life and its
                replay into a runtime's transcript), relay.ts (the loopback
-               model provider a runtime process reaches with a minted token)
+               model provider a runtime process reaches with a minted token),
+               title.ts (a session's auto-title on every runtime),
+               claude.ts (Claude Code sessions over the Agent SDK, the one
+               file importing it), claude-history.ts (Claude Code's
+               transcript read back for replay, handed the SDK's read
+               function), codex.ts (Codex sessions on its app-server),
+               codex-wire.ts (the instance's one `codex app-server`: its
+               config.toml and JSON-RPC wire)
   websearch/   `pier web search|fetch` behind `POST /web`: run.ts (the two
                operations and the validator), cli.ts (argv), provider.ts
                (backend + auth over agent's `WebContext`), anthropic.ts /
@@ -154,8 +161,10 @@ Dependency rules:
   Pi's `ModelRegistry`; `main.ts` joins the two on the `/web` socket route.
 - `main.ts` hands every surface `RuntimeFactory`; only `ProviderManager` and
   `WebAuth` are `PiAgentFactory` itself. A runtime beside Pi is one adapter
-  file in `agent/` (the only one importing its SDK), its test, and one line in
-  `runtimes.ts`'s registry. Its sessions are not in `search` yet.
+  file in `agent/` (the only one importing its SDK, if it has one), its test,
+  and one line in `runtimes.ts`'s registry; a second reason gets a module of
+  its own that does not import the SDK (`claude-history.ts`, `codex-wire.ts`).
+  Its sessions are not in `search` yet.
 - `agent/packages.ts` is the second SDK-importing file in `agent/` because the
   registry is a second reason: `pi.ts` opens sessions, `packages.ts` changes
   what they open with. Nothing else imports `DefaultPackageManager` or
