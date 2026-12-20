@@ -1,0 +1,186 @@
+[
+ {
+  "type": "user",
+  "uuid": "4e10823d-2969-4639-a3e4-4aef90caa3cc",
+  "session_id": "43038e37-a461-4e11-93e1-487b5acae503",
+  "message": {
+   "role": "user",
+   "content": "Think carefully before answering: what is 173 * 219? Then run `echo done` with the Bash tool, then reply with the product only."
+  },
+  "parent_tool_use_id": null,
+  "parent_agent_id": null,
+  "timestamp": "2026-12-20T18:18:54.328Z"
+ },
+ {
+  "type": "assistant",
+  "uuid": "93b7abc3-5c2e-41ed-90c9-bef2ea319c94",
+  "session_id": "43038e37-a461-4e11-93e1-487b5acae503",
+  "message": {
+   "model": "claude-opus-5-5",
+   "id": "msg_011CiDSPkcwL8JhvRubzWRtv",
+   "type": "message",
+   "role": "assistant",
+   "content": [
+    {
+     "type": "thinking",
+     "thinking": "I'm multiplying 173 by 219 by splitting 219 into 200 and 19, which gives 34,600 plus 3,287, for a total of 37,887.\n\n",
+     "signature": "CAQShAYKEAgkGAI4AUIIdGhpbmtpbmcSDK+ceiIFhc/i7NmSvxoMnRc3vIV6rsr+i+6aIjCMpUHs5WB5nhvLEV+FKsFbxNsyXUDjTFq3Kl36QU8f4YxclxKzWdzMYqZ0n5HgiYoqoQW0SN8injUKWyO7d0Yn/8GY5QW90zvSz2ce69C5e238xLBOpUqWJSG7u37Wps13VfaPnnitCqlfe44gaFT9u8qsCiFAmCMazgAwXtv+7HchaNdOj8bu06MZbjP8ovuuLFlhU5tjAqFW/C36Biio6eHu4gpKqb4vQgJAOUaTTZLFaNM84I3qUOzoCE3vgx3NHuEpZD4kdSXP+8HIgjT31XiqI/3+1Ye8x+UnDvtlbjUrEf+jIZB8V68qLwHnwW5J6OoYIkV6+vi2SdtIRIroShq6sIdvSqPludtjhGwwyGJiqEuFgj+QTbC6r6Gv5vlrUstRQu0dHU135/7qL6UEkYdPv/xLto+dfZVZJpD+PnHaJpJE1G9La4Bl60tluKm57PPaqwT26EzwTgrm64hYiWHsDV99uzjBP8/p6ntVu6wqNrlAKRh00bYTLuf6KAx/mV41w/CVW1KsB2gleEV8zA1fq8I2xXE0P+zOPfOKvM8NqJKt89JSQr3Wp5i6e5J/pxmYFTU/CECbhaVwFHGvsvHsspie4WpJGt92aCdZrnoOu/rvXx/vz16f6mOm+fspC22iVWNCRt/v9TwLjOdx/859jRY23B7+kPSV9ugPMVcX+FF7fBBAWb5kxODzaAjpG1LtP4jVF0MCCVH9hTBSo5a432qBx1xgNAsOWLfsa4SGB0er9X/TdruxubH03k/sKXdYX/AFJw5xxvJCC4OCFVWqJn5GPZgjHlYpNQ/sV2BFZ+9974y65MGSDDIM30wR8D+NcloUOKw/wCzm9ocjmLHAPtbrfPgnU2gfZR/m1y/5jm6N3axSlzWZ/vRyUvMlARUlJA5BnLj8CxMiETrYn7Q17BVPkGND8boWlTcWQ5/Atf7uQsgwS8UUmf46kR7cE7XYGAE="
+    }
+   ],
+   "container": null,
+   "stop_reason": "tool_use",
+   "stop_sequence": null,
+   "stop_details": null,
+   "usage": {
+    "input_tokens": 2,
+    "cache_creation_input_tokens": 744,
+    "cache_read_input_tokens": 5707,
+    "output_tokens": 106,
+    "output_tokens_details": {
+     "thinking_tokens": 33
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 0,
+     "ephemeral_5m_input_tokens": 744
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "diagnostics": null,
+   "context_management": null
+  },
+  "parent_tool_use_id": null,
+  "parent_agent_id": null,
+  "timestamp": "2026-12-20T18:18:57.297Z"
+ },
+ {
+  "type": "assistant",
+  "uuid": "374e82ce-63e0-4328-aee1-2f8b0189f82a",
+  "session_id": "43038e37-a461-4e11-93e1-487b5acae503",
+  "message": {
+   "model": "claude-opus-5-5",
+   "id": "msg_011CiDSPkcwL8JhvRubzWRtv",
+   "type": "message",
+   "role": "assistant",
+   "content": [
+    {
+     "type": "tool_use",
+     "id": "toolu_01NXQZmXgGn9CjM2FtrxJnmH",
+     "name": "Bash",
+     "input": {
+      "command": "echo done",
+      "description": "Print done"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    }
+   ],
+   "container": null,
+   "stop_reason": "tool_use",
+   "stop_sequence": null,
+   "stop_details": null,
+   "usage": {
+    "input_tokens": 2,
+    "cache_creation_input_tokens": 744,
+    "cache_read_input_tokens": 5707,
+    "output_tokens": 106,
+    "output_tokens_details": {
+     "thinking_tokens": 33
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 0,
+     "ephemeral_5m_input_tokens": 744
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "diagnostics": null,
+   "context_management": null
+  },
+  "parent_tool_use_id": null,
+  "parent_agent_id": null,
+  "timestamp": "2026-12-20T18:18:57.298Z"
+ },
+ {
+  "type": "user",
+  "uuid": "79b74f45-a956-4d02-8829-6b85027ec898",
+  "session_id": "43038e37-a461-4e11-93e1-487b5acae503",
+  "message": {
+   "role": "user",
+   "content": [
+    {
+     "tool_use_id": "toolu_01NXQZmXgGn9CjM2FtrxJnmH",
+     "type": "tool_result",
+     "content": "done",
+     "is_error": false
+    }
+   ]
+  },
+  "parent_tool_use_id": null,
+  "parent_agent_id": null,
+  "timestamp": "2026-12-20T18:18:57.321Z"
+ },
+ {
+  "type": "assistant",
+  "uuid": "3485a6de-4529-491e-8610-f2ecc51d399c",
+  "session_id": "43038e37-a461-4e11-93e1-487b5acae503",
+  "message": {
+   "model": "claude-opus-5-5",
+   "id": "msg_011CiDSPuwmmfK3FvJqa6mZX",
+   "type": "message",
+   "role": "assistant",
+   "content": [
+    {
+     "type": "text",
+     "text": "37887"
+    }
+   ],
+   "container": null,
+   "stop_reason": "end_turn",
+   "stop_sequence": null,
+   "stop_details": null,
+   "usage": {
+    "input_tokens": 2,
+    "cache_creation_input_tokens": 112,
+    "cache_read_input_tokens": 6451,
+    "output_tokens": 4,
+    "output_tokens_details": {
+     "thinking_tokens": 0
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 0,
+     "ephemeral_5m_input_tokens": 112
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "diagnostics": null,
+   "context_management": null
+  },
+  "parent_tool_use_id": null,
+  "parent_agent_id": null,
+  "timestamp": "2026-12-20T18:18:58.421Z"
+ }
+]

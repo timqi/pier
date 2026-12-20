@@ -96,7 +96,7 @@ type AdapterModule = { adapter: (ctx: RuntimeContext) => RuntimeAdapter };
 /** One line per runtime, loaded on its first session so neither SDK loads
  *  before it is needed. A P2 adapter replaces its own `undefined`. */
 const REGISTRY: Record<ForeignRuntime, (() => Promise<AdapterModule>) | undefined> = {
-  claude: undefined,
+  claude: () => import("./claude.js"),
   // Kept apart so the two registrations land as separate hunks.
   codex: undefined,
 };

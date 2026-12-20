@@ -1,0 +1,311 @@
+[
+ {
+  "type": "user",
+  "uuid": "a6ff649a-f8ce-4161-a26a-72c5c77fd451",
+  "session_id": "443a9b57-fc4e-4d7c-95d2-1669a55c1e97",
+  "message": {
+   "role": "user",
+   "content": "Remember the number 9182. Then work out 17*23+5 carefully and reply with only the result."
+  },
+  "parent_tool_use_id": null,
+  "parent_agent_id": null,
+  "timestamp": "2026-12-20T15:47:30.062Z"
+ },
+ {
+  "type": "assistant",
+  "uuid": "4a9d7ded-8f95-48cc-9b38-729ee8d7f267",
+  "session_id": "443a9b57-fc4e-4d7c-95d2-1669a55c1e97",
+  "message": {
+   "model": "claude-opus-5-5",
+   "id": "msg_011CiDErAtH1vkN131rNcg14",
+   "type": "message",
+   "role": "assistant",
+   "content": [
+    {
+     "type": "text",
+     "text": "396"
+    }
+   ],
+   "container": null,
+   "stop_reason": "end_turn",
+   "stop_sequence": null,
+   "stop_details": null,
+   "usage": {
+    "input_tokens": 2,
+    "cache_creation_input_tokens": 1548,
+    "cache_read_input_tokens": 19366,
+    "output_tokens": 3,
+    "output_tokens_details": {
+     "thinking_tokens": 0
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 0,
+     "ephemeral_5m_input_tokens": 1548
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "diagnostics": null,
+   "context_management": null
+  },
+  "parent_tool_use_id": null,
+  "parent_agent_id": null,
+  "timestamp": "2026-12-20T15:47:32.640Z"
+ },
+ {
+  "type": "user",
+  "uuid": "fea8c806-309a-4872-8ac6-1d12525278a9",
+  "session_id": "443a9b57-fc4e-4d7c-95d2-1669a55c1e97",
+  "message": {
+   "role": "user",
+   "content": "Run `sleep 30; echo x` with the Bash tool, then reply done."
+  },
+  "parent_tool_use_id": null,
+  "parent_agent_id": null,
+  "timestamp": "2026-12-20T15:47:32.732Z"
+ },
+ {
+  "type": "assistant",
+  "uuid": "7bdee1ee-d9f4-4203-9a3d-8e629a1e6d72",
+  "session_id": "443a9b57-fc4e-4d7c-95d2-1669a55c1e97",
+  "message": {
+   "model": "claude-opus-5-5",
+   "id": "msg_011CiDErHtTaycB1K3VLHzcN",
+   "type": "message",
+   "role": "assistant",
+   "content": [
+    {
+     "type": "tool_use",
+     "id": "toolu_01NiJ2Wtpjp4jJfQmS1g9ybk",
+     "name": "Bash",
+     "input": {
+      "command": "sleep 30; echo x",
+      "description": "Sleep 30 seconds then print x"
+     },
+     "caller": {
+      "type": "direct"
+     }
+    }
+   ],
+   "container": null,
+   "stop_reason": "tool_use",
+   "stop_sequence": null,
+   "stop_details": null,
+   "usage": {
+    "input_tokens": 4,
+    "cache_creation_input_tokens": 31,
+    "cache_read_input_tokens": 20913,
+    "output_tokens": 88,
+    "output_tokens_details": {
+     "thinking_tokens": 0
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 0,
+     "ephemeral_5m_input_tokens": 31
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "diagnostics": null,
+   "context_management": null
+  },
+  "parent_tool_use_id": null,
+  "parent_agent_id": null,
+  "timestamp": "2026-12-20T15:47:34.969Z"
+ },
+ {
+  "type": "user",
+  "uuid": "a285eb67-9cbb-4e7a-8276-9deb990e4ccd",
+  "session_id": "443a9b57-fc4e-4d7c-95d2-1669a55c1e97",
+  "message": {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "content": "[Tool call interrupted: the session ended before this call's result was recorded, so its outcome is unknown. Check whether it took effect before relying on it or running it again.]",
+     "is_error": true,
+     "tool_use_id": "toolu_01NiJ2Wtpjp4jJfQmS1g9ybk"
+    }
+   ]
+  },
+  "parent_tool_use_id": null,
+  "parent_agent_id": null,
+  "tool_result_meta": [
+   {
+    "id": "toolu_01NiJ2Wtpjp4jJfQmS1g9ybk",
+    "non_execution_kind": "interrupted",
+    "call_ended": "end_unknown"
+   }
+  ],
+  "timestamp": "2026-12-20T15:47:38.533Z"
+ },
+ {
+  "type": "assistant",
+  "uuid": "17899bad-0c51-4d61-a942-eda1c074e2f7",
+  "session_id": "443a9b57-fc4e-4d7c-95d2-1669a55c1e97",
+  "message": {
+   "diagnostics": null,
+   "id": "a86dfd48-93c3-4e58-afbc-150b1aa6dc27",
+   "container": null,
+   "model": "<synthetic>",
+   "role": "assistant",
+   "stop_details": null,
+   "stop_reason": "stop_sequence",
+   "stop_sequence": "",
+   "type": "message",
+   "usage": {
+    "output_tokens_details": null,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": null,
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 0,
+     "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": null,
+    "iterations": null,
+    "speed": null,
+    "fallback_credit": null
+   },
+   "content": [
+    {
+     "type": "text",
+     "text": "No response requested."
+    }
+   ],
+   "context_management": null
+  },
+  "parent_tool_use_id": null,
+  "parent_agent_id": null,
+  "timestamp": "2026-12-20T15:47:38.533Z"
+ },
+ {
+  "type": "user",
+  "uuid": "9c773ac7-6ffc-4f31-909a-d17080650975",
+  "session_id": "443a9b57-fc4e-4d7c-95d2-1669a55c1e97",
+  "message": {
+   "role": "user",
+   "content": "What number did I ask you to remember, and did the last Bash command finish? One short sentence."
+  },
+  "parent_tool_use_id": null,
+  "parent_agent_id": null,
+  "timestamp": "2026-12-20T15:47:38.894Z"
+ },
+ {
+  "type": "assistant",
+  "uuid": "9fbd8f65-7e5c-42a2-a15e-2fa0b2df38cb",
+  "session_id": "443a9b57-fc4e-4d7c-95d2-1669a55c1e97",
+  "message": {
+   "model": "claude-opus-5-5",
+   "id": "msg_011CiDErkcJV9m5VPtTnup8M",
+   "type": "message",
+   "role": "assistant",
+   "content": [
+    {
+     "type": "thinking",
+     "thinking": "I'm noting that the number is 9182, and that the bash command got interrupted, so I don't yet know whether it succeeded.\n\n",
+     "signature": "CAQSwAYKEAgkGAI4AUIIdGhpbmtpbmcSDH7esa0LxaKwMkCWdhoMVx62we+JYv/kuYTxIjBX18Rtbt7EPx8EgUvMWyMouoQBASOcJ1uJOi0lMsdIPAobXfzjuP+F41Fu67hMCSAq3QWj32wMyUJwYaFGU1xtiY+6goLFYWX5yuXysAJPKvbmxH6iliPLTmI54tr9kHbPG3HkXBIqHQddfSXvmNqAXnHFEchjqA2ayEWI5ZYRHdiRb3CSAdfyFuYKK9NVcH/emr5K5+Krkd+SUfJMeOAYcxCy+NV9cc87ODgEGALcQDHAAY6FPrWDQi5ptwWhs89lxTCpoLW6jP89o8eCUEFo506Bv3Z9KCfA53qGLkU77KLMVROQkEuc8GxYXyXp+CSE5XFgkY0ALpk9N2mnSmHhWX2wBEVFSgmBRndpPcxaw96Hoo33YMH1hvXbnJdNqLi3OTCRwt/GWTijVhmXw3jvtCKErY4kmwOXEbC3pKXjYO1YO33/tkfs3ls3RNIBdpqPigsT17CVHOOTkdsdoBm1dv5L7s5o1leMvhHYj08BgS9PIle/pFF/BoR/pSxD80HyIi2caDLmWRMlTvwVSPNpu2wxw/C7j/zaCBBmANoJr7yf7LXW6GL51UM4nkZIid2+WORVGiSX1sdt1DPuDP8WYoe4kd1+NDbVehatCjsYuY+enDMDjRKX1qbfqi8kCaUEajQ79D9H78GWQTvqSAo93BRuC0hmt81X44RmCnKXHZDF7W/Xgb4rdhQo0XHpew/VoTbQshNfKKR2yRSW08Hw2CjPOdGch4Xim/6KAdQGXg58h8Gu3mWH/hip8/A3mL3e+fj+09ZFhpXDh4J0vsfWgiXKQZWipmirovuO7KdM7xlqxL7iGkudZX2V4Y3uzuX0YriAc48Ygdetf/bDBoxSohn/e0hpvhk7ifFehsIeuFU9kOqka0YOlk1mdfNHUnJ8SETX21InCJrcifY4oZd6wtqANkV+EvN2rnSRXYeXWKw1gmsc5qhtHlkvTzcNZoxUOaW7uTlkRXIIzhlcQgHhD4YzF9PHGUwlB5V16Hu5lIWwLxeA8KRGoWfVjhgWj57/gh8YuCyYOXd4999QaJVqGAE="
+    }
+   ],
+   "container": null,
+   "stop_reason": "end_turn",
+   "stop_sequence": null,
+   "stop_details": null,
+   "usage": {
+    "input_tokens": 4,
+    "cache_creation_input_tokens": 191,
+    "cache_read_input_tokens": 20944,
+    "output_tokens": 62,
+    "output_tokens_details": {
+     "thinking_tokens": 26
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 0,
+     "ephemeral_5m_input_tokens": 191
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "diagnostics": null,
+   "context_management": null
+  },
+  "parent_tool_use_id": null,
+  "parent_agent_id": null,
+  "timestamp": "2026-12-20T15:47:41.547Z"
+ },
+ {
+  "type": "assistant",
+  "uuid": "f4957001-01a6-474f-b558-83382247cf23",
+  "session_id": "443a9b57-fc4e-4d7c-95d2-1669a55c1e97",
+  "message": {
+   "model": "claude-opus-5-5",
+   "id": "msg_011CiDErkcJV9m5VPtTnup8M",
+   "type": "message",
+   "role": "assistant",
+   "content": [
+    {
+     "type": "text",
+     "text": "The number was 9182, and I don't know whether the Bash command finished because the session ended before its result was recorded."
+    }
+   ],
+   "container": null,
+   "stop_reason": "end_turn",
+   "stop_sequence": null,
+   "stop_details": null,
+   "usage": {
+    "input_tokens": 4,
+    "cache_creation_input_tokens": 191,
+    "cache_read_input_tokens": 20944,
+    "output_tokens": 62,
+    "output_tokens_details": {
+     "thinking_tokens": 26
+    },
+    "server_tool_use": {
+     "web_search_requests": 0,
+     "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+     "ephemeral_1h_input_tokens": 0,
+     "ephemeral_5m_input_tokens": 191
+    },
+    "inference_geo": "global",
+    "iterations": [],
+    "speed": "standard",
+    "fallback_credit": null
+   },
+   "diagnostics": null,
+   "context_management": null
+  },
+  "parent_tool_use_id": null,
+  "parent_agent_id": null,
+  "timestamp": "2026-12-20T15:47:41.547Z"
+ }
+]
