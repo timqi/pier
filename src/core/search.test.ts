@@ -4,13 +4,14 @@
 import { describe, expect, it } from "vitest";
 import { openDb } from "../db.js";
 import { Chains } from "./chains.js";
-import { searchMessages, type SearchChains } from "./search.js";
-import type { SearchHit, SearchScope } from "./types.js";
+import { runSearchCli, searchMessages, type SearchChains } from "./search.js";
+import type { SearchHit, SearchScope, SessionSummary } from "./types.js";
 
 const hit = (sessionId: string, at: number): SearchHit => ({ sessionId, role: "user", at, text: `said in ${sessionId}` });
 
-/** A factory whose index holds `rows`; `w1` is titled, `gone` no longer on disk. */
-function factory(rows: SearchHit[]) {
+/** A factory whose index holds `rows`; `w1` is titled, `gone` no longer on disk;
+ *  `listed` is every session the factory knows, runtime ones included. */
+function factory(rows: SearchHit[], listed: SessionSummary[] = []) {
   const scopes: SearchScope[] = [];
   return {
     scopes,
@@ -21,6 +22,7 @@ function factory(rows: SearchHit[]) {
         .slice(0, scope.limit);
     },
     find: async (id: string) => (id === "w1" ? { id, cwd: "/", createdAt: 0, title: "Fix the parser" } : undefined),
+    list: async () => listed,
   };
 }
 
@@ -107,6 +109,28 @@ describe("searchMessages", () => {
     expect((await searchMessages(f, c)({ around: 3, in: "chain:Main" }, "p1")).hits.map((h) => h.sessionId)).toEqual(["p2"]);
     // `around` without `in` replays the caller's own chain.
     expect((await searchMessages(f, c)({ around: 3 }, "p1")).hits.map((h) => h.sessionId)).toEqual(["p1"]);
+  });
+
+  it("says beside its hits how many runtime sessions it could not reach, only when there are any", async () => {
+    const session = (id: string, runtime?: SessionSummary["runtime"]): SessionSummary => ({ id, cwd: "/", createdAt: 0, ...(runtime ? { runtime } : {}) });
+    const f = factory(rows, [session("p1"), session("p2", "pi"), session("c1", "claude"), session("x1", "codex"), session("x2", "codex")]);
+    expect((await searchMessages(f, chains(["p1"]))({ q: "said" })).note)
+      .toBe("3 sessions on claude and codex not searched: their transcripts are not indexed until P3");
+    expect((await searchMessages(f, chains(["p1", "x1"]))({ q: "said", in: "main" })).note)
+      .toBe("1 session on codex not searched: their transcripts are not indexed until P3");
+    expect((await searchMessages(f, chains(["p1"]))({ q: "said", in: "main" })).note).toBeUndefined();
+    expect((await searchMessages(factory(rows, [session("p1")]), chains([]))({ q: "said" })).note).toBeUndefined();
+  });
+
+  it("prints the note after the hits, and inside the object with --json", async () => {
+    const result = { hits: [{ ...hit("p1", 0), place: "Main", pier: true }], note: "1 session on codex not searched" };
+    const out: string[] = [];
+    const io = { stdout: (line: string) => void out.push(line), stderr: (line: string) => void out.push(`err ${line}`) };
+    expect(await runSearchCli(["said"], async () => ({ status: 200, body: { result } }), io)).toBe(0);
+    expect(out.at(-1)).toBe("note: 1 session on codex not searched");
+    out.length = 0;
+    await runSearchCli(["said", "--json"], async () => ({ status: 200, body: { result } }), io);
+    expect(out).toEqual([JSON.stringify(result)]);
   });
 
   it.each([

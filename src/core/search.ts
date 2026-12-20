@@ -7,7 +7,7 @@
 import { parseArgs } from "node:util";
 import { readableTitle } from "./identity.js";
 import type { Chains, ChainRow } from "./chains.js";
-import type { AgentFactory, SearchHit, SearchScope } from "./types.js";
+import type { AgentFactory, SearchHit, SearchScope, SessionSummary } from "./types.js";
 
 type Hit = SearchHit & { place: string; pier: boolean; chain?: { id: string; name: string } };
 
@@ -18,7 +18,7 @@ export interface SearchChains {
 }
 
 /** `POST /search` as cli.ts performs it. */
-export type SearchPost = (params: Record<string, unknown>) => Promise<{ status: number; body: { result?: { hits: Hit[] }; error?: string } }>;
+export type SearchPost = (params: Record<string, unknown>) => Promise<{ status: number; body: { result?: { hits: Hit[]; note?: string }; error?: string } }>;
 
 export interface SearchCliIo {
   stdout(line: string): void;
@@ -44,7 +44,7 @@ const processIo: SearchCliIo = {
  *  spelling `pier`), one chain (`chain:<name>`, words from its name) or one session.
  *  `around` replays one place instead: the caller's chain, every chain when the
  *  caller is in none, unless `in` names one. */
-export const searchMessages = (factory: Pick<AgentFactory, "search" | "find">, { chains, members }: SearchChains) => async (params: unknown, callerSessionId?: string): Promise<{ hits: Hit[] }> => {
+export const searchMessages = (factory: Pick<AgentFactory, "search" | "find" | "list">, { chains, members }: SearchChains) => async (params: unknown, callerSessionId?: string): Promise<{ hits: Hit[]; note?: string }> => {
   const { q, limit = 10, since, role, in: where, around } = (params ?? {}) as Record<string, unknown>;
   const query = typeof q === "string" ? q.trim() : "";
   if (around !== undefined) {
@@ -66,10 +66,12 @@ export const searchMessages = (factory: Pick<AgentFactory, "search" | "find">, {
   const caller = groups.find((g) => callerSessionId !== undefined && g.members.includes(callerSessionId));
   const named = typeof where === "string" && where.startsWith("chain:") ? resolveIn(chains, where.slice("chain:".length)) : undefined;
   let hits: SearchHit[];
-  if (named) hits = await factory.search(query, { ...scope, sessions: groups.find((g) => g.chain.id === named.id)?.members ?? [] });
-  else if (where === "main" || where === "pier") hits = await factory.search(query, { ...scope, sessions: all });
-  else if (where !== undefined) hits = await factory.search(query, { ...scope, sessions: [where as string] });
-  else if (around !== undefined) hits = await factory.search(query, { ...scope, sessions: caller?.members ?? all });
+  // The sessions asked about; undefined is every session.
+  let reached: string[] | undefined;
+  if (named) hits = await factory.search(query, { ...scope, sessions: reached = groups.find((g) => g.chain.id === named.id)?.members ?? [] });
+  else if (where === "main" || where === "pier") hits = await factory.search(query, { ...scope, sessions: reached = all });
+  else if (where !== undefined) hits = await factory.search(query, { ...scope, sessions: reached = [where as string] });
+  else if (around !== undefined) hits = await factory.search(query, { ...scope, sessions: reached = caller?.members ?? all });
   else {
     const mine = caller?.members ?? [];
     const others = all.filter((id) => !mine.includes(id));
@@ -80,7 +82,9 @@ export const searchMessages = (factory: Pick<AgentFactory, "search" | "find">, {
     if (hits.length < scope.limit) hits = [...hits, ...await factory.search(query, { ...scope, limit: scope.limit - hits.length, exclude: all })];
   }
   const chainOf = new Map(groups.flatMap((g) => g.members.map((id) => [id, g.chain] as const)));
+  const note = unsearchedNote((await factory.list()).filter((s) => reached?.includes(s.id) ?? true));
   return {
+    ...(note ? { note } : {}),
     hits: await Promise.all(hits.map(async (hit) => {
       const chain = chainOf.get(hit.sessionId);
       return chain
@@ -89,6 +93,15 @@ export const searchMessages = (factory: Pick<AgentFactory, "search" | "find">, {
     })),
   };
 };
+
+/** Runtime sessions are not indexed until P3: a search that would have reached
+ *  them says so beside its hits, rather than looking complete. */
+function unsearchedNote(sessions: SessionSummary[]): string | undefined {
+  const runtimes = [...new Set(sessions.flatMap((s) => (s.runtime && s.runtime !== "pi" ? [s.runtime] : [])))];
+  const n = sessions.filter((s) => s.runtime && s.runtime !== "pi").length;
+  if (!n) return undefined;
+  return `${n} session${n === 1 ? "" : "s"} on ${runtimes.join(" and ")} not searched: their transcripts are not indexed until P3`;
+}
 
 /** `chain:<name>`'s chain; an unknown or ambiguous name is the refusal, worded for `--in`. */
 function resolveIn(chains: Pick<Chains, "resolve">, name: string): ChainRow {
@@ -152,9 +165,10 @@ export async function runSearchCli(argv: string[], post: SearchPost, io: SearchC
     io.stderr(`search: ${body.error ?? `socket answered ${String(status)}`}`);
     return 1;
   }
-  const { hits } = body.result;
+  const { hits, note } = body.result;
   if (v.json) io.stdout(JSON.stringify(body.result));
   else if (!hits.length) io.stdout("no hits");
   else for (const hit of hits) io.stdout(`${when(hit.at)} · ${flat(hit.place)} · ${hit.role}: ${flat(hit.text)}`);
+  if (note && !v.json) io.stdout(`note: ${note}`);
   return 0;
 }

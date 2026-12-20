@@ -35,6 +35,7 @@ const index = {
     return [{ sessionId: "s1", role: "user" as const, at: 1, text: "the parser" }, { sessionId: "gone", role: "assistant" as const, at: 2, text: "x" }];
   },
   find: async (id: string) => (id === "s1" ? { id, cwd: "/", createdAt: 0, title: "Fix the parser" } : undefined),
+  list: async () => [],
 };
 
 function start(path = sockPath(), over: Partial<SocketHosts> & { locked?: boolean } = {}): { path: string; calls: string[] } {

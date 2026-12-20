@@ -29,7 +29,8 @@ Your chain's messages come first, then other chains', then other sessions'.
 One line per message: `<YYYY-MM-DD HH:MM> · <place> · <role>: <text>`. Place
 is the chain's name for a chain's message or a session's title. `--json`
 prints `{hits:[{sessionId, at, role, place, pier, chain?: {id, name}, text}]}`.
-Nothing found is `no hits`, exit 0. A `--limit` outside 1–50, or a
+Nothing found is `no hits`, exit 0. A last `note:` line names Claude Code and
+Codex sessions the search could not reach. A `--limit` outside 1–50, or a
 `chain:<name>` naming no chain or more than one, is refused, never guessed:
 one `search:` line, exit 1. A `--since` or `--role` value off the table, or a second `--in`,
 prints the usage, exit 2.
