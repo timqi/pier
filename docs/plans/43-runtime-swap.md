@@ -348,7 +348,7 @@ Lead run `8761sm6az6713erx`. Workers never edit this file; the lead does. Probe 
 |---|---|
 | Verify 1, relay join | pass 2026-12-21: stored `baseUrl` is `https://sub2api.bigmove.cc` for both providers; `POST <baseUrl>/v1/messages` (`x-api-key` and `Bearer`) and `POST <baseUrl>/responses` each 200. The relay forwards the path as sent |
 | Verify, Codex | done 2026-12-21, `p1-verify/codex/RESULT.md`; the adapter's frame reference is `p1-verify/codex/shapes.md` (46 live samples). See §Verified, Codex |
-| Verify, Claude | running: worker `verify claude`, results to `p1-verify/claude/RESULT.md` |
+| Verify, Claude | done 2026-12-21, `p1-verify/claude/RESULT.md`; the adapter's message reference is `p1-verify/claude/shapes.md` (14 live samples). See §Verified, Claude |
 | Verify 9 | after P2, on the built branch: it needs a real worker session on each runtime |
 | P1 | worker in worktree `runtime-swap-p1` |
 | P2 | two workers, `runtime-swap-claude` and `runtime-swap-codex`, off the integrated P1 |
@@ -373,3 +373,25 @@ Corrections to the sections above:
   settles on `turn/completed`, never on `phase`.
 - `thread/resume` emits a `deprecationNotice` (`excludeTurns`): logged, not an error.
 - Reasoning deltas were never seen on `gpt-6.2-sol`; their method names come from the schema only.
+
+## Verified, Claude
+
+| Claim | Result | What the build does |
+|---|---|---|
+| `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` | pass: exit 143, pids dead, no `task-notification` | Set. `TaskStop` stays disallowed; a `task-notification` result, should one arrive, is still a turn of its own |
+| Compaction at `CLAUDE_CODE_AUTO_COMPACT_WINDOW` − 33000 | pass (`compact_boundary`, `pre_tokens`/`post_tokens`); a window under 100000 is clamped to it without a message | Set per role; `compactAt` is `getContextUsage`'s `autoCompactThreshold` |
+| Killing the process group stops the tool's tree | fail: the tool shell is in its own session (`setsid`) and survives, reparented | Before killing the CLI, Pier reads the child's descendants from `/proc`, then kills each and the CLI — every one a pid under the child Pier spawned |
+| `getSessionMessages` without `CLAUDE_CONFIG_DIR` in Pier's env | fail as worded: no per-call directory option | The read-only `sessionStore` option, per call, over the private home's files; Pier's own environment never carries the variable |
+| `includeCoAuthoredBy: false` | pass; deprecated, `attribution: false` does the same | `settings: {attribution: false}`; the reminder is gone, §System prompt's "not Pier's to remove" no longer lists it |
+| `ANTHROPIC_DEFAULT_HAIKU_MODEL` | unmeasured: no small-model request was ever made | Set to the session's own model; `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` set |
+| `ENABLE_PROMPT_CACHING_1H=1` | pass: `ttl: "1h"`, `ephemeral_1h_input_tokens` | Set at spawn by role, where Pi's retention is long |
+
+Corrections to the sections above:
+
+- The relay also carries `POST /v1/messages/count_tokens` (a `Read` of a large file) on the session token; a `HEAD
+  /api/hello` with no token gets the relay's 401 and nothing depends on it.
+- `getSessionMessages` on a compacted session returns only what follows the compaction point. The Claude worker
+  checks first whether the `sessionStore` read gives the rows before it; if not, replay opens with a `compacted`
+  marker and the earlier turns are a stated P2 limit.
+- A Claude tool shell inherits `CLAUDE_CONFIG_DIR` naming Pier's private home: a `claude` started inside a tool shell
+  uses that home. A limit, beside S1.
