@@ -47,11 +47,22 @@ describe("runtime inputs", () => {
     expect(s.inputs("a", ["shown"]).map((r) => r.inputId)).toEqual(["i2"]);
   });
 
-  it("records a refusal's reason", () => {
+  it("records a refusal's reason, never on a settled input", () => {
     const s = store();
     s.createSession({ id: "a", runtime: "claude", cwd: "/w", createdAt: 1 });
     s.insertInput({ sessionId: "a", inputId: "p", state: "handed", text: "hi", at: 2 });
-    s.refuseInput("a", "p", "claude is not installed");
+    expect(s.refuseInput("a", "p", "claude is not installed")).toBe(true);
     expect(s.inputs("a")[0]).toMatchObject({ state: "refused", error: "claude is not installed" });
+    s.insertInput({ sessionId: "a", inputId: "q", state: "handed", text: "ok", at: 3 });
+    s.settleInput("a", "q", 4);
+    expect(s.refuseInput("a", "q", "late")).toBe(false);
+    expect(s.inputs("a")[1]).toMatchObject({ state: "settled" });
+  });
+
+  it("reads one message's rows by its id and its companions only", () => {
+    const s = store();
+    s.createSession({ id: "a", runtime: "codex", cwd: "/w", createdAt: 1 });
+    for (const id of ["m", "m.1", "m.2", "m2", "mx.1", "n"]) s.insertInput({ sessionId: "a", inputId: id, state: "handed", text: id, at: 2 });
+    expect(s.batch("a", "m").map((r) => r.inputId)).toEqual(["m", "m.1", "m.2"]);
   });
 });

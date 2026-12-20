@@ -26,11 +26,11 @@ export interface RuntimeSessionRow {
   prompt?: SystemPrompt;
 }
 
-/** `held` an append seed the next prompt carries; `handed` written to the
- *  runtime, `confirmed` echoed back, `settled` its turn ended; `refused` before
- *  any turn, with its reason; `shown` a chat command's answer that never reaches
- *  the model. */
-export const INPUT_STATES = ["held", "handed", "confirmed", "settled", "refused", "shown"] as const;
+/** `held` an append seed the next prompt carries, `carried` once it did;
+ *  `handed` written to the runtime, `confirmed` echoed back, `settled` its turn
+ *  ended; `refused` before any turn, with its reason; `shown` a chat command's
+ *  answer that never reaches the model. */
+export const INPUT_STATES = ["held", "carried", "handed", "confirmed", "settled", "refused", "shown"] as const;
 export type InputState = (typeof INPUT_STATES)[number];
 
 export interface RuntimeInputRow {
@@ -104,7 +104,7 @@ export type SessionPatch = Partial<Pick<RuntimeSessionRow, "nativeId" | "name" |
 export class RuntimeStore {
   private readonly sql: ReturnType<typeof statements>;
 
-  constructor(private readonly db: DatabaseSync = pierDb()) {
+  constructor(db: DatabaseSync = pierDb()) {
     this.sql = statements(db);
   }
 
@@ -145,7 +145,7 @@ export class RuntimeStore {
     if (patch.modifiedAt !== undefined) columns.push(["modified_at", patch.modifiedAt]);
     if (!columns.length) return;
     // Built from the fixed names above, never from input: prepared once per shape.
-    this.db.prepare(`UPDATE runtime_sessions SET ${columns.map(([c]) => `${c} = ?`).join(", ")} WHERE id = ?`)
+    this.sql(`UPDATE runtime_sessions SET ${columns.map(([c]) => `${c} = ?`).join(", ")} WHERE id = ?`)
       .run(...columns.map(([, v]) => v), id);
   }
 
@@ -160,7 +160,7 @@ export class RuntimeStore {
    *  settle. True when the row moved. */
   moveInput(sessionId: string, inputId: string, to: InputState, from: readonly InputState[]): boolean {
     const marks = from.map(() => "?").join(", ");
-    return Number(this.db.prepare(`UPDATE runtime_inputs SET state = ? WHERE session_id = ? AND input_id = ? AND state IN (${marks})`)
+    return Number(this.sql(`UPDATE runtime_inputs SET state = ? WHERE session_id = ? AND input_id = ? AND state IN (${marks})`)
       .run(to, sessionId, inputId, ...from).changes) > 0;
   }
 
@@ -172,12 +172,26 @@ export class RuntimeStore {
     `).run(settledAt, tokens ?? null, sessionId, inputId).changes) > 0;
   }
 
-  refuseInput(sessionId: string, inputId: string, error: string): void {
-    this.sql("UPDATE runtime_inputs SET state = 'refused', error = ? WHERE session_id = ? AND input_id = ?").run(error, sessionId, inputId);
+  /** Only an input on its way: a settled one is never refused after the fact. */
+  refuseInput(sessionId: string, inputId: string, error: string): boolean {
+    return Number(this.sql(`
+      UPDATE runtime_inputs SET state = 'refused', error = ?
+      WHERE session_id = ? AND input_id = ? AND state IN ('handed', 'confirmed')
+    `).run(error, sessionId, inputId).changes) > 0;
+  }
+
+  /** One runtime message's rows: the id it was sent with and that id's `.n` companions. */
+  batch(sessionId: string, inputId: string): RuntimeInputRow[] {
+    return (this.sql(`
+      SELECT * FROM runtime_inputs
+      WHERE session_id = ? AND (input_id = ? OR (input_id >= ? || '.' AND input_id < ? || '/'))
+      ORDER BY at, rowid
+    `).all(sessionId, inputId, inputId, inputId) as unknown as InputRecord[]).map(inputOf);
   }
 
   inputs(sessionId: string, states?: readonly InputState[]): RuntimeInputRow[] {
-    const rows = this.sql("SELECT * FROM runtime_inputs WHERE session_id = ? ORDER BY at, rowid").all(sessionId) as unknown as InputRecord[];
-    return rows.map(inputOf).filter((row) => !states || states.includes(row.state));
+    const only = states ? ` AND state IN (${states.map(() => "?").join(", ")})` : "";
+    return (this.sql(`SELECT * FROM runtime_inputs WHERE session_id = ?${only} ORDER BY at, rowid`)
+      .all(sessionId, ...(states ?? [])) as unknown as InputRecord[]).map(inputOf);
   }
 }
