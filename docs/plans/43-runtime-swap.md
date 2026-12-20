@@ -350,8 +350,8 @@ Lead run `8761sm6az6713erx`. Workers never edit this file; the lead does. Probe 
 | Verify, Codex | done 2026-12-21, `p1-verify/codex/RESULT.md`; the adapter's frame reference is `p1-verify/codex/shapes.md` (46 live samples). See §Verified, Codex |
 | Verify, Claude | done 2026-12-21, `p1-verify/claude/RESULT.md`; the adapter's message reference is `p1-verify/claude/shapes.md` (14 live samples). See §Verified, Claude |
 | Verify 9 | after P2, on the built branch: it needs a real worker session on each runtime |
-| P1 | worker in worktree `runtime-swap-p1` |
-| P2 | two workers, `runtime-swap-claude` and `runtime-swap-codex`, off the integrated P1 |
+| P1 | built in worktree `runtime-swap-p1` at `1e3774fd` (goal root `yp7r8fr6qwg8rxcc`); review 1 found a relay P0 (absolute-form request target sends the key to another host), three P1s (config-sync schema version, adapter contract without role caps, orphan row on a failed create); fix goal running, 2 reviews. Handoff list: `/home/qiqi/.pier/workspace/scratch/p1-verify/p1-result.md`, review: `p1-verify/review1.md` |
+| P2 | not started: two workers, `runtime-swap-claude` and `runtime-swap-codex`, off the integrated P1 |
 | Review goal | not opened |
 
 ## Verified, Codex
@@ -395,3 +395,13 @@ Corrections to the sections above:
   marker and the earlier turns are a stated P2 limit.
 - A Claude tool shell inherits `CLAUDE_CONFIG_DIR` naming Pier's private home: a `claude` started inside a tool shell
   uses that home. A limit, beside S1.
+
+## Decided during the build
+
+- `runtime_inputs` has an `error` column and the states `held`, `carried`, `shown` beside handed/confirmed/settled.
+- A P2 worker adds `src/agent/<runtime>.ts`, its test and one `REGISTRY` line in `runtimes.ts`; the `agent/` ceiling
+  row in AGENTS.md is raised once, by the lead, at integration.
+- The Console's menu save carries a row's `runtime` through unchanged; setting it is a raw `PUT /api/settings` or
+  config sync until P3.
+- C5 is enforced where a launch originates (only a task run's menu row sets `launch.runtime`; the chat pin refuses
+  a runtime row); the factory's refusal of the main conversation is a backstop.
