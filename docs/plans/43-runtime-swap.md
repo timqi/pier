@@ -347,8 +347,29 @@ Lead run `8761sm6az6713erx`. Workers never edit this file; the lead does. Probe 
 | Step | State |
 |---|---|
 | Verify 1, relay join | pass 2026-12-21: stored `baseUrl` is `https://sub2api.bigmove.cc` for both providers; `POST <baseUrl>/v1/messages` (`x-api-key` and `Bearer`) and `POST <baseUrl>/responses` each 200. The relay forwards the path as sent |
-| Verify 2–8 | running: worker `verify claude`, worker `verify codex`, results to `p1-verify/claude.md` and `p1-verify/codex.md` |
+| Verify, Codex | done 2026-12-21, `p1-verify/codex/RESULT.md`; the adapter's frame reference is `p1-verify/codex/shapes.md` (46 live samples). See §Verified, Codex |
+| Verify, Claude | running: worker `verify claude`, results to `p1-verify/claude/RESULT.md` |
 | Verify 9 | after P2, on the built branch: it needs a real worker session on each runtime |
 | P1 | worker in worktree `runtime-swap-p1` |
 | P2 | two workers, `runtime-swap-claude` and `runtime-swap-codex`, off the integrated P1 |
 | Review goal | not opened |
+
+## Verified, Codex
+
+| Claim | Result | What the build does |
+|---|---|---|
+| `model_auto_compact_token_limit` in a thread's `config` | pass, per thread; not persisted across a resume | Sent on `thread/start` and every `thread/resume`, with the identity. A compaction is an `item/started`/`item/completed` `contextCompaction` |
+| `skills.include_instructions = false` survives a resume | pass, same and new app-server | `config.toml` only |
+| `effort` below `low` | fail: upstream 400 `unsupported_value` on `none` and `minimal` | `off` and `minimal` clamp to `low`; `low`…`max` sent as named, on every `turn/start`; never `ultra` |
+| `features.unbounded_connection_retries = false` | pass: 5 reconnects, the turn `failed` about 25 s after the first refused request | Retry counts left at their defaults; S6 reads "fails after about 25 s" |
+| `item/completed` after `turn/completed` | pass, also for the command `thread/backgroundTerminals/clean` kills (`failed`, exit 143) | Updates that turn's item by id |
+
+Corrections to the sections above:
+
+- `model_context_window` is a top-level key, not a `[model_providers.*]` one. One `config.toml` serves every model, so
+  the adapter sends it in the thread's `config`; the Codex worker verifies that first, and if it fails the top-level
+  key carries the smallest window of the menu's Codex rows.
+- An ask-the-user `agentMessage` (`delivery: "async"`) carries `phase: "final_answer"` and the turn goes on: a turn
+  settles on `turn/completed`, never on `phase`.
+- `thread/resume` emits a `deprecationNotice` (`excludeTurns`): logged, not an error.
+- Reasoning deltas were never seen on `gpt-6.2-sol`; their method names come from the schema only.
