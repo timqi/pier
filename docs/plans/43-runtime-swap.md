@@ -351,8 +351,9 @@ Lead run `8761sm6az6713erx`. Workers never edit this file; the lead does. Probe 
 | Verify, Claude | done 2026-12-21, `p1-verify/claude/RESULT.md`; the adapter's message reference is `p1-verify/claude/shapes.md` (14 live samples). See §Verified, Claude |
 | Verify 9 | after P2, on the built branch: it needs a real worker session on each runtime |
 | P1 | done: integrated at `9e768cf0` (8 commits, rebased from `runtime-swap-p1`), review clean after 2 rounds (goal `rgpxrbkgzxsjgp3h`). Contract: `src/agent/runtimes.ts` `RuntimeAdapter`, `AdapterLaunch`, `RuntimeContext`, `REGISTRY` |
-| P2 | running: `P2 claude adapter` (goal `kpw2vzazeg1mzwgs`, worktree `runtime-swap-claude`) and `P2 codex adapter` (goal `w0x0h888nxmsy159`, worktree `runtime-swap-codex`), 2 reviews each; prompts in `p1-verify/prompts/`. Each adds its file, tests and one `REGISTRY` line, and a live script under `/home/qiqi/.pier/workspace/scratch/p2-live/<runtime>/` |
-| After P2, before the review goal | lead: rebase + ff both, raise the `agent/` ceiling row, add the two modules to `docs/architecture.md`; one fix worker for P1 review 2's leftovers (`p1-verify/review2.md`: `listSessions` parses every prompt, IM pin list shows runtime rows, `docs/design/03-web-workbench.md` menu-row contract, clamp for built-in providers, relay `listen` rejection cached); then Verify 9 |
+| P2, Claude | integrated (`src/agent/claude.ts`, 799 lines; goal `kpw2vzazeg1mzwgs` review clean after 1 round); live proof 7 of 7 in `/home/qiqi/.pier/workspace/scratch/p2-live/claude/live.log`; result and review: `p1-verify/p2-claude-result.md`, `p1-verify/p2-claude-review.md`. Worktree `/home/qiqi/code/dev/pier/.git.runtime-swap-claude` |
+| P2, Codex | running: goal `w0x0h888nxmsy159`, worktree `/home/qiqi/code/dev/pier/.git.runtime-swap-codex`, 2 reviews |
+| After P2, before the review goal | lead: rebase + ff both, raise the `agent/` ceiling row, add the two modules to `docs/architecture.md`; one fix worker for P1 review 2's leftovers (`p1-verify/review2.md`: `listSessions` parses every prompt, IM pin list shows runtime rows, `docs/design/03-web-workbench.md` menu-row contract, clamp for built-in providers, relay `listen` rejection cached); then Verify 9. The fix worker also takes the Claude review's P2s (`dispose()` and `abort()` during startup, nested ternaries at 799/800 lines, `compactAt` fallback, `NaN` on a missing `pre_tokens`, replay split out of `claude.ts` as its own module) and one shared auto-title helper instead of a copy per adapter |
 | Review goal | not opened |
 
 ## Verified, Codex
@@ -408,3 +409,20 @@ Corrections to the sections above:
   otherwise, the provider's own `headers` winning), whichever the runtime presented.
 - C5 is enforced where a launch originates (only a task run's menu row sets `launch.runtime`; the chat pin refuses
   a runtime row); the factory's refusal of the main conversation is a backstop.
+
+## P2 limits, Claude (as built)
+
+- After a compaction the earlier turns do not replay: history opens with a plain system row saying so. `ChatTurn` has
+  no compaction shape and Pi's replay renders none.
+- `setCacheRetention` reaches the next CLI process only; `setModel` works within the session's provider only.
+- A steer cannot be recalled. On replay a steered turn's pre-steer tool activity is its own assistant turn.
+- The deadline kill finds tool processes through Linux `/proc`; elsewhere the failure is reported and tools may
+  outlive the CLI. It ran in hermetic tests only: live, `interrupt()` stopped the tool tree itself.
+- `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` is how auto-memory is off. `ANTHROPIC_DEFAULT_HAIKU_MODEL` is the `cheap` pin on
+  the provider, else the session's model.
+- With the compact window set, `getContextUsage` reports that window as `maxTokens`: the context window comes from
+  the catalog.
+- Install: 81 lockfile packages, about 346 MB with the optional linux-x64 binary (310 MB) and the unused peers.
+
+Open for the user, not decided by the build: text a user types goes to the CLI as typed, so `/clear`, `/model` and
+the like run as Claude Code's own commands, unseen by Pier.
