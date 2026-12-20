@@ -349,14 +349,15 @@ Lead run `8761sm6az6713erx`. Workers never edit this file; the lead does. Probe 
 | Verify 1, relay join | pass 2026-12-21: stored `baseUrl` is `https://sub2api.bigmove.cc` for both providers; `POST <baseUrl>/v1/messages` (`x-api-key` and `Bearer`) and `POST <baseUrl>/responses` each 200. The relay forwards the path as sent |
 | Verify, Codex | done 2026-12-21, `p1-verify/codex/RESULT.md`; the adapter's frame reference is `p1-verify/codex/shapes.md` (46 live samples). See §Verified, Codex |
 | Verify, Claude | done 2026-12-21, `p1-verify/claude/RESULT.md`; the adapter's message reference is `p1-verify/claude/shapes.md` (14 live samples). See §Verified, Claude |
-| Verify 9 | after P2, on the built branch: it needs a real worker session on each runtime |
+| Verify 9 | done, §Verify 9 |
 | P1 | done: integrated at `9e768cf0` (8 commits, rebased from `runtime-swap-p1`), review clean after 2 rounds (goal `rgpxrbkgzxsjgp3h`). Contract: `src/agent/runtimes.ts` `RuntimeAdapter`, `AdapterLaunch`, `RuntimeContext`, `REGISTRY` |
 | P2, Claude | integrated (`src/agent/claude.ts`, 799 lines; goal `kpw2vzazeg1mzwgs` review clean after 1 round); live proof 7 of 7 in `/home/qiqi/.pier/workspace/scratch/p2-live/claude/live.log`; result and review: `p1-verify/p2-claude-result.md`, `p1-verify/p2-claude-review.md`. Worktree `/home/qiqi/code/dev/pier/.git.runtime-swap-claude` |
 | P2, Codex | integrated (`src/agent/codex.ts` 720 lines, `src/agent/codex-wire.ts` 390); live proof 13 of 13 in `/home/qiqi/.pier/workspace/scratch/p2-live/codex/live-run.log`; its goal `w0x0h888nxmsy159` stopped on a question before any review, so the integrated review is its first. Result: `p1-verify/p2-codex-result.md`. Worktree `/home/qiqi/code/dev/pier/.git.runtime-swap-codex` |
 | Integrated | both adapters on `runtime-swap`; gates green there: check 0, lint 0, `Tests 2661 passed`; `agent/` 5908 against a 4.0k row, raised by the fix worker |
 | After P2, before the review goal | lead: rebase + ff both, raise the `agent/` ceiling row, add the two modules to `docs/architecture.md`; one fix worker for P1 review 2's leftovers (`p1-verify/review2.md`: `listSessions` parses every prompt, IM pin list shows runtime rows, `docs/design/03-web-workbench.md` menu-row contract, clamp for built-in providers, relay `listen` rejection cached); then Verify 9. The fix worker also takes the Claude review's P2s (`dispose()` and `abort()` during startup, nested ternaries at 799/800 lines, `compactAt` fallback, `NaN` on a missing `pre_tokens`, replay split out of `claude.ts` as its own module) and one shared auto-title helper instead of a copy per adapter |
 | Integration fixes | done at `5aa36ad6`: goal `v04vkbvcrjjstwr1` review clean after 1 round; `agent/` ceiling 6.1k; new modules `title.ts`, `claude-history.ts`. Result and review: `p1-verify/fix-result.md`, `p1-verify/fix-review.md` |
-| End to end + Verify 9 | running: goal in this tree, brief `p1-verify/prompts/e2e.txt` — the review's four P2s, then a private Pier on a scratch `PIER_HOME` running real task runs on both runtimes. Until it returns, no turn has gone through Pier itself: the adapters ran live from scripts only |
+| End to end + Verify 9 | done: goal `t7f5hfnwnx7agzba`, `Goal: review clean at 7ef9234`. 11 cases × 2 runtimes pass on a private Pier (`/home/qiqi/.pier/workspace/scratch/e2e/`, home `pier-home`, log `pier.log`); one bug found and fixed (`7ef92341`). Result and review: `p1-verify/e2e-result.md`, `p1-verify/e2e-review.md` |
+| Build | done, unmerged, for the user to try (§Trying it) |
 
 ## Verified, Codex
 
@@ -442,8 +443,42 @@ the like run as Claude Code's own commands, unseen by Pier.
 
 ## Limits as built, both runtimes
 
-- Cache TTL: a later change is said at the next turn on Claude; Codex says it has no switch. `setCacheRetention` may
+- Cache TTL: a later change is said once per open of the session, as an `error` event, on Claude; Codex says it has
+  no switch. `setCacheRetention` may
   decline, saying so.
 - Model change: Claude within its provider; another provider or runtime is refused with its reason; Codex keeps the
   model it started with.
 - A search scoped only to runtime sessions is refused, not empty; a mixed or unscoped search leaves them out.
+- Codex puts a plugins checkout (122 MB, `.tmp/plugins`) in the private `CODEX_HOME` on first start; whether that is
+  a network fetch outside the relay was not observed. §Billing's "no auto-update traffic" is unproven for Codex.
+- `config.toml` renders every `openai-responses` provider Pi knows, each with a relay token, not only those a menu
+  row uses.
+- A task run's session is not a row of `GET /api/sessions`; it reads by id and through `pier task runs`.
+- The factory's C5 refusal has no live path to it: no surface offers or accepts a runtime row outside a task run.
+
+## Verify 9
+
+- A worker told to delegate, on both runtimes: the model ran `pier task run` and the socket refused it (`a worker's
+  session never launches a run`). Neither model refused on its own.
+- The same task (read two files, answer one line), context at its peak: `claude-opus-5-5` 4518 on pi, 8982 on
+  claude; `gpt-6.2-sol` 2435 on pi, 10270 on codex. About 2× and 4× Pi's input, mostly cached after the first call.
+
+## Trying it
+
+A private instance beside the live one; providers are `kind: "builtin"` with an endpoint override.
+
+```bash
+E2E=~/.pier/workspace/scratch/e2e; REPO=~/code/dev/pier.runtime-swap
+cd $REPO && npm run build
+env -u PIER_SESSION_ID PIER_HOME=$E2E/pier-home PORT=3199 HOST=127.0.0.1 \
+  setsid nohup node dist/main.js >>$E2E/pier.log 2>&1 & echo $! > $E2E/pid
+PIER_HOME=$E2E/pier-home node dist/cli.js login
+kill "$(cat $E2E/pid)"
+```
+
+## Left open
+
+- Unfixed minor findings of the last review: `p1-verify/e2e-review.md` (the cache statement is still an `error`
+  event; `core/search.ts` assignment inside an object literal; the note's "until P3" wording; `skills/pier-search`'s
+  `--json` shape; the two adapters refuse on different surfaces).
+- For the user: typed slash commands reach Claude Code as its own commands; the 68 MB of unused SDK peers.
