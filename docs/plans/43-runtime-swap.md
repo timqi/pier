@@ -355,7 +355,8 @@ Lead run `8761sm6az6713erx`. Workers never edit this file; the lead does. Probe 
 | P2, Codex | integrated (`src/agent/codex.ts` 720 lines, `src/agent/codex-wire.ts` 390); live proof 13 of 13 in `/home/qiqi/.pier/workspace/scratch/p2-live/codex/live-run.log`; its goal `w0x0h888nxmsy159` stopped on a question before any review, so the integrated review is its first. Result: `p1-verify/p2-codex-result.md`. Worktree `/home/qiqi/code/dev/pier/.git.runtime-swap-codex` |
 | Integrated | both adapters on `runtime-swap`; gates green there: check 0, lint 0, `Tests 2661 passed`; `agent/` 5908 against a 4.0k row, raised by the fix worker |
 | After P2, before the review goal | lead: rebase + ff both, raise the `agent/` ceiling row, add the two modules to `docs/architecture.md`; one fix worker for P1 review 2's leftovers (`p1-verify/review2.md`: `listSessions` parses every prompt, IM pin list shows runtime rows, `docs/design/03-web-workbench.md` menu-row contract, clamp for built-in providers, relay `listen` rejection cached); then Verify 9. The fix worker also takes the Claude review's P2s (`dispose()` and `abort()` during startup, nested ternaries at 799/800 lines, `compactAt` fallback, `NaN` on a missing `pre_tokens`, replay split out of `claude.ts` as its own module) and one shared auto-title helper instead of a copy per adapter |
-| Review goal | fix worker + 3 reviews in this tree, brief in `p1-verify/prompts/fix.txt`; then Verify 9 |
+| Integration fixes | done at `5aa36ad6`: goal `v04vkbvcrjjstwr1` review clean after 1 round; `agent/` ceiling 6.1k; new modules `title.ts`, `claude-history.ts`. Result and review: `p1-verify/fix-result.md`, `p1-verify/fix-review.md` |
+| End to end + Verify 9 | running: goal in this tree, brief `p1-verify/prompts/e2e.txt` — the review's four P2s, then a private Pier on a scratch `PIER_HOME` running real task runs on both runtimes. Until it returns, no turn has gone through Pier itself: the adapters ran live from scripts only |
 
 ## Verified, Codex
 
@@ -408,7 +409,7 @@ Corrections to the sections above:
   config sync until P3.
 - The relay picks the upstream auth header from the provider's wire API (`x-api-key` for `anthropic-messages`, `Bearer`
   otherwise, the provider's own `headers` winning), whichever the runtime presented.
-- C5 is enforced where a launch originates (only a task run's menu row sets `launch.runtime`; the chat pin refuses
+- C5 is enforced where a launch originates (only a task run's menu row sets `launch.runtime`; neither chat pin list offers
   a runtime row); the factory's refusal of the main conversation is a backstop.
 
 ## P2 limits, Claude (as built)
@@ -438,3 +439,11 @@ the like run as Claude Code's own commands, unseen by Pier.
 - `thread/turns/list` is newest-first by default; the adapter sends `sortDirection: "asc"`. `thread/resume` emits the
   stored `thread/tokenUsage/updated` under an older turn id before its answer: only `turn/started` adopts a turn id.
 - Fake transport only, never live: a killed app-server, a steer losing the race, compaction, stderr redaction.
+
+## Limits as built, both runtimes
+
+- Cache TTL: a later change is said at the next turn on Claude; Codex says it has no switch. `setCacheRetention` may
+  decline, saying so.
+- Model change: Claude within its provider; another provider or runtime is refused with its reason; Codex keeps the
+  model it started with.
+- A search scoped only to runtime sessions is refused, not empty; a mixed or unscoped search leaves them out.
