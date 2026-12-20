@@ -1,7 +1,7 @@
 // Normative seam types of the conversation — Channel, AgentSession, its events,
 // the chain — THIS FILE is the system contract (docs/architecture.md documents
 // the rules around it). Changing a seam is a design decision, not a refactor;
-// keep it implementable over RPC (no Pi types may appear here).
+// keep it implementable over RPC (no runtime's types may appear here).
 
 /** A conversation is the unit of session routing. */
 export interface ConversationKey {
@@ -137,6 +137,8 @@ export interface RunModel {
   model?: ModelRef;
   thinking?: ThinkingLevel;
   tier?: ModelTier;
+  /** The harness the run's session ran on; absent is `pi`. */
+  runtime?: AgentRuntime;
 }
 
 export type SystemInputOrigin = {
@@ -537,7 +539,17 @@ export type ModelTier = (typeof MODEL_TIERS)[number];
 export const isModelTier = (v: unknown): v is ModelTier =>
   typeof v === "string" && (MODEL_TIERS as readonly string[]).includes(v);
 
-/** Core ↔ Pi seam. Must stay implementable over RPC later. */
+/** The harnesses a session runs on, fixed at its creation: Pi, Claude Code
+ *  (`claude`) or Codex (`codex`). Absent wherever a runtime is named is `pi`. */
+export const AGENT_RUNTIMES = ["pi", "claude", "codex"] as const;
+
+export type AgentRuntime = (typeof AGENT_RUNTIMES)[number];
+
+export const isAgentRuntime = (v: unknown): v is AgentRuntime =>
+  typeof v === "string" && (AGENT_RUNTIMES as readonly string[]).includes(v);
+
+/** Core ↔ runtime seam: one session on Pi, Claude Code or Codex. Must stay
+ *  implementable over RPC later. */
 export interface AgentSession {
   readonly id: string;
   readonly state: SessionState;
@@ -551,13 +563,15 @@ export interface AgentSession {
   /** Models with configured auth, selectable via setModel. */
   availableModels(): Promise<ModelRef[]>;
   availableThinkingLevels(): ThinkingLevel[];
+  /** Takes effect on the next turn. */
   setThinkingLevel(level: ThinkingLevel): void;
   /** Anthropic prompt-cache TTL for this session's requests: "long" = 1h
    * (interactive chat — turns arrive minutes apart), "short" = 5m (task runs —
    * requests arrive seconds apart, the 1h write premium never pays off).
-   * Read per request, so it may change after open; other providers ignore it. */
+   * Read per request, so it may change after open; other providers ignore it.
+   * A runtime that fixes the TTL when its process starts makes this a no-op. */
   setCacheRetention(retention: "short" | "long"): void;
-  /** The skills Pi loaded for this session: exactly what `/skill:<name>` expands. */
+  /** The skills this session loaded: exactly what `/skill:<name>` expands. */
   skills(): { name: string; description: string }[];
   /** Pending queue as-is, for snapshotting a session into a fresh client. */
   pendingQueue(): Promise<{ steering: string[]; followUp: string[] }>;
@@ -614,6 +628,8 @@ export interface AgentLaunchOptions {
   phase?: LeadPhase;
   /** Instruction files loaded after the cwd's own, absolute paths; a missing one is skipped. */
   contextFiles?: string[];
+  /** The harness the session runs on, fixed for its life; absent is `pi`. */
+  runtime?: AgentRuntime;
 }
 
 /** A session's system prompt as its transcript replays it — the text Pi puts
@@ -645,6 +661,8 @@ export interface SessionSummary {
    *  survives a restart and counts turns this process never saw. Absent only
    *  from a summary that did not come from a listing. */
   modified?: number;
+  /** The harness the session runs on; absent is `pi`. */
+  runtime?: AgentRuntime;
 }
 
 /** Where a search looks, every field ANDed. */
