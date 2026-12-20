@@ -133,6 +133,7 @@ interface Setup {
   /** The CLI's transcript has the session already: `resume` rather than a fresh id. */
   exists?: boolean;
   history?: Msg[];
+  title?: (first: string, reply: string) => Promise<string>;
 }
 
 function harness(setup: Setup = {}) {
@@ -156,7 +157,7 @@ function harness(setup: Setup = {}) {
     models: async () => [MODEL, { provider: "anthropic", id: "claude-haiku-5" }],
     modelInfo: async () => ({ contextWindow: 1_000_000, ...(setup.capability ? { capability: setup.capability } : {}) }),
     cheapModel: () => ({ provider: "anthropic", id: "claude-haiku-5" }),
-    suggestTitle: () => undefined,
+    suggestTitle: () => setup.title,
   };
   const wires: FakeWire[] = [];
   const procs: FakeProc[] = [];
@@ -595,6 +596,22 @@ describe("claude adapter", () => {
     await until(() => events.slice(since).some((e) => e.type === "state" && e.state === "idle"));
     expect(events.slice(since).map((e) => e.type)).toEqual(["state", "turn-start", "text-start", "turn-end", "state"]);
     expect(h.states()).toEqual(["x:settled"]);
+  });
+
+  it("drops <say> tags from the answer and titles the session from it", async () => {
+    const asked: string[][] = [];
+    const h = harness({ title: async (first, reply) => (asked.push([first, reply]), "Greeting") });
+    const { session, events } = await h.open();
+    const done = session.prompt("say hi");
+    await until(() => h.wires[0]?.sent.length === 1);
+    h.wires[0]!.emit(...answer([h.wires[0]!.sent[0]!.uuid!], "<say>hi</say>"));
+    await done;
+    await until(() => events.some((e) => e.type === "renamed"));
+    expect(events.find((e) => e.type === "turn-end")).toMatchObject({ text: "hi" });
+    expect(asked).toEqual([["say hi", "hi"]]);
+    expect(h.store.getSession(SID)!.title).toBe("Greeting");
+    const history = toRuntimeTurns([{ type: "assistant", uuid: "a", parent_tool_use_id: null, message: { id: "m", content: [{ type: "text", text: "<say>hi</say>" }] } }] as unknown as SessionMessage[]);
+    expect(history.map((t) => t.turn.text)).toEqual(["hi"]);
   });
 });
 

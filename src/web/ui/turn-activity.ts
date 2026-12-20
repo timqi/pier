@@ -8,7 +8,7 @@ import { icon } from "./icons.js";
 import { getJson } from "./api.js";
 import type { ChatDeps } from "./chat.js";
 import { detailsRow, h, STREAM_PAINT_MS } from "./dom.js";
-import { MAX_STEP_OUTPUT } from "../../core/types.js";
+import { capStepOutput } from "../../core/types.js";
 import type { ActivityStep, BackgroundRun, RunModel } from "../../core/types.js";
 
 /** Handed over at init rather than imported: chat.ts imports this module, and
@@ -647,7 +647,7 @@ export function activityToolEnd(id: string, isError: boolean, output: string): v
 function endTool(row: ToolRow, isError: boolean, output: string): void {
   toolState(row, isError ? "failed" : "succeeded");
   if (!output) return;
-  row.outputPre.textContent = output.length > MAX_STEP_OUTPUT ? output.slice(0, MAX_STEP_OUTPUT) + "…" : output;
+  row.outputPre.textContent = capStepOutput(output);
   row.outputPre.classList.remove("hidden");
 }
 

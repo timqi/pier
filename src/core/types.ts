@@ -455,6 +455,10 @@ export type WorkspaceEvent =
  *  payload, and the bytes past this point were downloaded to be sliced off. */
 export const MAX_STEP_OUTPUT = 8_000;
 
+/** A tool result as a surface or a replay keeps it: past `MAX_STEP_OUTPUT`, cut and marked. */
+export const capStepOutput = (output: string): string =>
+  output.length > MAX_STEP_OUTPUT ? `${output.slice(0, MAX_STEP_OUTPUT)}…` : output;
+
 /** How much of a message becomes a title, wherever one is derived: the listing
  *  reading a transcript (agent/listing.ts), the title model's answer
  *  (agent/pi.ts), the fill at first prompt (web/). */

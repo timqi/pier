@@ -327,6 +327,26 @@ describe("CodexSession turns", () => {
     expect(session.contextUsage).toEqual({ tokens: 8598, contextWindow: 258_400, compactAt: 258_400 });
   });
 
+  it("drops <say> tags from the answer and replays it the same, and titles the session from it", async () => {
+    const { open, runtime, store } = setup();
+    const asked: string[][] = [];
+    (runtime as unknown as { ctx: RuntimeContext }).ctx.suggestTitle = () => async (first, reply) => (asked.push([first, reply]), "Note");
+    const { session, events, fake } = await open();
+    const done = session.prompt("read the note");
+    await tick();
+    fake.play([...userMessage("in-1", "read the note"), ...finalAnswer("<say>hello</say>"), completed()]);
+    await done;
+    await tick();
+    expect(events.find((e) => e.type === "turn-end")).toMatchObject({ text: "hello" });
+    expect(asked).toEqual([["read the note", "hello"]]);
+    expect(events).toContainEqual({ type: "renamed", title: "Note" });
+    expect(store.getSession("sess-1")!.title).toBe("Note");
+    const items = [...userMessage("in-1", "read the note"), ...finalAnswer("<say>hello</say>")].filter((f) => f.method === "item/completed").map((f) => item(f));
+    fake.history = [{ id: TURN, clientTurnId: null, items, itemsView: "full", status: "completed", error: null, startedAt: 1, completedAt: 2, durationMs: 1 }];
+    const history = await runtime.readHistory(store.getSession("sess-1")!);
+    expect(history.map((t) => t.text)).toEqual(["read the note", "hello"]);
+  });
+
   it("does not end a turn on an ask-the-user message, and renders it as assistant text", async () => {
     const { open } = setup();
     const { session, events, fake } = await open();

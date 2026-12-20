@@ -4,7 +4,7 @@
 // runtime's own transcript (docs/plans/43-runtime-swap.md §Inputs, receipts, queue).
 
 import { randomUUID } from "node:crypto";
-import type { ChatTurn, SystemInputOrigin } from "../core/types.js";
+import type { ChatTurn, SessionEventPayload, SystemInputOrigin } from "../core/types.js";
 import type { RuntimeInputRow, RuntimeStore } from "./runtime-store.js";
 
 export interface Input {
@@ -64,11 +64,16 @@ export class Receipts {
     return { inputId, text: [...seeds, ...inputs].map((input) => input.text).join("\n\n") };
   }
 
-  /** The runtime echoed the message: it is in the transcript from here on. */
-  confirm(inputId: string): void {
+  /** The runtime echoed the message: it is in the transcript from here on.
+   *  Returns what the stream shows of it, the inputs it carried. */
+  confirm(inputId: string): SessionEventPayload[] {
     this.unconfirmed.delete(inputId);
     this.delivered(inputId);
-    for (const row of this.batch(inputId)) this.store.moveInput(this.sessionId, row.inputId, "confirmed", ["handed"]);
+    const rows = this.batch(inputId);
+    for (const row of rows) this.store.moveInput(this.sessionId, row.inputId, "confirmed", ["handed"]);
+    return rows.map((row) => row.origin
+      ? { type: "system-input", text: row.text, origin: row.origin, at: row.at }
+      : { type: "user-message", text: row.text });
   }
 
   /** Its turn ended; `tokens` is the context then, which only the live stream says. */

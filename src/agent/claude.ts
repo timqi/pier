@@ -24,7 +24,7 @@ import {
   type SessionStoreEntry,
 } from "@anthropic-ai/claude-agent-sdk";
 import {
-  MAX_STEP_OUTPUT,
+  capStepOutput,
   THINKING_LEVELS,
   type ActivityStep,
   type AgentSession,
@@ -37,6 +37,7 @@ import {
   type ThinkingLevel,
 } from "../core/types.js";
 import { logger, type Logger } from "../log.js";
+import { retryNotice, unsay } from "./events.js";
 import { expandSkillCommand } from "./prompt.js";
 import { mergeHistory, Receipts, type Input, type RuntimeTurn } from "./receipts.js";
 import type { RuntimeSessionRow } from "./runtime-store.js";
@@ -49,6 +50,7 @@ import {
   type RuntimeAdapter,
   type RuntimeContext,
 } from "./runtimes.js";
+import { AutoTitle, titledRow } from "./title.js";
 
 /** Leaves Bash, Edit, Monitor, NotebookEdit, Read, ReportFindings, ToolSearch,
  *  WebFetch, WebSearch, Write: delegation, scheduling and worktrees are Pier's. */
@@ -206,7 +208,7 @@ export function toRuntimeTurns(messages: readonly SessionMessage[]): RuntimeTurn
 
   const closeGroup = (): void => {
     if (group && !group.tools && group.text) {
-      candidate = { role: "assistant", text: group.text, ...(steps.length ? { steps } : {}) };
+      candidate = { role: "assistant", text: unsay(group.text), ...(steps.length ? { steps } : {}) };
       out.push({ turn: candidate });
       steps = [];
     }
@@ -245,10 +247,10 @@ export function toRuntimeTurns(messages: readonly SessionMessage[]): RuntimeTurn
       for (const block of blocksOf(m)) {
         if (block.type === "thinking" && block.thinking) steps.push({ kind: "thinking", text: block.thinking });
         else if (block.type === "text" && block.text) {
-          if (g.tools) steps.push({ kind: "progress", text: block.text });
+          if (g.tools) steps.push({ kind: "progress", text: unsay(block.text) });
           else g.text += block.text;
         } else if (block.type === "tool_use") {
-          if (g.text && !g.tools) steps.push({ kind: "progress", text: g.text });
+          if (g.text && !g.tools) steps.push({ kind: "progress", text: unsay(g.text) });
           g.tools = true;
           const step: ActivityStep = { kind: "tool", id: block.id, toolName: block.name ?? "", args: block.input };
           steps.push(step);
@@ -264,8 +266,7 @@ export function toRuntimeTurns(messages: readonly SessionMessage[]): RuntimeTurn
       for (const block of blocks) {
         const step = block.type === "tool_result" ? tools.get(block.tool_use_id ?? "") : undefined;
         if (!step) continue;
-        const output = resultText(block.content);
-        step.output = output.length > MAX_STEP_OUTPUT ? `${output.slice(0, MAX_STEP_OUTPUT)}…` : output;
+        step.output = capStepOutput(resultText(block.content));
         step.isError = block.is_error ?? false;
         step.done = true;
       }
@@ -347,7 +348,7 @@ class ClaudeSession implements AgentSession {
   /** Messages are handled in order, a `result` waiting on the context read. */
   private work: Promise<void> = Promise.resolve();
   private disposed = false;
-  private titleDecided = false;
+  private readonly title: AutoTitle;
   private retrying = false;
 
   constructor(
@@ -361,6 +362,7 @@ class ClaudeSession implements AgentSession {
     this.receipts = new Receipts(ctx.store, row.id, Date.now, deps.newId);
     this.store = readOnlyStore(ctx.home, deps.log);
     this.thinking = clampThinking(row.thinking ?? DEFAULT_THINKING, info?.capability);
+    this.title = new AutoTitle(() => ctx.suggestTitle());
     opened.add(this);
   }
 
@@ -786,14 +788,10 @@ class ClaudeSession implements AgentSession {
   /** The input entered the model's context: confirmed, shown as the inputs it carried. */
   private echo(uuid: string): void {
     if (!this.waiting.has(uuid)) return; // the CLI's own rows (a local command's output) are no input of Pier's
-    this.receipts.confirm(uuid);
+    const shown = this.receipts.confirm(uuid);
     this.open();
     this.emit({ type: "turn-start" });
-    for (const row of this.ctx.store.batch(this.row.id, uuid)) {
-      this.emit(row.origin
-        ? { type: "system-input", text: row.text, origin: row.origin, at: row.at }
-        : { type: "user-message", text: row.text });
-    }
+    for (const e of shown) this.emit(e);
   }
 
   private system(m: Loose): void {
@@ -807,7 +805,7 @@ class ClaudeSession implements AgentSession {
     } else if (m.subtype === "api_retry" && !this.retrying) {
       // The CLI's backoff is otherwise silent: a slow retry reads as a hung reply.
       this.retrying = true;
-      this.report(`model request failed (${String(m.error_status ?? m.error ?? "unknown error")}) — retrying`);
+      this.report(retryNotice(String(m.error_status ?? m.error ?? "unknown error")));
     }
   }
 
@@ -819,8 +817,8 @@ class ClaudeSession implements AgentSession {
     const ids = (Array.isArray(m.user_message_uuids) ? m.user_message_uuids as string[] : []).filter((id) => this.waiting.has(id));
     const tokens = await this.readUsage(child);
     const final = turn.groups.at(-1);
-    const answered = final && !final.tools ? final.text : "";
-    const earlier = turn.groups.slice(0, final && !final.tools ? -1 : undefined).map((g) => g.text).filter(Boolean).join("\n");
+    const answered = unsay(final && !final.tools ? final.text : "");
+    const earlier = turn.groups.slice(0, final && !final.tools ? -1 : undefined).map((g) => unsay(g.text)).filter(Boolean).join("\n");
     const aborted = typeof m.terminal_reason === "string" && m.terminal_reason.startsWith("aborted");
     const failure = turn.error ?? (m.is_error === true && !aborted
       ? (Array.isArray(m.errors) && m.errors.length ? (m.errors as string[]).join("; ") : String(m.result ?? m.subtype))
@@ -842,7 +840,7 @@ class ClaudeSession implements AgentSession {
       this.waiting.get(id)!.settle();
       this.waiting.delete(id);
     }
-    if (!failure && answered) this.autoTitle(answered);
+    if (!failure) this.title.offer(answered, titledRow(this.ctx.store, this.id, () => !this.disposed, (e) => this.emit(e)));
     // Stopped: what was queued behind the turn waits for the next prompt, recallable meanwhile.
     if (!this.waiting.size && (aborted || !this.flushFollowUps())) this.toIdle();
   }
@@ -860,24 +858,6 @@ class ClaudeSession implements AgentSession {
     }
   }
 
-  private autoTitle(reply: string): void {
-    if (this.titleDecided) return;
-    const suggest = this.ctx.suggestTitle();
-    if (!suggest) return; // off is not decided: switched on later, the next turn still counts
-    this.titleDecided = true;
-    if (this.row.title || this.row.name) return;
-    const typed = this.ctx.store.inputs(this.row.id, ["settled"]).filter((row) => !row.origin);
-    if (typed.length !== 1) return;
-    suggest(typed[0]!.text, reply).then(
-      (title) => {
-        if (this.disposed) return;
-        this.row = { ...this.row, title };
-        this.ctx.store.updateSession(this.row.id, { title });
-        this.emit({ type: "renamed", title });
-      },
-      (err: unknown) => this.report(`session title: ${message(err)} — the first message stays the title`),
-    );
-  }
 
   // --- plumbing -------------------------------------------------------------
 

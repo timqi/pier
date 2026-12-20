@@ -29,6 +29,7 @@ import type { PiAgentFactory } from "./pi.js";
 import { assembleSystemPrompt, type SkillEntry } from "./prompt.js";
 import { Relay } from "./relay.js";
 import { RuntimeStore, type ForeignRuntime, type RuntimeSessionRow } from "./runtime-store.js";
+import type { TitleSuggester } from "./title.js";
 import { runtimeRefusal, RUNTIME_API, type ModelCapability, type WebAuth } from "./types.js";
 
 const log = logger("runtimes");
@@ -88,7 +89,7 @@ export interface RuntimeContext {
   cheapModel(provider: string): ModelRef | undefined;
   /** Pi's title suggestion from the first message and reply, read per turn;
    *  undefined while auto-titling is off. */
-  suggestTitle(): ((first: string, reply: string) => Promise<string>) | undefined;
+  suggestTitle(): TitleSuggester | undefined;
 }
 
 type AdapterModule = { adapter: (ctx: RuntimeContext) => RuntimeAdapter };

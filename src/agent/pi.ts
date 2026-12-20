@@ -58,6 +58,7 @@ import {
   besideCalls,
   hasToolCalls,
   lastAssistant,
+  retryNotice,
   textOf,
   toChatTurns,
   toSessionEvents,
@@ -70,6 +71,7 @@ import { IndexedListing, type SessionListing, type SessionRecord } from "./listi
 import type { CredentialStore, ProviderCredential } from "./credentials.js";
 import { curateModels, pinFirst } from "./models.js";
 import { replaySystemPrompt, type PiSystemMessage } from "./system-prompt.js";
+import { AutoTitle, type Titled, type TitleSuggester } from "./title.js";
 
 const log = logger("agent");
 
@@ -201,13 +203,15 @@ export class PiSession implements AgentSession {
      *  window it covers, and every surface would keep the old one. */
     private readonly wrote: () => void = () => {},
     private readonly retention: CacheRetentionBox = { value: "long" },
-    /** Read per turn: switching auto-titling on takes effect without a restart. */
-    private readonly suggestTitle: () => ((first: string, reply: string) => Promise<string>) | undefined = () => undefined,
+    suggestTitle: () => TitleSuggester | undefined = () => undefined,
     /** Auto-compaction triggers once the context passes this many tokens. */
     private readonly cap?: number,
   ) {
+    this.title = new AutoTitle(suggestTitle);
     this.applyCap();
   }
+
+  private readonly title: AutoTitle;
 
   /** A turn started after Pi's dispose runs for real and lands nowhere — no
    *  transcript, no event, a promise that resolves. Refusing makes it a failure (§5). */
@@ -480,8 +484,7 @@ export class PiSession implements AgentSession {
         if (text.trim()) earlier.push(text);
       }
       if (piEvent.type === "agent_end") {
-        // Pi's backoff is otherwise silent: a timed-out request reads as a hung reply (§5).
-        if (piEvent.willRetry && !retryPending) fn({ type: "error", message: `model request failed (${lastAssistant(piEvent.messages)?.errorMessage || "unknown error"}) — retrying` });
+        if (piEvent.willRetry && !retryPending) fn({ type: "error", message: retryNotice(lastAssistant(piEvent.messages)?.errorMessage || "unknown error") });
         retryPending = piEvent.willRetry === true;
       }
       if (piEvent.type === "agent_settled" && retryPending) {
@@ -492,38 +495,27 @@ export class PiSession implements AgentSession {
       if (piEvent.type === "message_start" && this.shownEarly.has(piEvent.message?.details as object)) return;
       for (const payload of toSessionEvents(piEvent, this.pi.isStreaming)) {
         fn(payload.type === "turn-end" ? ended(payload) : payload);
-        if (payload.type === "turn-end" && !payload.error) this.autoTitle(payload.text, fn);
+        if (payload.type === "turn-end" && !payload.error) this.title.offer(payload.text, this.titled(fn));
       }
     });
     return () => { this.listeners.delete(fn); unsubscribe(); };
   }
 
-  /** Several subscribers see every turn-end; this is what makes the request one. */
-  private titleDecided = false;
-
-  /** A failure is announced too: a title that silently stayed the prompt looks
-   *  like the setting did nothing (§5). */
-  private autoTitle(reply: string, fn: (e: SessionEventPayload) => void): void {
-    if (this.titleDecided) return;
-    const suggest = this.suggestTitle();
-    if (!suggest) return; // off is not decided: switched on later, the next turn still counts
-    this.titleDecided = true;
-    if (this.pi.sessionManager.getSessionName()) return;
-    const users = (this.pi.messages as PiMessage[]).filter((m) => m.role === "user");
-    const first = users.length === 1 ? textOf(users[0]?.content) : "";
-    if (!first.trim()) return;
-    void suggest(first, reply).then(
-      (title) => {
-        if (this.disposed) return;
+  private titled(fn: (e: SessionEventPayload) => void): Titled {
+    return {
+      id: this.pi.sessionId,
+      named: () => !!this.pi.sessionManager.getSessionName(),
+      onlyTyped: () => {
+        const users = (this.pi.messages as PiMessage[]).filter((m) => m.role === "user");
+        return users.length === 1 ? textOf(users[0]?.content) : undefined;
+      },
+      open: () => !this.disposed,
+      rename: (title) => {
         this.pi.sessionManager.appendSessionInfo(title);
         this.wrote();
-        fn({ type: "renamed", title });
       },
-      (err: unknown) => {
-        log.warn(`session ${this.pi.sessionId} could not be titled`, err);
-        fn({ type: "error", message: `session title: ${err instanceof Error ? err.message : String(err)} — the first message stays the title` });
-      },
-    );
+      emit: fn,
+    };
   }
 
   private lastTurnMeta(): TurnMeta | undefined {
@@ -788,7 +780,7 @@ export class PiAgentFactory implements AgentFactory, ProviderManager, WebAuth {
   }
 
   /** The title model's suggestion, read per turn; undefined while auto-titling is off. */
-  titleSuggester(): ((first: string, reply: string) => Promise<string>) | undefined {
+  titleSuggester(): TitleSuggester | undefined {
     const model = this.titleModel();
     return model && ((first, reply) => this.suggestTitle(model, first, reply));
   }

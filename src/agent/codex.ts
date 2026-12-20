@@ -4,7 +4,7 @@
 // (docs/plans/43-runtime-swap.md §Inputs, receipts, queue; §History and events).
 
 import {
-  MAX_STEP_OUTPUT,
+  capStepOutput,
   THINKING_LEVELS,
   type ActivityStep,
   type AgentSession,
@@ -21,10 +21,12 @@ import {
   AppServer, isObj, readItem, readThreadId, readTokenUsage, readTurn, readTurnId, readTurnsPage, RpcError, spawnAppServer,
   startAppServer, type Item, type Obj, type Spawn, type ThreadOwner, type Turn,
 } from "./codex-wire.js";
+import { retryNotice, unsay } from "./events.js";
 import { expandSkillCommand } from "./prompt.js";
 import { mergeHistory, Receipts, type Handed, type Input, type RuntimeTurn } from "./receipts.js";
 import type { RuntimeSessionRow } from "./runtime-store.js";
 import { clampThinking, modelChangeRefusal, rewindRefusal, type AdapterLaunch, type RuntimeAdapter, type RuntimeContext } from "./runtimes.js";
+import { AutoTitle, titledRow } from "./title.js";
 import type { ModelCapability } from "./types.js";
 
 const log = logger("codex");
@@ -37,8 +39,6 @@ const RECENT_TURNS = 8;
 const STEER_RACE = /no active turn|expected active turn id/;
 
 // ---- Items → Pier --------------------------------------------------------------
-
-const capped = (s: string): string => (s.length > MAX_STEP_OUTPUT ? `${s.slice(0, MAX_STEP_OUTPUT)}…` : s);
 
 type ToolItem = Exclude<Item, { type: "userMessage" | "agentMessage" | "reasoning" | "contextCompaction" }>;
 
@@ -69,13 +69,18 @@ type AgentItem = Extract<Item, { type: "agentMessage" }>;
 
 /** The turn's answer: its last final answer that is not an ask-the-user
  *  message (`delivery: "async"`, which carries `final_answer` while the turn
- *  goes on), else a closing message no tool followed. */
-function answerOf(items: readonly Item[]): { final?: AgentItem; earlier: string[] } {
+ *  goes on), else a closing message no tool followed. `<say>` tags are
+ *  dropped from both, as Pi drops them (events.ts `unsay`). */
+function answerOf(items: readonly Item[]): { final?: AgentItem; text: string; earlier: string[] } {
   const messages = items.filter((i): i is AgentItem => i.type === "agentMessage");
   let final = messages.filter((m) => m.phase === "final_answer" && m.delivery !== "async").at(-1);
   const last = items.filter((i) => i.type === "agentMessage" || isTool(i)).at(-1);
   if (!final && last?.type === "agentMessage" && last.delivery !== "async") final = last;
-  return { ...(final ? { final } : {}), earlier: messages.filter((m) => m !== final && m.text).map((m) => m.text) };
+  return {
+    ...(final ? { final } : {}),
+    text: unsay(final?.text ?? ""),
+    earlier: messages.filter((m) => m !== final && m.text).map((m) => unsay(m.text)),
+  };
 }
 
 /** The read API's turns as Pier's, one family with the live stream: a user
@@ -84,7 +89,7 @@ function answerOf(items: readonly Item[]): { final?: AgentItem; earlier: string[
 export function toRuntimeTurns(turns: readonly Turn[]): RuntimeTurn[] {
   const out: RuntimeTurn[] = [];
   for (const turn of turns) {
-    const { final } = answerOf(turn.items);
+    const { final, text } = answerOf(turn.items);
     let steps: ActivityStep[] = [];
     const reply = (text: string, extra: Partial<ChatTurn> = {}): void => {
       out.push({ turn: { role: "assistant", text, ...(steps.length ? { steps } : {}), ...extra } });
@@ -98,17 +103,17 @@ export function toRuntimeTurns(turns: readonly Turn[]): RuntimeTurn[] {
         });
       } else if (item.type === "agentMessage") {
         if (item === final || !item.text) continue;
-        if (item.delivery === "async") reply(item.text);
-        else steps.push({ kind: "progress", text: item.text });
+        if (item.delivery === "async") reply(unsay(item.text));
+        else steps.push({ kind: "progress", text: unsay(item.text) });
       } else if (item.type === "reasoning") {
         if (item.text) steps.push({ kind: "thinking", text: item.text });
       } else if (isTool(item)) {
         const { isError, output, done } = toolEnd(item);
-        steps.push({ kind: "tool", id: item.id, ...toolStart(item), output: capped(output), isError, ...(done ? { done } : {}) });
+        steps.push({ kind: "tool", id: item.id, ...toolStart(item), output: capStepOutput(output), isError, ...(done ? { done } : {}) });
       }
     }
-    if (turn.status === "failed") reply(final?.text ?? "", { error: turn.error?.message ?? "the codex turn failed" });
-    else if (final) reply(final.text);
+    if (turn.status === "failed") reply(text, { error: turn.error?.message ?? "the codex turn failed" });
+    else if (final) reply(text);
     else if (steps.length) reply("");
   }
   return out;
@@ -178,7 +183,7 @@ export class CodexSession implements AgentSession {
   private compaction?: { before: number | null; after?: number };
   private thinking: ThinkingLevel;
   private capability?: ModelCapability;
-  private titleDecided = false;
+  private readonly title: AutoTitle;
   private disposed = false;
   private readonly owner: ThreadOwner = {
     notify: (method, params) => this.notify(method, params),
@@ -195,6 +200,7 @@ export class CodexSession implements AgentSession {
   ) {
     this.receipts = new Receipts(ctx.store, row.id, now, newId);
     this.thinking = clampThinking(row.thinking ?? "medium");
+    this.title = new AutoTitle(() => ctx.suggestTitle());
   }
 
   get id(): string {
@@ -605,11 +611,9 @@ export class CodexSession implements AgentSession {
       return;
     }
     this.handedHere.delete(item.clientId);
-    this.receipts.confirm(item.clientId);
+    const shown = this.receipts.confirm(item.clientId);
     this.emit({ type: "turn-start" });
-    for (const row of this.ctx.store.batch(this.id, item.clientId)) {
-      this.emit(row.origin ? { type: "system-input", text: row.text, origin: row.origin, at: row.at } : { type: "user-message", text: row.text });
-    }
+    for (const e of shown) this.emit(e);
   }
 
   private delta(turn: LiveTurn, params: Obj, kind: "text" | "thinking"): void {
@@ -667,24 +671,24 @@ export class CodexSession implements AgentSession {
     }
     if (turn.retrying) return;
     turn.retrying = true;
-    this.emit({ type: "error", message: `model request failed (${error}) — retrying` });
+    this.emit({ type: "error", message: retryNotice(error) });
   }
 
   private complete(turn: LiveTurn, ended: Turn): void {
     if (turn.ended) return;
     // The live answer carries only the final message: the items came one by one.
     for (const item of ended.items) if (!turn.items.has(item.id)) turn.items.set(item.id, item);
-    const { final, earlier } = answerOf([...turn.items.values()]);
+    const { final, text, earlier } = answerOf([...turn.items.values()]);
     const more = earlier.length ? { earlier: earlier.join("\n") } : {};
     if (ended.status === "failed") {
       const error = ended.error?.message ?? turn.error ?? "the codex turn failed";
-      this.end(turn, { type: "turn-end", text: final?.text ?? "", error, ...more }, error);
-    } else if (ended.status === "interrupted") {
-      const cut = [...turn.streamed.values()].at(-1) ?? "";
-      this.end(turn, { type: "turn-end", text: final?.text ?? cut, partial: true, ...more });
+      this.end(turn, { type: "turn-end", text, error, ...more }, error);
     } else {
-      this.end(turn, { type: "turn-end", text: final?.text ?? "", ...more });
-      if (final?.text) this.autoTitle(final.text);
+      const partial = ended.status === "interrupted";
+      // Cut short, the answer is what had streamed.
+      const answer = partial && !final ? unsay([...turn.streamed.values()].at(-1) ?? "") : text;
+      this.end(turn, { type: "turn-end", text: answer, ...(partial ? { partial } : {}), ...more });
+      this.title.offer(answer, titledRow(this.ctx.store, this.id, () => !this.disposed, (e) => this.emit(e)));
     }
     // Held follow-ups go as one message once a turn completes; after an abort
     // they stay, and after a failure they are offered back to the queue's reader.
@@ -764,28 +768,6 @@ export class CodexSession implements AgentSession {
     } catch (err) {
       this.emit({ type: "error", message: `codex could not stop this session's background commands: ${message(err)}` });
     }
-  }
-
-  private autoTitle(reply: string): void {
-    if (this.titleDecided) return;
-    const suggest = this.ctx.suggestTitle();
-    if (!suggest) return;
-    this.titleDecided = true;
-    const row = this.ctx.store.getSession(this.id);
-    if (row?.title || row?.name) return;
-    const first = this.ctx.store.inputs(this.id).find((r) => !r.origin && r.state === "settled")?.text;
-    if (!first?.trim()) return;
-    void suggest(first, reply).then(
-      (title) => {
-        if (this.disposed) return;
-        this.ctx.store.updateSession(this.id, { title });
-        this.emit({ type: "renamed", title });
-      },
-      (err: unknown) => {
-        log.warn(`session ${this.id} could not be titled`, err);
-        this.emit({ type: "error", message: `session title: ${message(err)} — the first message stays the title` });
-      },
-    );
   }
 }
 

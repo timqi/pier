@@ -4,7 +4,7 @@
 
 import { isOpenItemsSnapshot } from "../core/open-items.js";
 import { logger } from "../log.js";
-import { isChatCommand, isModelTier, isThinkingLevel, MAX_STEP_OUTPUT } from "../core/types.js";
+import { capStepOutput, isChatCommand, isModelTier, isThinkingLevel } from "../core/types.js";
 import type {
   ActivityStep,
   ChatTurn,
@@ -86,8 +86,13 @@ export const saidBeside = (text: string): { said: string; work: string } => ({
   work: text.replace(SAY, "").trim(),
 });
 
-/** A reply that dispatched nothing is all said: its `<say>` tags are dropped, their text kept. */
-const unsay = (text: string): string => text.replace(/<\/?say>/gi, "");
+/** A reply that dispatched nothing is all said: its `<say>` tags are dropped,
+ *  their text kept — on every runtime, whose answers follow the same contract. */
+export const unsay = (text: string): string => text.replace(/<\/?say>/gi, "");
+
+/** Said once per backoff on every runtime: a retry is otherwise silent, and a
+ *  slow one reads as a hung reply (§5). */
+export const retryNotice = (reason: string): string => `model request failed (${reason}) — retrying`;
 
 /** The text a tool-calling message wrote beside its calls: a dispatch's work, any other's all of it. */
 export const besideCalls = (m: PiMessage, results: readonly PiMessage[] | undefined): string =>
@@ -267,7 +272,7 @@ export function toChatTurns(messages: PiMessage[]): ChatTurn[] {
       if (step) {
         // Capped here: a long session's tool results are megabytes nobody sees.
         const output = textOf(m.content);
-        step.output = output.length > MAX_STEP_OUTPUT ? output.slice(0, MAX_STEP_OUTPUT) + "…" : output;
+        step.output = capStepOutput(output);
         step.isError = m.isError ?? false;
         step.done = true;
         pendingTools.delete(m.toolCallId ?? "");
