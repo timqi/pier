@@ -338,3 +338,17 @@ not in `pier search` until P3, prompt inspector shows Pier's part only.
 From the SDK's types and Codex's generated bindings only, none of it in this build's path except the first:
 `spawnClaudeCodeProcess` (the process group of §Inputs), `forkSession` + `resumeSessionAt` and `thread/fork`
 (rewind, P3), the env blanking rule (avibe's source).
+
+## Build state
+
+Lead run `8761sm6az6713erx`. Workers never edit this file; the lead does. Probe scripts and logs:
+`/home/qiqi/.pier/workspace/scratch/p1-verify/`.
+
+| Step | State |
+|---|---|
+| Verify 1, relay join | pass 2026-12-21: stored `baseUrl` is `https://sub2api.bigmove.cc` for both providers; `POST <baseUrl>/v1/messages` (`x-api-key` and `Bearer`) and `POST <baseUrl>/responses` each 200. The relay forwards the path as sent |
+| Verify 2–8 | running: worker `verify claude`, worker `verify codex`, results to `p1-verify/claude.md` and `p1-verify/codex.md` |
+| Verify 9 | after P2, on the built branch: it needs a real worker session on each runtime |
+| P1 | worker in worktree `runtime-swap-p1` |
+| P2 | two workers, `runtime-swap-claude` and `runtime-swap-codex`, off the integrated P1 |
+| Review goal | not opened |
