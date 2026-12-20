@@ -13,6 +13,7 @@ import { CredentialStore } from "./agent/credentials.js";
 import { IndexedListing } from "./agent/listing.js";
 import { PiPackageStore } from "./agent/packages.js";
 import { PiAgentFactory } from "./agent/pi.js";
+import { RuntimeFactory } from "./agent/runtimes.js";
 import { ChannelStore } from "./channels/config.js";
 import { createControl } from "./channels/control.js";
 import { ConversationStore, resolveConversation } from "./channels/conversations.js";
@@ -120,7 +121,7 @@ const configSync = new ConfigSync({
 });
 const skillsDir = fileURLToPath(new URL("../skills", import.meta.url));
 const taskStore = new TaskStore(db);
-const factory = new PiAgentFactory(
+const piFactory = new PiAgentFactory(
   // Getters, read per session open: a Console change reaches the next session
   // without a restart.
   (role, runtime) => surfacePrompt({ publicUrl: settings.get().publicUrl, skillsDir, scratchDir: PIER_SCRATCH, artifactsDir: PIER_ARTIFACTS }, role, runtime),
@@ -135,8 +136,11 @@ const factory = new PiAgentFactory(
   // the chat markup core strips before anyone sees them.
   new IndexedListing(undefined, undefined, (text) => splitSpeaker(text).text, saidText),
   // `chain` is built after the factory; a session is only resumed once both are.
-  (id) => ({ role: taskStore.roleOf(id), phase: taskStore.leadPhaseOf(id), contextFiles: chain.contextFiles(id) }),
+  (id) => roleOf(id),
 );
+const roleOf = (id: string) => ({ role: taskStore.roleOf(id), phase: taskStore.leadPhaseOf(id), contextFiles: chain.contextFiles(id) });
+// Every surface holds the router; providers and `pier web` auth stay Pi's.
+const factory = new RuntimeFactory(piFactory, { roleOf, menu: () => settings.get().modelMenu });
 const hub = new EventHub();
 const router = new Router(hub, (key) => {
   // Web conversation ids are session ids; an IM id is a chat, resolved through
@@ -406,9 +410,9 @@ app.route("/", createServer({
   sessions: sessionState,
   config: piConfig,
   packages,
-  providers: factory,
+  providers: piFactory,
   settings,
-  catalogModels: async () => (await factory.webContext()).modelRegistry.getAll(),
+  catalogModels: async () => (await piFactory.webContext()).modelRegistry.getAll(),
   host: machine,
   subscribed: () => configSync.status().enabled,
   // Assembled here: the catalog reads tools.ts's install record, which web/ may not import.
@@ -457,7 +461,7 @@ servePier({
   web: async (params, callerSessionId) => {
     const parsed = parseWebParams(params);
     const note = (text: string): void => log.info(`web ${callerSessionId}: ${text}`);
-    const result = await runWeb(parsed, await factory.webContext(router.modelOf(callerSessionId)), note);
+    const result = await runWeb(parsed, await piFactory.webContext(router.modelOf(callerSessionId)), note);
     note(`done ${JSON.stringify(result.details)}`);
     return result;
   },
@@ -509,12 +513,16 @@ const shutdown = (signal: string): void => {
       return channels.stop();
     },
     router, turns: turnsInFlight, ledger: restartLedger, tasks,
-  }, signal).finally(() => {
-    // Every workbench tab holds an SSE stream open, which `close()` alone
-    // would wait out. (`in`: the served type is a union with HTTP/2.)
-    if ("closeAllConnections" in server) server.closeAllConnections();
-    process.exit(0);
-  });
+  }, signal)
+    // Runtime children are Pier's: none outlives the process that spoke to it.
+    .then(() => factory.dispose())
+    .catch((err: unknown) => log.error("stopping did not finish cleanly", err))
+    .finally(() => {
+      // Every workbench tab holds an SSE stream open, which `close()` alone
+      // would wait out. (`in`: the served type is a union with HTTP/2.)
+      if ("closeAllConnections" in server) server.closeAllConnections();
+      process.exit(0);
+    });
 };
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
   process.once(signal, () => {

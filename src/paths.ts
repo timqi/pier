@@ -1,7 +1,9 @@
 // Where Pier keeps its state, resolved once, in a leaf every area may import.
 
+import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { logger } from "./log.js";
 
 /** Empty is unset, not a value: `PIER_HOME=` would otherwise resolve every
  *  path relative to the working directory. */
@@ -11,6 +13,38 @@ export const resolveHome = (value: string | undefined, home: string = homedir())
 export const PIER_HOME = resolveHome(process.env.PIER_HOME);
 
 export const pierPath = (...parts: string[]): string => join(PIER_HOME, ...parts);
+
+/** Sessions are grouped by directory, so two names for one directory (a
+ *  symlinked home) are two projects. A directory that is gone is still a cwd:
+ *  the deepest resolvable ancestor carries the rest of the path. */
+const realPaths = new Map<string, string>();
+export function realPath(cwd: string): string {
+  const known = realPaths.get(cwd);
+  if (known !== undefined) return known;
+  let real = cwd;
+  const missing: string[] = [];
+  for (let head = cwd; ; ) {
+    try {
+      real = join(realpathSync(head), ...missing);
+      break;
+    } catch (err) {
+      const parent = dirname(head);
+      if (parent === head) {
+        logger("paths").debug(`cwd ${cwd} has no resolvable ancestor; using it as recorded`, err);
+        break;
+      }
+      missing.unshift(basename(head));
+      head = parent;
+    }
+  }
+  realPaths.set(cwd, real);
+  return real;
+}
+
+/** The continuous conversation's sessions run in the home: only they dispatch.
+ *  A role is a run's, never main's. */
+export const isMainSession = (cwd: string, role: string | undefined): boolean =>
+  !role && realPath(cwd) === realPath(pierPath("home"));
 
 /** Where an IM session starts when neither its chat nor its platform names a
  *  directory; `home` is the main session's memory, never a chat's scratch. */
@@ -31,6 +65,11 @@ export const PIER_DB = pierPath("db", "pier.db");
 /** At the root of PIER_HOME: the claim is the whole instance directory, not the
  *  database (lock.ts). */
 export const PIER_LOCK = pierPath("pier.lock");
+
+/** Claude Code's and Codex's private homes (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`):
+ *  Pier is their one writer, and the operator's own `~/.claude` and `~/.codex`
+ *  are never read. */
+export const runtimeHome = (runtime: "claude" | "codex"): string => pierPath(runtime);
 
 /** Where the `pier` CLI reaches the running Pier; the CLI needs the name
  *  without opening the database (socket.ts). */

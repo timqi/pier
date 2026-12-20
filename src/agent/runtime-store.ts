@@ -119,6 +119,11 @@ export class RuntimeStore {
     return this.getSession(row.id)!;
   }
 
+  /** A session that never opened: its inputs go with it. */
+  deleteSession(id: string): void {
+    this.sql("DELETE FROM runtime_sessions WHERE id = ?").run(id);
+  }
+
   getSession(id: string): RuntimeSessionRow | undefined {
     const r = this.sql("SELECT * FROM runtime_sessions WHERE id = ?").get(id) as SessionRecord | undefined;
     return r && sessionOf(r);

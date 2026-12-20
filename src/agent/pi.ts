@@ -2,8 +2,8 @@
 // Implements the AgentFactory/AgentSession seam from src/core/types.ts on the
 // Pi SDK. No Pi type may appear in an exported signature.
 
-import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import {
   createAgentSession,
   createBashToolDefinition,
@@ -50,7 +50,7 @@ import type {
 } from "./types.js";
 import { SESSION_TITLE_MAX } from "../core/types.js";
 import { logger } from "../log.js";
-import { pierPath } from "../paths.js";
+import { isMainSession, realPath } from "../paths.js";
 import { contextFile, pierSkillFilter, pierSystemPrompt, roleContract, type PromptSources, type SkillEntry } from "./prompt.js";
 import {
   DISPATCH,
@@ -72,33 +72,6 @@ import { curateModels, pinFirst } from "./models.js";
 import { replaySystemPrompt, type PiSystemMessage } from "./system-prompt.js";
 
 const log = logger("agent");
-
-/** Sessions are grouped by directory, so two names for one directory (a
- *  symlinked home) are two projects. A directory that is gone is still a cwd:
- *  the deepest resolvable ancestor carries the rest of the path. */
-const realPaths = new Map<string, string>();
-function realPath(cwd: string): string {
-  const known = realPaths.get(cwd);
-  if (known !== undefined) return known;
-  let real = cwd;
-  const missing: string[] = [];
-  for (let head = cwd; ; ) {
-    try {
-      real = join(realpathSync(head), ...missing);
-      break;
-    } catch (err) {
-      const parent = dirname(head);
-      if (parent === head) {
-        log.debug(`cwd ${cwd} has no resolvable ancestor; using it as recorded`, err);
-        break;
-      }
-      missing.unshift(basename(head));
-      head = parent;
-    }
-  }
-  realPaths.set(cwd, real);
-  return real;
-}
 
 const summaryOf = (s: SessionRecord): SessionSummary => ({
   id: s.id,
@@ -808,6 +781,18 @@ export class PiAgentFactory implements AgentFactory, ProviderManager, WebAuth {
     return { modelRegistry, model: active && modelRegistry.find(active.provider, active.id) };
   }
 
+  /** Where a session compacts, whichever runtime it is on: the main session at
+   *  main's cap, a run at its role's; any other session at the runtime's default. */
+  compactionCap(cwd: string, role: AgentRole | undefined): number | undefined {
+    return isMainSession(cwd, role) ? MAIN_COMPACTION_CAP : role ? CHILD_COMPACTION_CAP[role] : undefined;
+  }
+
+  /** The title model's suggestion, read per turn; undefined while auto-titling is off. */
+  titleSuggester(): ((first: string, reply: string) => Promise<string>) | undefined {
+    const model = this.titleModel();
+    return model && ((first, reply) => this.suggestTitle(model, first, reply));
+  }
+
   /** What Pi's loader discovers for a session on another runtime — SYSTEM.md,
    *  APPEND_SYSTEM.md, the AGENTS.md chain with the launch's contextFiles, the
    *  skills past the off-list — so the Console's package pane stays the one
@@ -874,10 +859,8 @@ export class PiAgentFactory implements AgentFactory, ProviderManager, WebAuth {
 
   private async openSnapshot(sessionManager: SessionManager, opts: AgentLaunchOptions): Promise<AgentSession> {
     const { cwd, role, phase, contextFiles } = opts;
-    // The home is where the continuous conversation's sessions run: only they
-    // dispatch, and they compact at main's cap. A role is a run's, never main's.
-    const main = !role && realPath(cwd) === realPath(pierPath("home"));
-    const cap = main ? MAIN_COMPACTION_CAP : role ? CHILD_COMPACTION_CAP[role] : undefined;
+    const main = isMainSession(cwd, role);
+    const cap = this.compactionCap(cwd, role);
     // A locked store is a refusal with a reason here, not "provider not
     // configured" later. Before appendSessionInfo, so nothing is written.
     await this.credentials?.assertUnlocked();
@@ -905,10 +888,7 @@ export class PiAgentFactory implements AgentFactory, ProviderManager, WebAuth {
     });
     const session = new PiSession(live, this.pinned, () => {
       this.listing = undefined;
-    }, retention, () => {
-      const model = this.titleModel();
-      return model && ((first, reply) => this.suggestTitle(model, first, reply));
-    }, cap);
+    }, retention, () => this.titleSuggester(), cap);
     if (opts.model) await session.setModel(opts.model);
     if (opts.thinking) session.setThinkingLevel(opts.thinking);
     log.info(`session ${session.id} open in ${cwd}${opts.name ? ` (${opts.name})` : ""}`);

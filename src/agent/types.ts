@@ -298,6 +298,7 @@ export interface RegistryModel {
   baseUrl?: string;
   headers?: unknown;
   maxTokens?: number;
+  contextWindow?: number;
 }
 
 /** The wire API each runtime beside Pi speaks: a provider drives the runtime
