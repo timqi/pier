@@ -2,7 +2,18 @@
 // nor per-session. A key-value table, so the next setting is not the next table.
 
 import type { DatabaseSync } from "node:sqlite";
-import { isModelTier, isThinkingLevel, MODEL_TIERS, THINKING_LEVELS, type ModelRef, type ModelTier, type ThinkingLevel } from "./core/types.js";
+import {
+  AGENT_RUNTIMES,
+  isAgentRuntime,
+  isModelTier,
+  isThinkingLevel,
+  MODEL_TIERS,
+  THINKING_LEVELS,
+  type AgentRuntime,
+  type ModelRef,
+  type ModelTier,
+  type ThinkingLevel,
+} from "./core/types.js";
 import { pierDb, transact } from "./db.js";
 import { logger } from "./log.js";
 
@@ -18,6 +29,9 @@ export interface ModelMenuEntry {
   /** The work class `pier task --model <tier>` resolves to; of several pins on
    *  one tier, the first in menu order. */
   tier?: ModelTier;
+  /** The harness a session launched from this row runs on; absent is `pi`,
+   *  never stored as `"pi"`. */
+  runtime?: Exclude<AgentRuntime, "pi">;
 }
 
 interface Settings {
@@ -89,8 +103,10 @@ export function normalizePublicUrl(raw: string): string | null {
 /** Rejecting rather than repairing: a "fixed" entry would advertise a model the
  *  operator never picked. The refusal names the row (1-based, as the Console
  *  lists them) and the field. A `note` left by an older Pier is dropped. One
- *  model may be pinned at several levels; the same model at the same level twice
- *  is refused, naming both rows. */
+ *  model may be pinned at several levels and runtimes; the same model at the
+ *  same level on the same runtime twice is refused, naming both rows. Whether
+ *  the provider speaks the runtime's wire API is the saving surface's check
+ *  (`runtimeRefusal`): this parse also reads a synced menu. */
 export function parseModelMenu(raw: unknown): ModelMenuEntry[] | string {
   if (!Array.isArray(raw)) return "modelMenu must be a list";
   if (raw.length > 32) return `modelMenu has ${String(raw.length)} rows; at most 32`;
@@ -99,15 +115,17 @@ export function parseModelMenu(raw: unknown): ModelMenuEntry[] | string {
     const row = `modelMenu row ${String(i + 1)}`;
     const ref = normalizeModelRef(item);
     if (!ref) return `${row}: provider and id must be non-empty strings`;
-    const { thinking, tier } = item as Record<string, unknown>;
+    const { thinking, tier, runtime } = item as Record<string, unknown>;
     // Repaired, not rejected: rows stored before the level was required have
     // none, and dropping the menu over it would lose the pins.
     const level = thinking === undefined ? "medium" : thinking;
     if (!isThinkingLevel(level)) return `${row} (${ref.provider}/${ref.id}): thinking must be one of ${THINKING_LEVELS.join(", ")}`;
     if (tier !== undefined && !isModelTier(tier)) return `${row} (${ref.provider}/${ref.id}): tier must be one of ${MODEL_TIERS.join(", ")}, or none`;
-    const twin = menu.findIndex((e) => e.provider === ref.provider && e.id === ref.id && e.thinking === level);
-    if (twin >= 0) return `${row} (${ref.provider}/${ref.id}): already pinned at ${level} by row ${String(twin + 1)}`;
-    menu.push({ ...ref, thinking: level, ...(tier !== undefined ? { tier } : {}) });
+    if (runtime !== undefined && !isAgentRuntime(runtime)) return `${row} (${ref.provider}/${ref.id}): runtime must be one of ${AGENT_RUNTIMES.join(", ")}, or none`;
+    const on = runtime === "pi" ? undefined : runtime;
+    const twin = menu.findIndex((e) => e.provider === ref.provider && e.id === ref.id && e.thinking === level && e.runtime === on);
+    if (twin >= 0) return `${row} (${ref.provider}/${ref.id}): already pinned at ${level}${on ? ` on ${on}` : ""} by row ${String(twin + 1)}`;
+    menu.push({ ...ref, thinking: level, ...(tier !== undefined ? { tier } : {}), ...(on ? { runtime: on } : {}) });
   }
   return menu;
 }

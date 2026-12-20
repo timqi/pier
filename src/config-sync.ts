@@ -19,7 +19,7 @@ export const CONFIG_SYNC_BYTES = 1024 * 1024;
 /** Bumped by any change to the document's shape — a menu row's fields, the
  *  snapshot's, the envelope's. A subscriber applies its own version and
  *  nothing else: no field-level compatibility, the older instance upgrades. */
-export const CONFIG_SCHEMA_VERSION = 2;
+export const CONFIG_SCHEMA_VERSION = 3;
 const MAX_REDIRECTS = 5;
 
 class SchemaMismatch extends Error {

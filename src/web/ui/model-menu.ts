@@ -4,7 +4,7 @@
 
 import { ChevronDown, ChevronUp, Plus, type IconNode } from "lucide";
 import { icon } from "./icons.js";
-import { MODEL_TIERS, modelKey as key, THINKING_LEVELS, type ModelRef, type ModelTier, type ThinkingLevel } from "../../core/types.js";
+import { MODEL_TIERS, modelKey as key, THINKING_LEVELS, type AgentRuntime, type ModelRef, type ModelTier, type ThinkingLevel } from "../../core/types.js";
 import type { AgentDefaults } from "../../agent/types.js";
 import { thinkingLabel } from "../../core/reply.js";
 import { failure, getJson, sendJson } from "./api.js";
@@ -17,6 +17,8 @@ import { MANAGED_NOTE, subscribed } from "./config-sync.js";
 interface MenuEntry extends ModelRef {
   thinking: ThinkingLevel;
   tier?: ModelTier;
+  /** Kept as stored: this pane sets no runtime, and a row's runtime is part of its identity. */
+  runtime?: AgentRuntime;
 }
 
 /** What a pin is set to when the operator pins one without saying — the same
@@ -161,7 +163,7 @@ export function createModelMenuPane(): { el: HTMLElement; load(): void } {
         onPick: (model) => {
           closeMenu();
           const level = thinking;
-          const twin = entries.findIndex((e) => key(e) === key(model) && e.thinking === level);
+          const twin = entries.findIndex((e) => key(e) === key(model) && e.thinking === level && !e.runtime);
           if (twin >= 0) {
             setStatus(status, "failed", `${key(model)} is already pinned at ${thinkingLabel(level)} (row ${String(twin + 1)})`);
             return;
@@ -269,7 +271,7 @@ export function createModelMenuPane(): { el: HTMLElement; load(): void } {
 
   async function saveMenu(): Promise<void> {
     setStatus(status, "saving", "saving…");
-    const menu = entries.map(({ provider, id, thinking, tier }) => ({ provider, id, thinking, ...(tier ? { tier } : {}) }));
+    const menu = entries.map(({ provider, id, thinking, tier, runtime }) => ({ provider, id, thinking, ...(tier ? { tier } : {}), ...(runtime ? { runtime } : {}) }));
     const res = await sendJson("/api/settings", { modelMenu: menu }, "PUT");
     if (!res.ok) return setStatus(status, "failed", await failure(res, "Could not save"));
     entries = ((await res.json()) as { modelMenu: MenuEntry[] }).modelMenu;

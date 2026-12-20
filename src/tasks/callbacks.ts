@@ -26,7 +26,8 @@ export const runModel = ({ context }: TaskRun): RunModel => {
   const model = context.model ?? launch?.model;
   const thinking = context.thinking ?? launch?.thinking;
   const tier = launch?.tier && model && launch.model && modelKey(model) === modelKey(launch.model) ? launch.tier : undefined;
-  return { ...(tier ? { tier } : {}), ...(model ? { model } : {}), ...(thinking ? { thinking } : {}) };
+  const runtime = context.runtime ?? launch?.runtime;
+  return { ...(tier ? { tier } : {}), ...(model ? { model } : {}), ...(thinking ? { thinking } : {}), ...(runtime && runtime !== "pi" ? { runtime } : {}) };
 };
 
 /** What the card in the recipient's transcript says the input came from. */

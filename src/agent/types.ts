@@ -2,7 +2,7 @@
 // answers them. Imports no SDK and no node:* — web/ui bundles it type-only —
 // so any area may import it; keep it implementable over RPC.
 
-import type { ModelRef, ThinkingLevel } from "../core/types.js";
+import type { AgentRuntime, ModelRef, ThinkingLevel } from "../core/types.js";
 
 /** The global files the configuration document carries (`web/config-sync.ts`):
  *  the three whole, settings.json only its two defaults. */
@@ -298,6 +298,28 @@ export interface RegistryModel {
   baseUrl?: string;
   headers?: unknown;
   maxTokens?: number;
+}
+
+/** The wire API each runtime beside Pi speaks: a provider drives the runtime
+ *  that speaks its API, and nothing translates between them. */
+export const RUNTIME_API: Readonly<Record<Exclude<AgentRuntime, "pi">, string>> = {
+  claude: "anthropic-messages",
+  codex: "openai-responses",
+};
+
+/** Why a menu row cannot run on its runtime, naming the provider's API; the
+ *  API is the model's in Pi's catalog, else the provider's other models'. */
+export function runtimeRefusal(
+  row: ModelRef & { runtime?: AgentRuntime },
+  models: readonly Pick<RegistryModel, "provider" | "id" | "api">[],
+): string | undefined {
+  if (!row.runtime || row.runtime === "pi") return undefined;
+  const needs = RUNTIME_API[row.runtime];
+  const own = models.find((m) => m.provider === row.provider && m.id === row.id);
+  const apis = own ? [own.api] : [...new Set(models.filter((m) => m.provider === row.provider).map((m) => m.api))];
+  if (apis.length === 1 && apis[0] === needs) return undefined;
+  const speaks = apis.length ? `speaks ${apis.join(", ")}` : "is not in the catalog";
+  return `${row.provider}/${row.id} cannot run on ${row.runtime}: provider ${row.provider} ${speaks}; ${row.runtime} needs ${needs}`;
 }
 
 type RequestAuth =

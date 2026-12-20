@@ -7,7 +7,7 @@ import { randomBytes } from "node:crypto";
 import { stat } from "node:fs/promises";
 import { Cron } from "croner";
 import type { AgentFactory, ModelRef, ThinkingLevel } from "../core/types.js";
-import { isModelTier, isThinkingLevel } from "../core/types.js";
+import { AGENT_RUNTIMES, isAgentRuntime, isModelTier, isThinkingLevel } from "../core/types.js";
 import { EventHub } from "../core/hub.js";
 import { Router } from "../core/router.js";
 import { TaskStore } from "./store.js";
@@ -145,6 +145,10 @@ export function parseLaunch(raw: unknown): AgentLaunchPolicy | undefined {
       throw new Error("agent reviewModel must be a model name, beside rounds or worktree");
     }
     launch.reviewModel = value.reviewModel.trim();
+  }
+  if (value.runtime !== undefined) {
+    if (!isAgentRuntime(value.runtime) || !launch.model) throw new Error(`agent runtime must be one of ${AGENT_RUNTIMES.join(", ")}, beside a model`);
+    if (value.runtime !== "pi") launch.runtime = value.runtime;
   }
   return Object.keys(launch).length ? launch : undefined;
 }

@@ -4,7 +4,7 @@
 
 import { execFile } from "node:child_process";
 import { stat } from "node:fs/promises";
-import { MODEL_TIERS, type AgentFactory, type BackgroundRun, type LedgerRun, type ModelTier } from "../core/types.js";
+import { MODEL_TIERS, type AgentFactory, type AgentRuntime, type BackgroundRun, type LedgerRun, type ModelTier } from "../core/types.js";
 import { ChatCommandRefused, ItemNotFound, type MainChain } from "../core/chain.js";
 import type { Chains } from "../core/chains.js";
 import type { EventHub } from "../core/hub.js";
@@ -156,7 +156,7 @@ export class TaskService {
     private readonly hub: EventHub,
     /** Structural: tasks/ must not import settings.ts. */
     private readonly instance: {
-      modelMenu(): { provider: string; id: string; thinking?: string; tier?: ModelTier }[];
+      modelMenu(): { provider: string; id: string; thinking?: string; tier?: ModelTier; runtime?: AgentRuntime }[];
       systemActions?: SystemActions;
       continuous: TaskChain;
       /** The chains' names, for the open items' rows. */
@@ -795,7 +795,7 @@ export class TaskService {
   /** An agent picks from names that exist right now, never from memory. */
   async models(): Promise<{
     source: "menu" | "catalog";
-    models: { provider: string; id: string; thinking?: string; tier?: ModelTier }[];
+    models: { provider: string; id: string; thinking?: string; tier?: ModelTier; runtime?: AgentRuntime }[];
   }> {
     const menu = this.instance.modelMenu();
     if (menu.length) return { source: "menu", models: menu };

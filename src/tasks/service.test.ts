@@ -14,7 +14,7 @@ import type {
 } from "../core/types.js";
 import { restartInput } from "../core/reply.js";
 import { RUN_RESULT } from "../agent/roles.js";
-import { abnormalNote, runRef, runResultText, TaskCallbacks } from "./callbacks.js";
+import { abnormalNote, runModel, runRef, runResultText, TaskCallbacks } from "./callbacks.js";
 import { idSymbol, newId } from "./definitions.js";
 import { TaskMessenger } from "./messages.js";
 import { owesNotice, TaskService } from "./service.js";
@@ -411,6 +411,7 @@ describe("task service", () => {
     expect(run.state).toBe("succeeded");
     expect(run.result).toEqual({ type: "agent", text: "agent result", sessionId: "s1" });
     expect(run.context.model).toEqual({ provider: "test", id: "model" });
+    expect(run.context.runtime).toBe("pi");
     expect(run.context.renderedPrompt).toContain('"pr":7');
     expect(session.systemInputs).toHaveLength(1);
     expect(session.systemInputs[0]).toMatchObject({
@@ -1467,6 +1468,31 @@ describe("task service", () => {
     expect(factory.create).toHaveBeenCalledWith(expect.objectContaining({
       model: { provider: "test", id: "model" },
     }));
+  });
+
+  it("opens a fresh child on the runtime of the menu row its --model names, and its card says so", async () => {
+    const menu = [{ provider: "anthropic", id: "claude-opus-4", thinking: "high", tier: "hardest" as const, runtime: "claude" as const }];
+    const { cwd, service, session, factory } = setup(fakeSession(), { ...BARE, modelMenu: () => menu });
+    vi.mocked(factory.create).mockResolvedValueOnce(fakeSession("on-claude"));
+    const queued = await service.handle({ operation: "run", prompt: "go", cwd, launch: { model: "hardest" } }, session.id) as RunSummary;
+    const run = await service.waitForRun(queued.runId);
+    expect(factory.create).toHaveBeenCalledWith(expect.objectContaining({ model: { provider: "anthropic", id: "claude-opus-4" }, runtime: "claude" }));
+    expect(run.context.runtime).toBe("claude");
+    expect(runModel(run)).toMatchObject({ runtime: "claude" });
+    // A fresh session's runtime is its launch's: no session listing to learn it.
+    expect(factory.find).not.toHaveBeenCalledWith("on-claude");
+  });
+
+  it("reports the runtime a reused session runs on, read off the session", async () => {
+    const { cwd, service, session, factory } = setup();
+    vi.mocked(factory.find).mockImplementation(async (id) => ({ id, cwd, createdAt: 1, runtime: "codex" }));
+    const task = await service.create({
+      name: "again",
+      trigger: { type: "manual" },
+      action: { type: "agent", session: { mode: "reuse", sessionId: session.id }, prompt: "Go" },
+    });
+    const run = await service.waitForRun(service.run(task.id).id);
+    expect(runModel(run)).toMatchObject({ runtime: "codex" });
   });
 
   it("resumes a watch Agent without re-running its probe", async () => {

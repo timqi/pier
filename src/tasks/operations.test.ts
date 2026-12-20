@@ -361,6 +361,29 @@ describe("task operations", () => {
     await expect(ask({ operation: "models" })).rejects.toThrow("unknown task operation");
   });
 
+  it("carries a row's runtime as launch.runtime; the same model on two runtimes is two names", async () => {
+    const ask = rig([]);
+    const launchOf = async (launch: Record<string, unknown>) => {
+      await ask({ operation: "run", prompt: "Work", launch });
+      return (ask.created.at(-1)!.action as { launch: unknown }).launch;
+    };
+    menu.push({ provider: "anthropic", id: "claude-opus-4", thinking: "high", tier: "hardest", runtime: "claude" } as (typeof menu)[number]);
+    onTestFinished(() => void menu.pop());
+    expect(await launchOf({ model: "hardest" }))
+      .toEqual({ model: { provider: "anthropic", id: "claude-opus-4" }, thinking: "high", tier: "hardest", runtime: "claude" });
+    expect(await launchOf({ model: "anthropic/claude-opus-4 @claude" }))
+      .toEqual({ model: { provider: "anthropic", id: "claude-opus-4" }, thinking: "high", tier: "hardest", runtime: "claude" });
+    // The exact name without a runtime is the Pi row.
+    expect(await launchOf({ model: "anthropic/claude-opus-4" })).toEqual({ model: { provider: "anthropic", id: "claude-opus-4" }, thinking: "high" });
+    await expect(launchOf({ model: "opus" })).rejects.toThrow(
+      'model "opus" matches 2 of the menu:\nanthropic/claude-opus-4 · high\nhardest · anthropic/claude-opus-4 @claude · high',
+    );
+    await expect(launchOf({ model: "openai/gpt-5 @codex" })).rejects.toThrow('model "openai/gpt-5 @codex": no row runs on codex');
+    // A caller never names the runtime: only a resolved row writes one.
+    expect(await launchOf({ model: "mini", runtime: "codex" })).toEqual({ model: { provider: "openai", id: "gpt-5-mini" }, thinking: "low" });
+    expect(await ask({ operation: "run", prompt: "Work", launch: { model: "?" } })).toMatch(/\nhardest · anthropic\/claude-opus-4 @claude · high$/);
+  });
+
   it("gives an inline bash action the caller's directory and a name off its script", async () => {
     const ask = rig([]);
     expect((await ask({ operation: "run", task: { action: { type: "bash", script: "make check\nsecond line" } } }) as RunSummary).runId).toBe("new");

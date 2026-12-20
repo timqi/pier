@@ -77,6 +77,10 @@ export class AgentTaskRunner {
       await this.acquireSlot(run, signal);
       try {
         const session = reused ?? await this.resolveSession(run, action, signal);
+        // A fresh session runs where its launch opened it; a reused one runs on whatever it is.
+        const runtime = action.session.mode === "fresh"
+          ? action.launch?.runtime ?? "pi"
+          : (await this.untilAborted(this.factory.find(session.id), signal))?.runtime ?? "pi";
         // A reused session may have become busy while we waited for a slot.
         await this.waitUntilIdle(session, signal);
         // Settles in a microtask: no user input lands between this read and the send.
@@ -87,6 +91,7 @@ export class AgentTaskRunner {
         session.setCacheRetention("short");
         // Before start(): the running card reads its model off this record.
         run.context.model = session.model;
+        run.context.runtime = runtime;
         // The level the session settled on: an unspecified effort inherits the caller's.
         run.context.thinking = session.thinkingLevel;
         start();
@@ -202,6 +207,7 @@ export class AgentTaskRunner {
       thinking: action.launch?.thinking,
       role: createdRole(run),
       phase: createdPhase(run),
+      ...(action.launch?.runtime ? { runtime: action.launch.runtime } : {}),
     };
     const opening = this.factory.create(opts).then(async (session) => {
       // SDK creation cannot be cancelled; a late session still belongs to this

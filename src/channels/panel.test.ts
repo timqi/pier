@@ -234,6 +234,15 @@ describe("slack panel with a session", () => {
     expect(api.posted).toHaveLength(1);
   });
 
+  it("refuses a pin on another runtime: a chat stays on Pi", async () => {
+    control.pinned = [{ ...ref(3), thinking: "high", runtime: "claude" }];
+    const { api, panel } = await opened();
+    await tap(panel, "cfg:pins:0");
+    await tap(panel, "cfg:pin:0");
+    expect(control.setModels).toEqual([]);
+    expect(footnote(last(api).at(-1)!)).toBe("model-3 runs on claude, which only task runs use — a chat stays on pi.");
+  });
+
   it("Stop settles the card too", async () => {
     control.current = status({ state: "streaming" });
     const { api, panel } = await opened();

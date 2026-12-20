@@ -3,7 +3,7 @@
 // messenger must agree on. Owner-defined and browser-importable type-only
 // (architecture.md), so nothing here may reach for a runtime or a node builtin.
 
-import type { AgentRole, LeadPhase, LedgerRun, ModelRef, ModelTier, TaskRunState, ThinkingLevel } from "../core/types.js";
+import type { AgentRole, AgentRuntime, LeadPhase, LedgerRun, ModelRef, ModelTier, TaskRunState, ThinkingLevel } from "../core/types.js";
 
 export type TaskTrigger =
   | { type: "manual" }
@@ -34,6 +34,9 @@ export interface AgentLaunchPolicy {
   /** The review's model as the dispatcher named it (a tier or a menu name);
    *  the root run's tier, else its model, when absent. */
   reviewModel?: string;
+  /** The harness of the menu row `model` was resolved from, written by Pier
+   *  like `tier`; absent is `pi`. */
+  runtime?: Exclude<AgentRuntime, "pi">;
 }
 
 export type AgentTaskAction = {
@@ -115,6 +118,8 @@ interface TaskRunContext {
    *  the request — an unspecified level inherits the caller's, so the request
    *  is usually blank where the answer is not. */
   thinking?: ThinkingLevel;
+  /** The harness the session ran on, read off it once open. */
+  runtime?: AgentRuntime;
   renderedPrompt?: string;
   resumePrompt?: string;
 }

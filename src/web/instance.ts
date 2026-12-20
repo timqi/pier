@@ -2,7 +2,7 @@
 // the browser's error reports. Nothing here touches a session.
 
 import type { Hono, MiddlewareHandler } from "hono";
-import type { CatalogEntry } from "../agent/types.js";
+import { runtimeRefusal, type CatalogEntry, type RegistryModel } from "../agent/types.js";
 import { logger } from "../log.js";
 import type { SecretsMode } from "../secrets.js";
 import {
@@ -82,12 +82,15 @@ export function registerInstanceRoutes(
     passkeys?: PasskeyStore;
     /** The configuration subscription is on: the model menu is the source's. */
     subscribed?: () => boolean;
+    /** Pi's catalog, for the wire API a menu row's runtime needs. */
+    catalogModels?: () => Promise<readonly Pick<RegistryModel, "provider" | "id" | "api">[]>;
   },
 ): void {
   const {
     settings,
     passkeys,
     subscribed = () => false,
+    catalogModels = () => Promise.resolve([]),
     updates,
     updater = null,
     secrets,
@@ -237,6 +240,12 @@ export function registerInstanceRoutes(
       if (subscribed()) return managedRefusal(c);
       const menu = parseModelMenu(body.modelMenu);
       if (typeof menu === "string") return refuse(menu);
+      const onRuntime = menu.filter((row) => row.runtime);
+      const models = onRuntime.length ? await catalogModels() : [];
+      for (const row of onRuntime) {
+        const why = runtimeRefusal(row, models);
+        if (why) return refuse(`modelMenu row ${String(menu.indexOf(row) + 1)}: ${why}`);
+      }
       writes.push(() => settings.setModelMenu(menu));
     }
     if (body?.titleModel !== undefined) {

@@ -260,16 +260,19 @@ Nothing inherits the caller's model.
   operator's menu:` then the whole menu, exit 1;
 - an exact `provider/id` on the menu is that pin — its first row, where the
   model is pinned at several levels;
-- else case-insensitive substring hits over `provider/id` that are all one
-  model are its first pin, `--thinking` defaulting to the pin's;
+- a pin on a runtime other than Pi is named `provider/id @<runtime>`, so the
+  same model on two runtimes is two names; the exact `provider/id` is the Pi pin;
+- else case-insensitive substring hits over that name that are all one
+  model on one runtime are its first pin, `--thinking` defaulting to the pin's;
 - else no hit and a `provider/id` shape is taken as written, no thinking;
 - else `task: model "<name>" matches <n> of the menu:` then one line per pin
-  (`tier · provider/id · thinking`, the tier only on a pin that has
-  one; the hits when several, the whole menu
+  (`tier · provider/id @runtime · thinking`, the tier only on a pin that has
+  one, the runtime only off Pi; the hits when several, the whole menu
   when none), exit 1.
 
-A resolved pin's tier is stored as `launch.tier`, never taken from a caller;
-the run's cards show it while the session runs that pin's model.
+A resolved pin's tier is stored as `launch.tier` and its runtime as
+`launch.runtime`, neither taken from a caller; the run's cards show the tier
+while the session runs that pin's model. A launch no pin resolved runs on Pi.
 
 `--model ?` prints the menu instead of running, exit 0: a line naming its
 source (the operator's menu, or the live catalog when none is pinned) then

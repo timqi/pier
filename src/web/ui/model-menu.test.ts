@@ -140,6 +140,35 @@ it("pins a pinned model again at another level, refusing the same level twice by
   });
 });
 
+it("keeps a row's runtime through a save, and the same model on another runtime is no twin", async () => {
+  const onClaude = { ...pinned, thinking: "medium" as ThinkingLevel, runtime: "claude" as const };
+  vi.mocked(getJson).mockImplementation((url: string) =>
+    Promise.resolve(
+      url.startsWith("/api/models")
+        ? { ok: true, value: [pinned, free] }
+        : url.startsWith("/api/config/defaults")
+        ? { ok: true, value: { defaultModel: null, defaultThinkingLevel: null } }
+        : { ok: true, value: { modelMenu: [onClaude] } },
+    ) as never
+  );
+  const el = await pane();
+  button(el, /Pin model/)!.onclick!();
+  const props = vi.mocked(modelPicker).mock.lastCall![0];
+  props.onThinkingPick("medium");
+  props.onPick(pinned);
+  expect(el.textContent).not.toContain("already pinned");
+
+  vi.mocked(sendJson).mockResolvedValue({ ok: true, json: async () => ({ modelMenu: [] }) } as unknown as Response);
+  button(el, /Save menu/)!.onclick!();
+  await vi.waitFor(() => expect(sendJson).toHaveBeenCalled());
+  expect(vi.mocked(sendJson).mock.lastCall![1]).toEqual({
+    modelMenu: [
+      { provider: "anthropic", id: "pinned-model", thinking: "medium", runtime: "claude" },
+      { provider: "anthropic", id: "pinned-model", thinking: "medium" },
+    ],
+  });
+});
+
 it("has nothing to pin when the catalog is empty", async () => {
   vi.mocked(getJson).mockImplementation((url: string) =>
     Promise.resolve(

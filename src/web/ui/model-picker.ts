@@ -35,11 +35,12 @@ type Entry = ModelRef & { thinking: ThinkingLevel };
 let pinnedMenu: Entry[] | null = null;
 
 async function loadPinned(): Promise<Entry[]> {
-  const { modelMenu } = await mustGetJson<{ modelMenu: Entry[] }>(
+  const { modelMenu } = await mustGetJson<{ modelMenu: (Entry & { runtime?: string })[] }>(
     "/api/settings",
     "Could not read the pinned model menu",
   );
-  return modelMenu;
+  // C5: a row on another runtime is for task runs; picked here it would quietly run on Pi.
+  return modelMenu.filter((e) => !e.runtime);
 }
 
 /** One action selects a model and, for a pin, its optional reasoning level. */

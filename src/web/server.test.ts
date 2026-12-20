@@ -278,6 +278,10 @@ function setup(
     factory, router, hub, sessions: state, config, packages: fakePackages(), providers, settings, host: "g1", updates, updater, secrets, onUnlocked,
     continuous,
     subscribed: () => subscription.enabled,
+    catalogModels: () => Promise.resolve([
+      { provider: "anthropic", id: "claude-opus-4-5", api: "anthropic-messages" },
+      { provider: "openai", id: "gpt-5", api: "openai-responses" },
+    ]),
     // Assembled like main.ts does: data only — what is installed is the
     // instance layer's business.
     catalog: () => Promise.resolve({
@@ -1164,6 +1168,19 @@ describe("workbench server", () => {
     expect(bad.status).toBe(400);
     expect(await bad.json()).toEqual({ error: "modelMenu row 3 (a/b): tier must be one of hardest, balanced, cheap, or none" });
     expect(settings.get().modelMenu).toEqual(menu);
+
+    // A row on another runtime needs its provider to speak that runtime's wire API.
+    const claude = { provider: "anthropic", id: "claude-opus-4-5", thinking: "high", runtime: "claude" };
+    // A model the catalog does not list is judged by its provider's other models.
+    const unlisted = { provider: "anthropic", id: "claude-next", thinking: "low", runtime: "claude" };
+    expect((await put([...menu, claude, unlisted])).status).toBe(200);
+    expect((await put([...menu, claude])).status).toBe(200);
+    expect(settings.get().modelMenu).toEqual([...menu, claude]);
+    const wrong = await put([...menu, { provider: "openai", id: "gpt-5", thinking: "high", runtime: "claude" }]);
+    expect(await wrong.json()).toEqual({ error: "modelMenu row 3: openai/gpt-5 cannot run on claude: provider openai speaks openai-responses; claude needs anthropic-messages" });
+    const unknown = await put([{ provider: "deepseek", id: "v4", thinking: "high", runtime: "codex" }]);
+    expect(await unknown.json()).toEqual({ error: "modelMenu row 1: deepseek/v4 cannot run on codex: provider deepseek is not in the catalog; codex needs openai-responses" });
+    expect(settings.get().modelMenu).toEqual([...menu, claude]);
 
     // Neither field is also "no request".
     const empty = await app.request("/api/settings", {

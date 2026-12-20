@@ -301,7 +301,9 @@ export class TaskGoals {
     const { action } = root.context.definition;
     const launch = action.type === "agent" ? action.launch : undefined;
     const model = launch?.model ?? root.context.model;
-    const name = goal.reviewModel ?? launch?.tier ?? (model ? `${model.provider}/${model.id}` : undefined);
+    // The root's own row: the same model on another runtime is another name (` @<runtime>`).
+    const name = goal.reviewModel ?? launch?.tier
+      ?? (model ? `${model.provider}/${model.id}${launch?.runtime ? ` @${launch.runtime}` : ""}` : undefined);
     if (!name) throw new Error("no model to review with: the root run named none");
     const tree = await this.host.worktree(cwd);
     if (!tree.clean) throw new Error("worktree dirty: the worker left uncommitted changes");
@@ -317,7 +319,12 @@ export class TaskGoals {
           type: "agent",
           session: { mode: "fresh", cwd },
           prompt: reviewPrompt(cwd, tree, round, goal.cap, this.requirement(root, root.targetSessionId)),
-          launch: { model: pick.model, ...(pick.thinking ? { thinking: pick.thinking } : {}), ...(pick.tier ? { tier: pick.tier } : {}) },
+          launch: {
+            model: pick.model,
+            ...(pick.thinking ? { thinking: pick.thinking } : {}),
+            ...(pick.tier ? { tier: pick.tier } : {}),
+            ...(pick.runtime ? { runtime: pick.runtime } : {}),
+          },
         },
       },
     };

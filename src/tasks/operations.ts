@@ -5,7 +5,7 @@
 
 import { mkdirSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
-import { isModelTier, LEDGER_WINDOW_MS, MODEL_TIERS, TASK_RUN_STATES, type LedgerRun, type ModelRef, type ModelTier, type TaskRunState } from "../core/types.js";
+import { isAgentRuntime, isModelTier, LEDGER_WINDOW_MS, MODEL_TIERS, TASK_RUN_STATES, type AgentRuntime, type LedgerRun, type ModelRef, type ModelTier, type TaskRunState } from "../core/types.js";
 import { logger } from "../log.js";
 import { PIER_WORKSPACE } from "../paths.js";
 import { clipResult } from "./callbacks.js";
@@ -436,11 +436,17 @@ function nameFrom(text: string): string {
  *  it names, a tier its first. Anything but a tier, one pin or an unpinned
  *  `provider/id` is refused with the lines to pick from, so the agent never
  *  guesses an id. A tier is never a substring: "cheap" matching an id would
- *  pick a pin the operator did not assign. */
-export function resolveModel(name: string, menu: MenuEntry[]): { model: ModelRef; thinking?: string; tier?: ModelTier } {
+ *  pick a pin the operator did not assign. A pin's name carries ` @<runtime>`
+ *  off Pi, so the same model on two runtimes is two names. */
+export function resolveModel(name: string, menu: MenuEntry[]): { model: ModelRef; thinking?: string; tier?: ModelTier; runtime?: AgentRuntime } {
   const needle = name.trim().toLowerCase();
-  const full = (pin: MenuEntry): string => `${pin.provider}/${pin.id}`;
-  const pick = (pin: MenuEntry) => ({ model: { provider: pin.provider, id: pin.id }, thinking: pin.thinking, tier: pin.tier });
+  const full = (pin: MenuEntry): string => `${pin.provider}/${pin.id}${onRuntime(pin)}`;
+  const pick = (pin: MenuEntry) => ({
+    model: { provider: pin.provider, id: pin.id },
+    thinking: pin.thinking,
+    tier: pin.tier,
+    ...(pin.runtime && pin.runtime !== "pi" ? { runtime: pin.runtime } : {}),
+  });
   if (isModelTier(needle)) {
     const pin = menu.find((p) => p.tier === needle);
     if (pin) return pick(pin);
@@ -450,14 +456,19 @@ export function resolveModel(name: string, menu: MenuEntry[]): { model: ModelRef
   const hits = exact.length ? exact : menu.filter((pin) => full(pin).toLowerCase().includes(needle));
   // One model pinned at several levels is still one model: its first row, as with a tier.
   if (hits.length && hits.every((pin) => full(pin) === full(hits[0]!))) return pick(hits[0]!);
+  // A runtime is only ever a row's: an unpinned name ending in one would become a Pi model id.
+  const named = /\s@(\S+)$/.exec(name.trim())?.[1];
+  if (!hits.length && named && isAgentRuntime(named)) throw new Error(`model "${name}": no row runs on ${named} — the operator's menu:\n${menuLines(menu)}`);
   const slash = name.indexOf("/");
   if (!hits.length && slash > 0 && slash < name.length - 1) return { model: { provider: name.slice(0, slash), id: name.slice(slash + 1) } };
   throw new Error(`model "${name}" matches ${String(hits.length)} of the menu:\n${menuLines(hits.length ? hits : menu)}`);
 }
 
+const onRuntime = (pin: MenuEntry): string => (pin.runtime && pin.runtime !== "pi" ? ` @${pin.runtime}` : "");
+
 /** One pin per line, the only shape a menu is ever printed in. */
 const menuLines = (menu: MenuEntry[]): string =>
-  menu.map((pin) => `${pin.tier ? `${pin.tier} · ` : ""}${pin.provider}/${pin.id}${pin.thinking ? ` · ${pin.thinking}` : ""}`).join("\n")
+  menu.map((pin) => `${pin.tier ? `${pin.tier} · ` : ""}${pin.provider}/${pin.id}${onRuntime(pin)}${pin.thinking ? ` · ${pin.thinking}` : ""}`).join("\n")
   || "(no model is pinned or available)";
 
 /** A `prompt` shorthand becomes a fresh Agent action in the caller's own
@@ -496,13 +507,13 @@ async function expandDraft(host: TaskService, definitions: TaskDefinitions, menu
   if (draft.name === undefined && typeof label === "string") draft = { ...draft, name: nameFrom(label) };
   const launch = record(action?.launch);
   if (launch) {
-    // The tier is what the menu resolved, never a caller's word for it.
-    const { tier: _, ...rest } = launch;
+    // The tier and the runtime are what the menu resolved, never a caller's word for them.
+    const { tier: _, runtime: _runtime, ...rest } = launch;
     let resolved: Record<string, unknown> = rest;
     if (typeof rest.model === "string") {
-      const { model, thinking, tier } = resolveModel(rest.model, await menu());
+      const { model, thinking, tier, runtime } = resolveModel(rest.model, await menu());
       // A pin's level only where the caller named none.
-      resolved = { ...rest, model, ...(rest.thinking === undefined && thinking ? { thinking } : {}), ...(tier ? { tier } : {}) };
+      resolved = { ...rest, model, ...(rest.thinking === undefined && thinking ? { thinking } : {}), ...(tier ? { tier } : {}), ...(runtime ? { runtime } : {}) };
     }
     draft = { ...draft, action: { ...record(draft.action), launch: resolved } };
     const fresh = record(record(draft.action)?.session);

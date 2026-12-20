@@ -202,6 +202,24 @@ describe("parseModelMenu", () => {
       .toBe("modelMenu row 2 (a/x): already pinned at medium by row 1");
   });
 
+  it("keys a row by its runtime too, storing pi as no runtime", () => {
+    expect(parseModelMenu([
+      { provider: "a", id: "x", thinking: "high" },
+      { provider: "a", id: "x", thinking: "high", runtime: "claude" },
+      { provider: "b", id: "y", thinking: "high", runtime: "pi" },
+    ])).toEqual([
+      { provider: "a", id: "x", thinking: "high" },
+      { provider: "a", id: "x", thinking: "high", runtime: "claude" },
+      { provider: "b", id: "y", thinking: "high" },
+    ]);
+    expect(parseModelMenu([{ provider: "a", id: "x", runtime: "codex" }, { provider: "a", id: "x", runtime: "codex" }]))
+      .toBe("modelMenu row 2 (a/x): already pinned at medium on codex by row 1");
+    expect(parseModelMenu([{ provider: "a", id: "x" }, { provider: "a", id: "x", runtime: "pi" }]))
+      .toBe("modelMenu row 2 (a/x): already pinned at medium by row 1");
+    expect(parseModelMenu([{ provider: "a", id: "x", runtime: "gemini" }]))
+      .toBe("modelMenu row 1 (a/x): runtime must be one of pi, claude, codex, or none");
+  });
+
   it("rejects rather than repairs anything mis-shaped, naming the row and field", () => {
     for (const [bad, error] of [
       ["not a list", "modelMenu must be a list"],

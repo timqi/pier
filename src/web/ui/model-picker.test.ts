@@ -56,6 +56,16 @@ it("keeps pinned effort while isolating radio groups across pickers", async () =
   expect(onPick).toHaveBeenLastCalledWith(models[0], "high");
 });
 
+it("leaves a row on another runtime out of the pins", async () => {
+  vi.mocked(mustGetJson).mockResolvedValue({ modelMenu: [{ ...models[0], thinking: "high", runtime: "claude" }] });
+  const props = { models, current: null, thinkingLevel: "low" as const,
+    thinkingLevels: ["low", "high"] as ("low" | "high")[], onPick: vi.fn(), onThinkingPick: vi.fn() };
+  const picker = fake(modelPicker(props));
+  await vi.waitFor(() => expect(mustGetJson).toHaveBeenCalled());
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(picker.textContent).not.toContain("Pinned");
+});
+
 it("names what an unset launch follows, and resets to it", async () => {
   const onChange = vi.fn();
   const inherited = { model: models[0]!, thinking: "high" as const };

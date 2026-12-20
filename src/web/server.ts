@@ -137,6 +137,7 @@ interface WebDeps {
   packages: PackageStore;
   providers: ProviderManager;
   settings: SettingsStore;
+  catalogModels?: Parameters<typeof registerInstanceRoutes>[1]["catalogModels"];
   /** The machine's short hostname: the tab title and the sidebar's head when unnamed. */
   host: string;
   /** Passed straight to the instance routes, which document them. */
@@ -227,6 +228,7 @@ export function createServer(
     packages,
     providers,
     settings,
+    catalogModels,
     catalog,
     names,
     onToolsChanged,
@@ -901,6 +903,7 @@ export function createServer(
     onAccentChanged: chainsChanged,
     passkeys,
     subscribed,
+    catalogModels,
   });
   registerProviderRoutes(app, providers, () => recycle("provider configuration"));
   registerConfigRoutes(app, { config, onConfigWritten: () => recycle("an agent file"), subscribed });

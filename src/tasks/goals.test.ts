@@ -13,7 +13,7 @@ import { openDb } from "../db.js";
 import { EventHub } from "../core/hub.js";
 import { Router } from "../core/router.js";
 import { fakeSession, type FakeSession } from "../core/session.testkit.js";
-import type { AgentFactory, ModelTier } from "../core/types.js";
+import type { AgentFactory, AgentRuntime, ModelTier } from "../core/types.js";
 import { picks } from "./callbacks.js";
 import { parseLaunch } from "./definitions.js";
 import { fixPrompt, statusLine } from "./goals.js";
@@ -61,7 +61,7 @@ function scripted(id: string, replies: Reply[]): FakeSession {
   return s;
 }
 
-function rig(script: Record<string, Reply[]>, menu: { provider: string; id: string; tier?: ModelTier }[] = [], git = true) {
+function rig(script: Record<string, Reply[]>, menu: { provider: string; id: string; tier?: ModelTier; runtime?: AgentRuntime }[] = [], git = true) {
   const cwd = mkdtempSync(join(tmpdir(), "pier-goal-"));
   const head = git ? repo(cwd) : "";
   const sessions = new Map<string, FakeSession>([["main", fakeSession("main", { reply: "main heard" })]]);
@@ -72,7 +72,7 @@ function rig(script: Record<string, Reply[]>, menu: { provider: string; id: stri
     availableModels: async () => [],
     create: async (opts) => {
       const id = `s${String(++n)}`;
-      created.push(`${id}:${opts.model ? `${opts.model.provider}/${opts.model.id}` : "?"}`);
+      created.push(`${id}:${opts.model ? `${opts.model.provider}/${opts.model.id}` : "?"}${opts.runtime ? ` @${opts.runtime}` : ""}`);
       const s = scripted(id, script[id] ?? []);
       sessions.set(id, s);
       return s;
@@ -127,6 +127,14 @@ describe("parseLaunch", () => {
     expect(parseLaunch({ role: "lead", worktree: "b" })).toEqual({ role: "lead", worktree: "b" });
     expect(() => parseLaunch({ role: "lead", rounds: 0 })).toThrow("agent rounds apply to a worker, not a lead");
     expect(() => parseLaunch({ role: "lead", until: "merged" })).toThrow("agent rounds apply to a worker, not a lead");
+  });
+
+  it("keeps a runtime beside a model, pi as none", () => {
+    const model = { provider: "a", id: "x" };
+    expect(parseLaunch({ model, runtime: "codex" })).toEqual({ model, runtime: "codex" });
+    expect(parseLaunch({ model, runtime: "pi" })).toEqual({ model });
+    expect(() => parseLaunch({ runtime: "claude" })).toThrow("agent runtime must be one of pi, claude, codex, beside a model");
+    expect(() => parseLaunch({ model, runtime: "gemini" })).toThrow("agent runtime must be one of pi, claude, codex, beside a model");
   });
 });
 
@@ -486,6 +494,16 @@ describe("a goal", () => {
     );
     await ended(await launch({ reviewModel: "hardest" }));
     expect(created).toEqual(["s1:test/model", "s2:p/strong"]);
+    service.stop();
+  });
+
+  it("reviews an untiered build on its own runtime's row", async () => {
+    const { launch, ended, created, service } = rig(
+      { s1: ["built"], s2: ["Verdict: clean"] },
+      [{ provider: "p", id: "strong" }, { provider: "p", id: "strong", runtime: "claude" }],
+    );
+    await ended(await launch({ model: "p/strong @claude" }));
+    expect(created).toEqual(["s1:p/strong @claude", "s2:p/strong @claude"]);
     service.stop();
   });
 

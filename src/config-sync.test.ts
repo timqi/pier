@@ -15,7 +15,7 @@ import { SettingsStore } from "./settings.js";
 
 const SOURCE = "https://source.example/config-sync/token";
 const agent = (text = "local"): AgentConfigSnapshot => ({ files: { "SYSTEM.md": text, "AGENTS.md": null }, providers: {} });
-const document = (text = "remote") => ({ schemaVersion: CONFIG_SCHEMA_VERSION, instanceId: "other-instance", agent: agent(text), modelMenu: [{ provider: "anthropic", id: "model", thinking: "medium", tier: "balanced" }] });
+const document = (text = "remote") => ({ schemaVersion: CONFIG_SCHEMA_VERSION, instanceId: "other-instance", agent: agent(text), modelMenu: [{ provider: "anthropic", id: "model", thinking: "medium", tier: "balanced" }, { provider: "anthropic", id: "model", thinking: "medium", runtime: "claude" }] });
 const answer = (text = "remote"): string => JSON.stringify(document(text));
 const cleanups: (() => void)[] = [];
 afterEach(() => { for (const cleanup of cleanups.splice(0)) cleanup(); });

@@ -164,7 +164,9 @@ with the buttons.
   ✓ on the pin matching the session's (or the draft's) model *and* level, and
   one button each (`cfg:pin:<i>`, labelled `<n> <id>` — a platform truncates a
   long label). A tap applies both (`setModel`, then `setThinking`) and the
-  note reads `Model set to <id> · <level>.` Nothing pinned: `No pinned models
+  note reads `Model set to <id> · <level>.` A pin on another runtime is
+  refused: `<id> runs on <runtime>, which only task runs use — a chat stays on
+  pi.` Nothing pinned: `No pinned models
   — Settings → Models → Model menu.`; the catalog is the Console's, not a
   chat's.
 - "Directory…" (`cfg:cwd`) lists up to six recent directories — the directory

@@ -342,6 +342,8 @@ export abstract class ChatPanel<S extends PanelState, C> {
     const state = this.state(key);
     const pin = this.deps.control.pins()[index];
     if (!state || !pin) return this.refresh(key, "That model is no longer listed.");
+    // C5: a chat runs on Pi; a row on another runtime is for task runs.
+    if (pin.runtime) return this.refresh(key, `${pin.id} runs on ${pin.runtime}, which only task runs use — a chat stays on pi.`);
     const model = { provider: pin.provider, id: pin.id };
     if (!this.deps.control.knows(key)) {
       state.draft = { ...state.draft, model, thinking: pin.thinking };

@@ -408,6 +408,7 @@ app.route("/", createServer({
   packages,
   providers: factory,
   settings,
+  catalogModels: async () => (await factory.webContext()).modelRegistry.getAll(),
   host: machine,
   subscribed: () => configSync.status().enabled,
   // Assembled here: the catalog reads tools.ts's install record, which web/ may not import.
