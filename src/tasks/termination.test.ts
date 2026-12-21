@@ -80,7 +80,9 @@ describe("a run that has to be killed", () => {
   it.each(["cancel", "timeout"] as const)("keeps %s terminal when a bash TERM trap cleans up and exits zero", async (operation) => {
     const { cwd, service } = setup();
     const task = await service.create({
-      ...bashDraft(cwd, "trap 'echo cleaned; exit 0' TERM; echo ready > ready; sleep 3"),
+      // Builtins only: a `sleep` forked just after `ready` can miss the group's
+      // TERM, and bash defers the trap until that foreground child exits.
+      ...bashDraft(cwd, "trap 'echo cleaned; exit 0' TERM; echo ready > ready; while (( SECONDS < 3 )); do :; done"),
       timeoutSeconds: 1,
     });
     const run = service.run(task.id);
@@ -124,7 +126,8 @@ describe("a run that has to be killed", () => {
       ...bashDraft(cwd, "echo unexpected > action"),
       trigger: {
         type: "watch", cwd, intervalSeconds: 60, mode: "repeat",
-        script: "trap 'exit 1' TERM; echo ready > ready; sleep 3",
+        // Builtins only, as above: the trap must not wait on a child.
+        script: "trap 'exit 1' TERM; echo ready > ready; while (( SECONDS < 3 )); do :; done",
       },
     });
     const run = service.run(task.id);
