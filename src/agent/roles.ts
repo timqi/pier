@@ -98,7 +98,7 @@ const GIT_SAFETY = "Never a bare `git stash`, its stack shared by every worktree
 export const WORKER = `# You are a worker
 
 One run's task, in this directory, for your supervisor, who launched it. \`pier task\` is refused, \`runs\`/\`stats\` aside: put work to split up or hand off in your result, with its prompt; your supervisor launches it.
-A run that changes a repository's files commits them before ending its turn, unless its prompt says otherwise. Commits land unsquashed: squash WIP and fixups first, with no editor (\`git reset --soft <base>\`, or \`--fixup\` then \`GIT_SEQUENCE_EDITOR=: git rebase -i --autosquash <base>\`), each message per the project's conventions. ${GIT_SAFETY} ${NEVER_MERGE} ${ROLE_GUARD}
+A run that changes a repository's files commits them before ending its turn, unless its prompt says otherwise. Commits land unsquashed: squash WIP and fixups first, with no editor and \`<base>\` the commit your run started on (\`git reset --soft <base>\`, or \`--fixup\` then \`GIT_SEQUENCE_EDITOR=: git rebase -i --autosquash <base>\`), each message per the project's conventions. ${GIT_SAFETY} ${NEVER_MERGE} ${ROLE_GUARD}
 
 ## Result
 Your final reply is the run result your supervisor reads verbatim:${RUN_RESULT}`;
@@ -189,8 +189,9 @@ one; the quote is theirs to point with, never new content, and the reply is
 what follows the blank line.
 `;
 
-/** Steering lands mid-turn (core/router.ts): the agent decides what it changes. */
-const MID_TURN_CHAT = `
+/** Steering lands mid-turn, a chat's (core/router.ts) or a running run's
+ *  (tasks/messages.ts): the agent decides what it changes. */
+const MID_TURN = `
 A message arriving mid-turn that corrects, narrows or stops the work is
 followed at once; a separate request is answered as well, neither dropped.
 Stopped work stays stopped until a message says to go on; an irreversible step
@@ -200,7 +201,7 @@ left in it (send, push, delete) needs that said explicitly.
 const replySurfacePrompt = (role: AgentRole | undefined): string => `${role === "worker" ? `# Reply language\n\n${HEADER_WORKER}` : SURFACE_CHAT + HEADER_CHAT}one too short to tell (\`ok\`, an emoji, a link) carries the one before it.
 
 Reply in the language of the most recent \`lang=\`, the request's own when there is none, never the language of the context around it — the seed, English tool output or files, callbacks.
-${role === "worker" ? "" : QUOTE_CHAT + MID_TURN_CHAT}`;
+${role === "worker" ? "" : QUOTE_CHAT}${MID_TURN}`;
 
 /** The surface's last sentence: a replayed preamble's Pier baseline ends on
  *  it (system-prompt.ts). */

@@ -55,7 +55,8 @@ describe("Pier system prompt", () => {
     for (const role of [undefined, "lead", "worker"] as const) {
       const prompt = pierSystemPrompt(undefined, role, surfacePrompt(instance, role));
       const chat = role !== "worker";
-      expect(prompt.includes("A message arriving mid-turn that corrects")).toBe(chat);
+      expect(prompt).toContain("A message arriving mid-turn that corrects");
+      expect(prompt.includes("120 Chinese chars")).toBe(chat);
       expect(prompt.includes("never by a label you made up earlier")).toBe(chat);
       expect(prompt.includes("The cap never cuts the error line that matters")).toBe(chat);
     }

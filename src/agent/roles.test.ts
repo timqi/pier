@@ -211,7 +211,7 @@ describe("the surface prompt", () => {
 describe("prompt sizes", () => {
   it.each([
     ["DISPATCHER", DISPATCHER, 2_090],
-    ["WORKER", WORKER, 470],
+    ["WORKER", WORKER, 480],
     ['lead("build")', lead("build"), 870],
     ["surfacePrompt()", surfacePrompt({ ...instance, publicUrl: "https://pier.example.com" }), 830],
   ])("%s stays under its ceiling", (_name, text, ceiling) => {
