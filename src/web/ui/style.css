@@ -462,7 +462,7 @@ html[data-theme="dark"] .open-item-bot .bot-face[data-emoji] { filter: drop-shad
 .open-item button:focus-visible { outline: 2px solid var(--color-indigo-500); outline-offset: 2px; border-radius: 4px; }
 @media (pointer: coarse) {
   :is(.open-item .session-open, .open-item .item-more, .open-item .item-undo, .open-item .open-item-reopen, .rail-need, #status-item, #chat-title, #chat-menu) { min-height: 44px; min-width: 44px; }
-  /* The hold is the row's menu, not the platform's selection or callout; a mouse still selects its text. */
+  /* The hold is the row's card, not the platform's selection or callout; a mouse still selects its text. */
   .open-item .session-open { -webkit-touch-callout: none; user-select: none; }
   /* A row with no ⋯ keeps its time in the ⋯ rows' column, left of the 44px ⋯ and its 2px gap. */
   .open-item:not(:has(.item-more)) .open-item-time { margin-inline-end: calc(44px + 2px); }
@@ -606,9 +606,11 @@ html[data-theme="dark"] :is(.bot-face, .bot-count) { color: var(--color-neutral-
 .rail-empty { padding: 0.25rem 0 0.25rem 1.5rem; font-size: 0.8125rem; color: var(--color-neutral-400); }
 #rail-sessions { margin-top: 0.5rem; padding-top: 0.25rem; border-top: 1px solid var(--line); }
 /* A session's title is one line, unlike an item's; its overflow makes a block box beside the floated face, not under it.
-   Its time is the hover card's alone. */
+   Its status is its mark's alone, its word in the label and the card with its time; a line with no phrase left goes. */
 #rail-sessions .open-item-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-#rail-sessions .open-item-time { display: none; }
+#rail-sessions :is(.open-item-time, .open-item-state) { display: none; }
+#rail-sessions .open-item-phrase::before { content: none; }
+#rail-sessions .open-item-line:has(.open-item-phrase:empty) { display: none; }
 /* A row's hover card (row-card.ts): never under the pointer's way, the rest of the row past a hairline. */
 .row-card { width: max-content; max-width: min(22rem, calc(100vw - 1rem)); overflow-wrap: anywhere; pointer-events: none; }
 .row-card-status { margin-top: 0.125rem; }

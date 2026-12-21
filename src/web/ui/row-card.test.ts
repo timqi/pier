@@ -9,9 +9,7 @@ beforeEach(async () => {
   vi.resetModules();
   vi.useFakeTimers();
   doc = installDom();
-  vi.stubGlobal("addEventListener", vi.fn());
-  vi.stubGlobal("innerWidth", 1280);
-  vi.stubGlobal("innerHeight", 800);
+  vi.stubGlobal("window", { addEventListener: vi.fn(), innerWidth: 1280, innerHeight: 800 });
   card = await import("./row-card.js");
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });

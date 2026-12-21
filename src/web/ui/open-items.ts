@@ -6,11 +6,10 @@ import { waitsOnYou } from "../../core/reply.js";
 import { TASK_RUN_STATES, type OpenItemPresentation, type OpenItemsSnapshot, type OpenItemTarget, type TaskRunState } from "../../core/types.js";
 import type { ItemRun } from "../../tasks/types.js";
 import type { Fetched } from "./api.js";
-import { h, onHold } from "./dom.js";
+import { h } from "./dom.js";
 import { icon } from "./icons.js";
 import { closeMenu, openMenu, type MenuItem } from "./menu.js";
-import { hoverCard } from "./row-card.js";
-import { eatNextClick } from "./row-gestures.js";
+import { hoverCard, touchHold } from "./row-card.js";
 import { stateGlyph } from "./turn-activity.js";
 
 interface Actions {
@@ -162,19 +161,11 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
   return li;
 }
 
-/** The row's right click and a held finger open its ⋯'s menu, anchored there; a hold eats the click its release makes. */
+/** The row's right click opens its ⋯'s menu, anchored there; a finger's hold, Android's `contextmenu` too, is the row's card. */
 function rowMenu(main: HTMLElement, more: HTMLElement): void {
-  const hold = (): void => {
-    eatNextClick();
-    navigator.vibrate?.(10);
-    more.click();
-  };
-  const endPress = onHold(main, hold, true);
   main.addEventListener("contextmenu", (ev) => {
     ev.preventDefault();
-    // Android's own hold arrives as a contextmenu too; the hold's menu is the one it gets.
-    if (endPress()) hold();
-    else if (more.getAttribute("aria-expanded") !== "true") more.click();
+    if (!touchHold(main, ev) && more.getAttribute("aria-expanded") !== "true") more.click();
   });
 }
 

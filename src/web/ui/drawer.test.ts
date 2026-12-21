@@ -792,8 +792,8 @@ it("lists an item's lead and workers from its status line, each opening its sess
   expect(menu.openMenu).toHaveBeenCalledTimes(calls);
 });
 
-// A held finger on an item row opens its menu and eats the click its release makes; a mouse's press or a moved finger does not.
-it("opens an item row's menu on a held finger, not on a mouse or a moved finger", () => {
+// A held finger on a row shows its card, not its menu, and eats the click its release makes; a mouse's press or a moved finger does not.
+it("shows a row's card on a held finger until it lifts, not on a mouse or a moved finger, and never the menu", () => {
   vi.useFakeTimers();
   const c = { id: "a", name: "Main", archived: false };
   open = { items: [{ problem: "auth", stage: "", status: "running", runs: [], chain: c }], unlisted: [] };
@@ -801,22 +801,26 @@ it("opens an item row's menu on a held finger, not on a mouse or a moved finger"
   const main = item("item:a/auth").querySelector(".session-open")!;
   const press = (type: string, x = 0, pointerType = "touch") =>
     main.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { pointerType, isPrimary: true, clientX: x, clientY: 0 }));
+  const card = () => doc.querySelector(".row-card");
   press("pointerdown", 0, "mouse");
   vi.advanceTimersByTime(500);
   press("pointerdown");
   press("pointermove", 20);
   vi.advanceTimersByTime(500);
-  expect(menu.openMenu).not.toHaveBeenCalled();
+  expect(card()).toBeNull();
   press("pointerdown");
   vi.advanceTimersByTime(450);
-  expect(menu.openMenu).toHaveBeenLastCalledWith(item("item:a/auth").querySelector(".item-more"), expect.anything(), "auth");
+  expect(card()!.querySelector(".row-card-title")!.textContent).toBe("auth");
+  // Android's own hold, a contextmenu during it, is the card's: neither the platform's menu nor the row's.
+  const android = new Event("contextmenu", { cancelable: true });
+  main.dispatchEvent(android);
+  expect([android.defaultPrevented, menu.openMenu.mock.calls.length]).toEqual([true, 0]);
+  press("pointerup");
+  expect(card()).toBeNull();
   const click = new Event("click", { cancelable: true });
   doc.dispatchEvent(click);
   expect(click.defaultPrevented).toBe(true);
-  // Android's own hold, a contextmenu after it, opens nothing twice: the menu it opened marks its ⋯ expanded.
-  item("item:a/auth").querySelector(".item-more")!.setAttribute("aria-expanded", "true");
-  main.dispatchEvent(new Event("contextmenu", { cancelable: true }));
-  expect(menu.openMenu).toHaveBeenCalledTimes(1);
+  expect(menu.openMenu).not.toHaveBeenCalled();
   vi.useRealTimers();
 });
 
