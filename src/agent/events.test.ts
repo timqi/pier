@@ -349,6 +349,25 @@ describe("toSessionEvents", () => {
     });
   });
 
+  it("ends a dispatch turn on its last receipt, after the runs it queued, not at its call's stream start", () => {
+    // Pi stamps the call at stream start; the run is queued while the tool runs, before the receipt.
+    const call: PiMessage = { role: "assistant", stopReason: "toolUse", timestamp: 2000, content: [{ type: "toolCall", id: "a", name: "bash", arguments: {} }] };
+    const receipt: PiMessage = { role: "toolResult", toolCallId: "a", timestamp: 9000, content: "queued r1 · x", details: { pierDispatch: true } };
+    expect(toChatTurns([{ role: "user", content: "research it", timestamp: 1000 }, call, receipt]).at(-1)).toMatchObject({
+      role: "assistant", text: "", meta: { completedAt: 9000, durationMs: 8000 },
+    });
+    // Beside another call Pi goes on; an empty answer then ends the turn after every receipt, steps and all.
+    const mixed: PiMessage = { ...call, content: [{ type: "toolCall", id: "a", name: "bash", arguments: {} }, { type: "toolCall", id: "b", name: "bash", arguments: {} }] };
+    const turns = toChatTurns([
+      { role: "user", content: "research it", timestamp: 1000 }, mixed, receipt,
+      { role: "toolResult", toolCallId: "b", timestamp: 9100, content: "ok" },
+      { role: "assistant", stopReason: "stop", timestamp: 9200, content: [] },
+      { role: "user", content: "and then?", timestamp: 20_000 },
+    ]);
+    expect(turns[1]).toMatchObject({ role: "assistant", text: "", meta: { completedAt: 9200 }, steps: [{ kind: "tool", id: "a" }, { kind: "tool", id: "b" }] });
+    expect(turns[2]).toEqual({ role: "user", text: "and then?", at: 20_000 });
+  });
+
   it("drops a reply's `<say>` tags, keeping their text, when it dispatched nothing", () => {
     const reply: PiMessage = { role: "assistant", stopReason: "stop", timestamp: 1, content: [{ type: "text", text: "Run r1 done.\n<say>Merged, tests green.</say>" }] };
     expect(toSessionEvents({ type: "turn_end", message: reply }, true)).toEqual([{ type: "turn-end", text: "Run r1 done.\nMerged, tests green." }]);

@@ -292,7 +292,8 @@ export function toChatTurns(messages: PiMessage[]): ChatTurn[] {
     }
 
     const hasTools = m.role === "assistant" && hasToolCalls(m);
-    const dispatch = endsOnDispatch(m, resultsAfter(messages, i));
+    const results = resultsAfter(messages, i);
+    const dispatch = endsOnDispatch(m, results);
     if (m.role === "assistant" && Array.isArray(m.content)) {
       for (const part of m.content) {
         const work = dispatch && part.type === "text" ? saidBeside(part.text ?? "").work : part.text;
@@ -315,8 +316,10 @@ export function toChatTurns(messages: PiMessage[]): ChatTurn[] {
 
     const text = textOf(m.content);
     // Its tool steps are filled in by the results that follow, the same objects.
+    // It ends on its last receipt, not at its call's stream start: the runs it
+    // queued in between are placed by that end (web/ui/chat.ts `queuedBy`).
     if (dispatch) {
-      flush("assistant", saidBeside(text).said, turnMetaAt(messages, i), undefined, m.timestamp);
+      flush("assistant", saidBeside(text).said, turnMetaAt(messages, i, results.at(-1)?.timestamp), undefined, m.timestamp);
       candidate = undefined;
       continue;
     }
@@ -332,7 +335,13 @@ export function toChatTurns(messages: PiMessage[]): ChatTurn[] {
       continue;
     }
     // Tool-bearing messages are intermediate work, even when they include text.
-    if (!text || hasTools) continue;
+    if (hasTools) continue;
+    // A turn that worked and ended saying nothing is still a turn: its empty last
+    // message, stamped after every receipt, is the end its runs are placed by.
+    if (!text) {
+      if (m.role === "assistant" && steps.length) flush("assistant", "", turnMetaAt(messages, i), undefined, m.timestamp);
+      continue;
+    }
     flush(m.role, m.role === "assistant" ? unsay(text) : text, m.role === "assistant" ? turnMetaAt(messages, i) : undefined, undefined, m.timestamp);
     if (m.role === "assistant") candidate = turns[turns.length - 1];
   }
