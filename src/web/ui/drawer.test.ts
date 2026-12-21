@@ -55,7 +55,7 @@ const labels = () => rows().map((b) => b.querySelector(".open-item-title")!.text
 const item = (key: string) => sections().querySelector(`[data-row-key='${key}']`)!;
 const rail = () => doc.querySelector("#rail-items")!;
 const railRows = () => rail().querySelectorAll(".open-item-title").map((t) => t.textContent);
-/** The sidebar's Sessions section: every unlisted run and live session, apart from the items. */
+/** The sidebar's Sessions section: every unlisted run, item's live run and live session, apart from the items. */
 const railSessions = () => doc.querySelector("#rail-sessions")!;
 const railLoose = () => railSessions().querySelectorAll(".open-item-title").map((t) => t.textContent);
 
@@ -119,14 +119,14 @@ it("lists the items, then every session — an item's run's too — under their 
   ], unlisted: [run("q", { name: "Queued one", state: "queued", targetSessionId: null })] };
   drawer.renderDrawer();
   // The server's order, whatever each row's status; the sidebar keeps the items apart from the rest.
-  expect(labels()).toEqual(["原始完整问题", "merged", "gone", "auth", "Queued one", "s-lead", "free", "queued"]);
-  // The item's lead session is in both sections; the bar counts it once.
+  expect(labels()).toEqual(["原始完整问题", "merged", "gone", "auth", "Queued one", "auth review", "s-lead", "free", "queued"]);
+  // The item's lead session and its live run are in both sections; the bar counts each item once.
   expect(shown("#status-item-count")).toBe("7");
   expect(sections().querySelectorAll("[data-list]").map((list) => list.children.map((li) => li.dataset.rowKey))).toEqual(
-    [["item:原始完整问题", "item:merged", "item:gone", "item:auth"], ["run:q", "session:s-lead", "session:free", "session:queued"]]);
-  expect([shown("#rail-items-head"), shown("#rail-sessions-head")]).toEqual(["Items \u00b7 4", "Sessions \u00b7 4"]);
+    [["item:原始完整问题", "item:merged", "item:gone", "item:auth"], ["run:q", "run:work", "session:s-lead", "session:free", "session:queued"]]);
+  expect([shown("#rail-items-head"), shown("#rail-sessions-head")]).toEqual(["Items \u00b7 4", "Sessions \u00b7 5"]);
   expect(railRows()).toEqual(["原始完整问题", "merged", "gone", "auth"]);
-  expect(railLoose()).toEqual(["Queued one", "s-lead", "free", "queued"]);
+  expect(railLoose()).toEqual(["Queued one", "auth review", "s-lead", "free", "queued"]);
   // An item is titled by its problem, its topic tags' name; the runs' name is the tooltip's.
   expect(lead().title).toBe("7 open — 原始完整问题 (稳定标题) — needs you · 10m · 是否合并？授权只限本分支。");
   // The question's first clause is the second line; the wait and the rest are the tooltip's.
@@ -155,7 +155,7 @@ it("lists the items, then every session — an item's run's too — under their 
   expect(sections().querySelectorAll(".topic-dot")).toHaveLength(0);
   expect(phrase("session:free")).toBe("turn finished — not viewed yet");
   // An item's row has its menu's ⋯ beside the row's one control; a run's or a session's has nothing else.
-  expect(sections().querySelectorAll(".open-item").map((li) => li.querySelectorAll("button").length)).toEqual([2, 2, 2, 2, 1, 1, 1, 1]);
+  expect(sections().querySelectorAll(".open-item").map((li) => li.querySelectorAll("button").length)).toEqual([2, 2, 2, 2, 1, 1, 1, 1, 1]);
   expect(item("item:原始完整问题").querySelector(".session-open")!.title).toBe("稳定标题\nneeds you · 10m · 是否合并？授权只限本分支。");
   expect(item("item:auth").querySelector(".session-open")!.title).toBe("auth review\nin progress · 实现中 · usually ~8m\nopen 10m \u00b7 elapsed 5m \u00b7 7 runs behind this item, 2 active \u2014 its own and the ones they launched");
   expect(item("item:merged").querySelector(".session-open")!.title).toBe("done · restart pending");
@@ -167,6 +167,28 @@ it("lists the items, then every session — an item's run's too — under their 
   expect(item("item:auth").querySelector(".item-more")!.getAttribute("aria-label")).toBe("Actions for auth");
   choose(item("item:auth"), "Item view");
   expect(itemView).toHaveBeenCalledWith("auth", undefined);
+});
+
+it("lists an item's live run in Sessions though /api/sessions leaves its fresh worker session out, wearing the item's bot", () => {
+  const info = (id: string, name: string) => ({ id, name, createdAt: 1, unread: false, waiting: 0, accent: "indigo" });
+  chains = [info("a", "Main"), info("b", "Ops")];
+  const ops = { id: "b", name: "Ops", archived: false };
+  sessions = [row("s-reused", { runLive: true, unread: true })];
+  open = { items: [{ problem: "p", stage: "", status: "running", chain: ops, runs: [
+    run("fresh", { name: "worker", title: "Fresh worker" }), run("reused", { state: "queued" }), run("old", { state: "succeeded" }),
+  ] }], unlisted: [] };
+  drawer.renderDrawer();
+  // A finished run has no row; a live one's session has no row of its own beside it.
+  expect(railLoose()).toEqual(["Fresh worker", "reused"]);
+  expect(railSessions().querySelectorAll("[data-row-key]").map((li) => li.dataset.rowKey)).toEqual(["run:fresh", "run:reused"]);
+  expect(item("run:fresh").querySelector(".open-item-bot")!.title).toBe("Ops");
+  // The held session's unread turn stays on the run's row that stands in for it.
+  const mark = (key: string) => item(key).querySelector(".item-mark")!.dataset.status;
+  expect([mark("run:fresh"), mark("run:reused")]).toEqual(["running", "waiting on you"]);
+  expect(item("run:reused").querySelector(".open-item-phrase")!.textContent).toBe("turn finished — not viewed yet");
+  expect(shown("#status-item-count")).toBe("1");
+  item("run:fresh").querySelector(".session-open")!.onclick?.();
+  expect(openItem).toHaveBeenLastCalledWith(expect.objectContaining({ direct: true, runs: [expect.objectContaining({ runId: "fresh", targetSessionId: "s-fresh" })] }), undefined);
 });
 
 it("keeps controls and focus on problem identity across title and state refreshes", () => {
@@ -299,7 +321,7 @@ it("opens the sidebar on its most urgent row from the lead and ⌘⇧P", () => {
   sessions = [row("a", { state: "streaming" })];
   drawer.renderDrawer();
   expect([sidebar.openSidebar.mock.lastCall![1](), doc.querySelector("#status-item-state")!.dataset.status]).toEqual([item("item:s").querySelector(".session-open"), "stopped"]);
-  rows()[2]!.onclick?.();
+  item("session:a").querySelector(".session-open")!.onclick?.();
   expect(openItem).toHaveBeenCalledWith(expect.objectContaining({ direct: true, runs: [{ runId: "a", targetSessionId: "a" }] }), undefined);
 });
 

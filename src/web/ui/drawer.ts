@@ -207,8 +207,11 @@ const URGENCY: RowStatus[] = ["waiting on you", "stopped", "running", "queued", 
 const mostUrgent = (rows: OpenItemPresentation[]): OpenItemPresentation | undefined =>
   rows.reduce<OpenItemPresentation | undefined>((a, p) => (!a || URGENCY.indexOf(p.status) < URGENCY.indexOf(a.status) ? p : a), undefined);
 
-function unlistedRow(r: OpenRun, now: number): OpenItemPresentation {
-  return { ...openItemPresentation({ problem: r.name, title: r.title, stage: "", runs: [r], status: r.state === "queued" ? "queued" : "running" }, now, `run:${r.runId}`), direct: true };
+/** `held`: the run's session, whose unread turn the row keeps, since the run's row stands in for that session's. */
+function unlistedRow(r: OpenRun, now: number, held?: SessionInfo): OpenItemPresentation {
+  const [status, stage]: [RowStatus, string] = held && markOf(held) === "unread"
+    ? [MARK_ROW.unread[0], MARK_ROW.unread[1](held)] : [r.state === "queued" ? "queued" : "running", ""];
+  return { ...openItemPresentation({ problem: r.name, title: r.title, stage, runs: [r], status }, now, `run:${r.runId}`), direct: true };
 }
 
 /** Row nodes by key, reused across renders so a refresh between mousedown and mouseup keeps the click. */
@@ -231,19 +234,24 @@ const focusedRow = (key: string): number =>
 
 /** Items keep their own identity even when they hold the same session; only independent sessions deduplicate.
  *  `loose` lists every session, an item's run's too, so a session an item holds is in both sections; `ordered`,
- *  what the bar leads with and counts, has it once. In the server's order, whichever chain the pane shows. */
+ *  what the bar leads with and counts, has it once. A session a queued or running run holds, an unlisted one or an
+ *  item's, shows as that run's row. In the server's order, whichever chain the pane shows. */
 function listed(now: number): Listed & { sessions: SessionInfo[]; dropped: string[] } {
   const open = deps.open() ?? { items: [], unlisted: [] };
   const target = (r: OpenRun): string[] => (r.targetSessionId ? [r.targetSessionId] : []);
   const heldByItem = new Set(open.items.flatMap((i) => i.runs).flatMap(target).map((id) => `session:${id}`));
-  const heldByRun = new Set(open.unlisted.flatMap(target));
+  // An item's live run is a Sessions row too: a fresh worker's session is not in /api/sessions, the server leaving task-owned ones out.
+  const itemRuns = [...new Map(open.items.flatMap((i) => i.runs.filter((r) => r.state === "queued" || r.state === "running")
+    .map((r): [string, OpenRun & { chain?: ItemChain }] => [r.runId, { ...r, chain: i.chain }]))).values()];
+  const runs = [...open.unlisted, ...itemRuns];
+  const heldByRun = new Set(runs.flatMap(target));
   const sessions = inProgress(deps.sessions(), deps.chain(), deps.chains());
   const chainOf = new Map(open.items.map((i) => [itemKey(i.problem, i.chain?.id), i.chain]));
-  const bots = new Map([...chainOf, ...open.unlisted.map((r): [string, ItemChain | undefined] => [`run:${r.runId}`, r.chain]),
+  const bots = new Map([...chainOf, ...runs.map((r): [string, ItemChain | undefined] => [`run:${r.runId}`, r.chain]),
     ...sessions.map((s): [string, ItemChain | undefined] => [`session:${s.id}`, s.chain])]);
   // One rule on every row: a lead's session behind it — an item's tree, a run's launches (`OpenRun.workers`), a session's phase.
   const leads = new Set([...open.items.flatMap((i) => (i.tree?.lead ? [itemKey(i.problem, i.chain?.id)] : [])),
-    ...open.unlisted.flatMap((r) => (r.workers ? [`run:${r.runId}`] : [])), ...sessions.flatMap((s) => (s.phase ? [`session:${s.id}`] : []))]);
+    ...runs.flatMap((r) => (r.workers ? [`run:${r.runId}`] : [])), ...sessions.flatMap((s) => (s.phase ? [`session:${s.id}`] : []))]);
   for (const key of closing) if (!chainOf.has(key)) closing.delete(key);
   // Its item left the list while its Undo showed, closed elsewhere: nothing is left to close.
   const dropped = [...pending.keys()].filter((key) => !chainOf.has(key));
@@ -251,7 +259,7 @@ function listed(now: number): Listed & { sessions: SessionInfo[]; dropped: strin
   const time = (at: number | undefined): string => at === undefined ? "" : since(at, now);
   const times = new Map([
     ...open.items.map((i): [string, string] => [itemKey(i.problem, i.chain?.id), time(itemSince(i))]),
-    ...open.unlisted.map((r): [string, string] => [`run:${r.runId}`, time(r.queuedAt)]),
+    ...runs.map((r): [string, string] => [`run:${r.runId}`, time(r.queuedAt)]),
     ...sessions.map((s): [string, string] => [`session:${s.id}`, time(rowSince(s))]),
   ]);
   const runRows = open.unlisted.map((r) => unlistedRow(r, now));
@@ -259,7 +267,8 @@ function listed(now: number): Listed & { sessions: SessionInfo[]; dropped: strin
     const mark = markOf(s);
     return mark && !heldByRun.has(s.id) ? [sessionRow(s, mark)] : [];
   });
-  const loose = [...runRows, ...sessionRows];
+  const loose = [...runRows, ...itemRuns.map((r) => unlistedRow(r, now, sessions.find((s) => s.id === r.targetSessionId))), ...sessionRows];
+  // An item's run is left out: the bar counts its item once.
   const ordered = [
     ...open.items.map((i) => itemRow(i, now)).filter((p) => !closing.has(p.key)),
     ...runRows, ...sessionRows.filter((p) => !heldByItem.has(p.key)),
@@ -342,7 +351,7 @@ const railList = h("ul", "");
 railList.dataset.list = ""; // the arrows' walk, by section (chains.ts)
 const railEmpty = h("p", "rail-empty", "Nothing open");
 let railRows: HTMLElement[] = [];
-/** The sidebar's Sessions section (index.html): every unlisted run and live session, an item's run's included. */
+/** The sidebar's Sessions section (index.html): every unlisted run, every item's live run and every live session. */
 const railSessions = $("#rail-sessions");
 const railSessionsHead = h("p", "rail-head", "Sessions");
 railSessionsHead.id = "rail-sessions-head";
