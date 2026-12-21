@@ -406,7 +406,7 @@ main:has(#queue-panel:not(.hidden)) #fabs { margin-bottom: 10px; }
 .open-item:has(.session-open:hover), .open-item:focus-within { background: var(--row-hover); }
 .open-item:has([aria-current]) { background: var(--color-indigo-50); }
 .open-item:has([aria-current]) .open-item-title { color: var(--color-indigo-700); }
-.open-item-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-weight: 400; line-height: 1.35; }
+.open-item-title { font-weight: 400; line-height: 1.35; }
 /* Bold by a stroke, not a weight: a heavier weight is wider and can wrap the title to a second line as the row starts waiting. */
 .open-item[data-status="waiting on you"] .open-item-title { -webkit-text-stroke: 0.035em currentColor; }
 /* A row held to 44px for a thumb centres its lines there, the mark still on the title's first. */
