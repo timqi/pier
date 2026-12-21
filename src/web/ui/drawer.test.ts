@@ -55,7 +55,7 @@ const labels = () => rows().map((b) => b.querySelector(".open-item-title")!.text
 const item = (key: string) => sections().querySelector(`[data-row-key='${key}']`)!;
 const rail = () => doc.querySelector("#rail-items")!;
 const railRows = () => rail().querySelectorAll(".open-item-title").map((t) => t.textContent);
-/** The sidebar's Sessions section: the rows no item holds, apart from the items. */
+/** The sidebar's Sessions section: every unlisted run and live session, apart from the items. */
 const railSessions = () => doc.querySelector("#rail-sessions")!;
 const railLoose = () => railSessions().querySelectorAll(".open-item-title").map((t) => t.textContent);
 
@@ -108,7 +108,7 @@ it("leaves the chain off the list and counts the head's unread on the app badge"
   expect(drawer.inProgress(sessions, chain).map((s) => s.id)).toEqual(["c"]);
 });
 
-it("lists the items, then the rows no item holds under their own head, short titles, visible questions and metadata, one control a row with the full wording as its tooltip", () => {
+it("lists the items, then every session — an item's run's too — under their own head, short titles, visible questions and metadata, one control a row with the full wording as its tooltip", () => {
   vi.spyOn(Date, "now").mockReturnValue(10 * 60_000);
   sessions = [row("s-lead", { state: "streaming" }), row("free", { unread: true }), row("queued", { phase: "build", runLive: true })];
   open = { items: [
@@ -119,13 +119,14 @@ it("lists the items, then the rows no item holds under their own head, short tit
   ], unlisted: [run("q", { name: "Queued one", state: "queued", targetSessionId: null })] };
   drawer.renderDrawer();
   // The server's order, whatever each row's status; the sidebar keeps the items apart from the rest.
-  expect(labels()).toEqual(["原始完整问题", "merged", "gone", "auth", "Queued one", "free", "queued"]);
+  expect(labels()).toEqual(["原始完整问题", "merged", "gone", "auth", "Queued one", "s-lead", "free", "queued"]);
+  // The item's lead session is in both sections; the bar counts it once.
   expect(shown("#status-item-count")).toBe("7");
   expect(sections().querySelectorAll("[data-list]").map((list) => list.children.map((li) => li.dataset.rowKey))).toEqual(
-    [["item:原始完整问题", "item:merged", "item:gone", "item:auth"], ["run:q", "session:free", "session:queued"]]);
-  expect([shown("#rail-items-head"), shown("#rail-sessions-head")]).toEqual(["Items \u00b7 4", "Sessions \u00b7 3"]);
+    [["item:原始完整问题", "item:merged", "item:gone", "item:auth"], ["run:q", "session:s-lead", "session:free", "session:queued"]]);
+  expect([shown("#rail-items-head"), shown("#rail-sessions-head")]).toEqual(["Items \u00b7 4", "Sessions \u00b7 4"]);
   expect(railRows()).toEqual(["原始完整问题", "merged", "gone", "auth"]);
-  expect(railLoose()).toEqual(["Queued one", "free", "queued"]);
+  expect(railLoose()).toEqual(["Queued one", "s-lead", "free", "queued"]);
   // An item is titled by its problem, its topic tags' name; the runs' name is the tooltip's.
   expect(lead().title).toBe("7 open — 原始完整问题 (稳定标题) — needs you · 10m · 是否合并？授权只限本分支。");
   // The question's first clause is the second line; the wait and the rest are the tooltip's.
@@ -154,7 +155,7 @@ it("lists the items, then the rows no item holds under their own head, short tit
   expect(sections().querySelectorAll(".topic-dot")).toHaveLength(0);
   expect(phrase("session:free")).toBe("turn finished — not viewed yet");
   // An item's row has its menu's ⋯ beside the row's one control; a run's or a session's has nothing else.
-  expect(sections().querySelectorAll(".open-item").map((li) => li.querySelectorAll("button").length)).toEqual([2, 2, 2, 2, 1, 1, 1]);
+  expect(sections().querySelectorAll(".open-item").map((li) => li.querySelectorAll("button").length)).toEqual([2, 2, 2, 2, 1, 1, 1, 1]);
   expect(item("item:原始完整问题").querySelector(".session-open")!.title).toBe("稳定标题\nneeds you · 10m · 是否合并？授权只限本分支。");
   expect(item("item:auth").querySelector(".session-open")!.title).toBe("auth review\nin progress · 实现中 · usually ~8m\nopen 10m \u00b7 elapsed 5m \u00b7 7 runs behind this item, 2 active \u2014 its own and the ones they launched");
   expect(item("item:merged").querySelector(".session-open")!.title).toBe("done · restart pending");

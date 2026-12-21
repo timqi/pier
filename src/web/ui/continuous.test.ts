@@ -60,9 +60,9 @@ it("keeps a finished lead in progress while unread and drops it once viewed", ()
 const ledgerRun = (runId: string, over: Partial<OpenRun> = {}): OpenRun =>
   ({ runId, name: runId, state: "running", targetSessionId: `s-${runId}`, cwd: null, queuedAt: 0, finishedAt: null, ...over });
 
-// The item is the row: a lead it names is not a session row beside it, and a
-// failed unlisted run is not in progress.
-it("lists each open item once, in the server's order, with who runs it and where it stands", () => {
+// The item is the row in Items: the lead it names is a session row only in Sessions,
+// and a failed unlisted run is not in progress.
+it("lists each open item once among the items, in the server's order, with who runs it and where it stands", () => {
   state.chain = [member("h1")];
   sessions = [row("h1"), row("s-lead1abcdef", { title: "open items 视图", phase: "design", runLive: true })];
   state.items = {
@@ -78,7 +78,7 @@ it("lists each open item once, in the server's order, with who runs it and where
   open();
   const rows = () => doc.querySelectorAll("[data-row-key]");
   const ids = rows().map((el) => el.dataset.rowKey);
-  expect(ids).toEqual(["item:open items 视图", "item:model menu", "item:auth review", "run:q1"]);
+  expect(ids).toEqual(["item:open items 视图", "item:model menu", "item:auth review", "run:q1", "session:s-lead1abcdef"]);
   const byId = (id: string) => rows().find((el) => el.dataset.rowKey === id)!;
   expect(byId("item:open items 视图").querySelector(".open-item-phrase")!.textContent).toBe("lead designing");
   expect(byId("item:open items 视图").querySelector(".session-open")!.title).toContain("workers: 1 running");

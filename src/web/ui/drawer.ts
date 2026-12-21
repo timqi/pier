@@ -1,6 +1,6 @@
 // What needs you and what is running: the sidebar's Items and Sessions sections —
-// the open items, then the live sessions no item holds, one row each — counted in the
-// bar by the lead, the most urgent row's status mark, which opens the sidebar on it.
+// the open items, then every live session, an item's run's included. The bar's lead counts each once
+// and wears the most urgent row's status mark; it opens the sidebar on that row.
 
 import { getJson, refused } from "./api.js";
 import { botFace, closeSidebar, openSidebar, sidebarDocked, sidebarReady } from "./chains.js";
@@ -220,20 +220,23 @@ const pending = new Map<string, { problem: string; chain: string; timer: ReturnT
 const UNDO_MS = 5000;
 /** In place of a row whose Close waits: Undo is the only control, the row's key kept so focus and search find it. */
 const undoNodes = new Map<string, HTMLElement>();
-/** A render's rows in order and, by key, the chain of each item row, the bot each row wears, the rows a lead's session
- *  stands behind and how long each row has been in its status. */
+/** A render's rows in order, the Sessions section's rows and, by key, the chain of each item row, the bot each row wears,
+ *  the rows a lead's session stands behind and how long each row has been in its status. */
 interface Listed {
-  ordered: OpenItemPresentation[]; chainOf: Map<string, OpenItem["chain"]>; bots: Map<string, ItemChain | undefined>; leads: Set<string>; times: Map<string, string>;
+  ordered: OpenItemPresentation[]; loose: OpenItemPresentation[]; chainOf: Map<string, OpenItem["chain"]>; bots: Map<string, ItemChain | undefined>; leads: Set<string>; times: Map<string, string>;
 }
 /** Where `key`'s row stands in the Items list while the focus is inside it, else -1. */
 const focusedRow = (key: string): number =>
   [...railList.children].findIndex((li) => (li as HTMLElement).dataset.rowKey === key && li.contains(document.activeElement));
 
 /** Items keep their own identity even when they hold the same session; only independent sessions deduplicate.
- *  In the server's order, whichever chain the pane shows: a row's status never moves it. */
+ *  `loose` lists every session, an item's run's too, so a session an item holds is in both sections; `ordered`,
+ *  what the bar leads with and counts, has it once. In the server's order, whichever chain the pane shows. */
 function listed(now: number): Listed & { sessions: SessionInfo[]; dropped: string[] } {
   const open = deps.open() ?? { items: [], unlisted: [] };
-  const held = new Set([...open.items.flatMap((i) => i.runs), ...open.unlisted].flatMap((r) => (r.targetSessionId ? [r.targetSessionId] : [])));
+  const target = (r: OpenRun): string[] => (r.targetSessionId ? [r.targetSessionId] : []);
+  const heldByItem = new Set(open.items.flatMap((i) => i.runs).flatMap(target).map((id) => `session:${id}`));
+  const heldByRun = new Set(open.unlisted.flatMap(target));
   const sessions = inProgress(deps.sessions(), deps.chain(), deps.chains());
   const chainOf = new Map(open.items.map((i) => [itemKey(i.problem, i.chain?.id), i.chain]));
   const bots = new Map([...chainOf, ...open.unlisted.map((r): [string, ItemChain | undefined] => [`run:${r.runId}`, r.chain]),
@@ -251,21 +254,22 @@ function listed(now: number): Listed & { sessions: SessionInfo[]; dropped: strin
     ...open.unlisted.map((r): [string, string] => [`run:${r.runId}`, time(r.queuedAt)]),
     ...sessions.map((s): [string, string] => [`session:${s.id}`, time(rowSince(s))]),
   ]);
+  const runRows = open.unlisted.map((r) => unlistedRow(r, now));
+  const sessionRows = sessions.flatMap((s) => {
+    const mark = markOf(s);
+    return mark && !heldByRun.has(s.id) ? [sessionRow(s, mark)] : [];
+  });
+  const loose = [...runRows, ...sessionRows];
   const ordered = [
     ...open.items.map((i) => itemRow(i, now)).filter((p) => !closing.has(p.key)),
-    ...open.unlisted.map((r) => unlistedRow(r, now)),
-    ...sessions.flatMap((s) => {
-      const mark = markOf(s);
-      return mark && !held.has(s.id) ? [sessionRow(s, mark)] : [];
-    }),
+    ...runRows, ...sessionRows.filter((p) => !heldByItem.has(p.key)),
   ];
-  return { ordered, chainOf, bots, leads, times, sessions, dropped };
+  return { ordered, loose, chainOf, bots, leads, times, sessions, dropped };
 }
 
-/** The row nodes for `ordered`, reused by key; a node whose row left is dropped. Item rows first,
- *  then `loose`, the rows no item holds — unlisted runs and independent sessions — under their own head. */
-function rowsOf({ ordered, chainOf, bots, leads, times }: Listed): { items: HTMLElement[]; loose: HTMLElement[] } {
-  const keys = new Set(ordered.map((p) => p.key));
+/** The row nodes for the item rows and `loose`, reused by key; a node whose row left is dropped. */
+function rowsOf({ ordered, loose, chainOf, bots, leads, times }: Listed): { items: HTMLElement[]; loose: HTMLElement[] } {
+  const keys = new Set([...ordered, ...loose].map((p) => p.key));
   for (const [key, node] of rowNodes) if (!keys.has(key)) { node.remove(); rowNodes.delete(key); }
   for (const [key, node] of undoNodes) if (!pending.has(key)) { node.remove(); undoNodes.delete(key); }
   const drawn = (p: OpenItemPresentation): HTMLElement => {
@@ -291,7 +295,7 @@ function rowsOf({ ordered, chainOf, bots, leads, times }: Listed): { items: HTML
     rowNodes.set(p.key, node);
     return node;
   };
-  return { items: ordered.filter((p) => !p.direct).map(drawn), loose: ordered.filter((p) => p.direct).map(drawn) };
+  return { items: ordered.filter((p) => !p.direct).map(drawn), loose: loose.map(drawn) };
 }
 
 function undoRow(p: OpenItemPresentation): HTMLElement {
@@ -338,7 +342,7 @@ const railList = h("ul", "");
 railList.dataset.list = ""; // the arrows' walk, by section (chains.ts)
 const railEmpty = h("p", "rail-empty", "Nothing open");
 let railRows: HTMLElement[] = [];
-/** The sidebar's Sessions section (index.html): the rows no item holds, apart from the items. */
+/** The sidebar's Sessions section (index.html): every unlisted run and live session, an item's run's included. */
 const railSessions = $("#rail-sessions");
 const railSessionsHead = h("p", "rail-head", "Sessions");
 railSessionsHead.id = "rail-sessions-head";
