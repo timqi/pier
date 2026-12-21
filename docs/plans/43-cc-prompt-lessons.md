@@ -2,7 +2,7 @@
 
 把报告 `/home/qiqi/.pier/artifacts/2026-12-21-claude-code-prompt-lessons.md` 的 11 条借鉴点并进 Pier 的提示词：定下的措辞、归属、步骤和量化。分支 `cc-prompt-lessons`。`native/` 不动，不重启、不部署。
 
-状态：**已构建**（分支 `cc-prompt-lessons`），待终审。
+状态：**已构建**（分支 `cc-prompt-lessons`），终审 clean 于 `2434bb7b`。
 
 ## 约束
 
@@ -91,7 +91,7 @@
 | A | 量「改前」；1、7+11、10；删 pier-web 重复句 | 已完成 |
 | B | 2、3、4、5 | 已完成 |
 | C | 6、9；量「改后」，填 §量化 | 已完成 |
-| 终审 | 整支 review goal | 进行中 |
+| 终审 | 整支 review goal | 已完成 |
 
 ## 量化
 
