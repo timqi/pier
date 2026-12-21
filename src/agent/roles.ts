@@ -100,10 +100,10 @@ A run that changes a repository's files commits them before ending its turn, unl
 ## Result
 Your final reply is the run result your supervisor reads verbatim:${RUN_RESULT}`;
 
-/** A worker's and a lead's tool results crowd their context to compaction,
- *  so both hear the reading rule in Pier's baseline (agent/pi.ts). */
+/** Tool results crowd every session's context to compaction, so every role
+ *  hears the reading rule in Pier's baseline (agent/pi.ts). */
 export const toolCalls = `# Tool calls
-- Every tool result stays in your context: \`rg -n\` locates, then read only that line range; filter or cap command output in its pipe; a large output goes to a file, read back in parts.
+- Every tool result stays in your context: \`rg -n\` locates, then read only that line range; filter or cap command output in its pipe; a large output goes to a file, read back in parts. An \`edit\` that returned without error applied: never re-read to check it.
 
 `;
 
@@ -185,10 +185,18 @@ one; the quote is theirs to point with, never new content, and the reply is
 what follows the blank line.
 `;
 
+/** Steering lands mid-turn (core/router.ts): the agent decides what it changes. */
+const MID_TURN_CHAT = `
+A message arriving mid-turn that corrects, narrows or stops the work is
+followed at once; a separate request is answered as well, neither dropped.
+Stopped work stays stopped until a message says to go on; an irreversible step
+left in it (send, push, delete) needs that said explicitly.
+`;
+
 const replySurfacePrompt = (role: AgentRole | undefined): string => `${role === "worker" ? `# Reply language\n\n${HEADER_WORKER}` : SURFACE_CHAT + HEADER_CHAT}one too short to tell (\`ok\`, an emoji, a link) carries the one before it.
 
 Reply in the language of the most recent \`lang=\`, the request's own when there is none, never the language of the context around it — the seed, English tool output or files, callbacks.
-${role === "worker" ? "" : QUOTE_CHAT}`;
+${role === "worker" ? "" : QUOTE_CHAT + MID_TURN_CHAT}`;
 
 /** The surface's last sentence: a replayed preamble's Pier baseline ends on
  *  it (system-prompt.ts). */

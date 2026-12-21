@@ -202,7 +202,7 @@ describe("prompt sizes", () => {
     ["DISPATCHER", DISPATCHER, 2_090],
     ["WORKER", WORKER, 395],
     ['lead("build")', lead("build"), 780],
-    ["surfacePrompt()", surfacePrompt({ ...instance, publicUrl: "https://pier.example.com" }), 750],
+    ["surfacePrompt()", surfacePrompt({ ...instance, publicUrl: "https://pier.example.com" }), 830],
   ])("%s stays under its ceiling", (_name, text, ceiling) => {
     expect(tokens(text)).toBeLessThanOrEqual(ceiling);
   });

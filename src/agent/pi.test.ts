@@ -283,15 +283,15 @@ describe("the pier package's skills off-list", () => {
 });
 
 describe("tool calls", () => {
-  it("gives a worker and a lead the reading rule, and no one else", async () => {
+  it("gives every session the reading rule", async () => {
     const factory = new PiAgentFactory();
-    const narrow = async (role?: AgentRole) => {
+    const reads = async (role?: AgentRole) => {
       await (await factory.create({ cwd: "/tmp/cm", ...(role ? { role } : {}) })).dispose();
       return loaders.at(-1)!.systemPromptOverride().includes("# Tool calls\n- Every tool result stays in your context");
     };
-    expect(await narrow("worker")).toBe(true);
-    expect(await narrow("lead")).toBe(true);
-    expect(await narrow()).toBe(false);
+    expect(await reads("worker")).toBe(true);
+    expect(await reads("lead")).toBe(true);
+    expect(await reads()).toBe(true);
   });
 });
 

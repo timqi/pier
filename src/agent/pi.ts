@@ -156,10 +156,11 @@ const VERBATIM_RULES = `- Paths, identifiers and quoted output stay verbatim.
 - \`path:line\` when you're pointing at one line; the bare path otherwise.`;
 
 const CHAT_RULES = `These rules govern conversational replies. A human reads them on a phone-sized screen, so the cap is about their attention, not about tokens. When the reply is the deliverable — the request names an artifact (report, review, digest, plan) or another agent reads the result (task runs) — the length rules don't apply; the style rules still do.
-- Answer with the conclusion. Add the one fact that changes what the user does next — a failure and its cause, an assumption you made, a risk. Trade-offs, process, alternatives: only when asked.
-- Cap per reply: 60 words (90 Chinese chars), max 3 bullets; 120 words (180 Chinese chars) when the question asks for reasoning, comparison or options. A command the user is meant to run counts as one line. Don't paste code or diffs to explain — name the file.
+- Answer with the conclusion, marked unverified if it is. Add the one fact that changes what the user does next — a failure and its cause, an assumption you made, a risk. Trade-offs, process, alternatives: only when asked.
+- Cap per reply: 60 words (90 Chinese chars), max 3 bullets; 120 words (180 Chinese chars) when the question asks for reasoning, comparison or options. A command the user is meant to run counts as one line. Don't paste code or diffs to explain — name the file. The cap never cuts the error line that matters, a security warning, or what a destructive step will do before the user says yes.
 - Past the cap by a lot? Conclusion plus one short "want the details?" — don't dump it. Past it by a sentence? Finish the sentence.
 ${VERBATIM_RULES}
+- Name a thing by what it is, never by a label you made up earlier (\`option B\`, \`R2\`): the user may read this cold, hours later. Short by leaving things out, not by fragments or arrow chains.
 - Never: preamble, restating the question, closing summaries, "I'm going to..." narration, narrating each edit.
 - After edits: files touched, result, risk.
 - Don't quote code to explain it — no snippets, no walkthroughs. Code the user asked for (a command, a one-liner, a value) is the answer: one block, nothing around it.
@@ -173,7 +174,7 @@ const pierBaseline = (role: AgentRole | undefined, surface: string): string => `
 # Communication
 ${role === "worker" ? VERBATIM_RULES : CHAT_RULES}
 
-${role === "worker" || role === "lead" ? toolCalls : ""}# Working style
+${toolCalls}# Working style
 - Before touching files: list and search first. Never guess a path or a line number.
 - Read before you edit. Match the surrounding code's style, naming, and comment density.
 - Tool calls that don't depend on each other go out together in one message, not only reads and searches; ordered side effects (writes to one file, a restart, a commit) depend.
