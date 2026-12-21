@@ -557,13 +557,15 @@ export class TaskService {
     return item.runIds;
   }
 
-  /** `chainId`'s items, or every chain's in the chain list's order; each row names its chain. */
+  /** `chainId`'s items, or every chain's in the chain list's order; each row, an unlisted run's too, names its chain. */
   openItems(chainId?: string): OpenItems {
     const rows = this.instance.chains.list().filter((c) => chainId === undefined || c.id === chainId);
     const kinds = this.expectedKinds(Date.now());
     const each = openItems(this.store, this.router, rows.map((c) => ({
       id: c.id, members: this.instance.continuous.members(c.id).map((m) => m.sessionId), named: { id: c.id, name: c.name, archived: c.archivedAt !== null },
-    })), (run) => kinds.get(kindOf(run))).map(({ chain, items, unlisted }) => ({ items: items.map((i) => ({ ...i, chain: chain.named })), unlisted }));
+    })), (run) => kinds.get(kindOf(run))).map(({ chain, items, unlisted }) => ({
+      items: items.map((i) => ({ ...i, chain: chain.named })), unlisted: unlisted.map((r) => ({ ...r, chain: chain.named })),
+    }));
     return { items: each.flatMap((o) => o.items), unlisted: each.flatMap((o) => o.unlisted) };
   }
 

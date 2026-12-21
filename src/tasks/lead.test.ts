@@ -104,9 +104,9 @@ describe("a feature lead", () => {
     // A lead that plans and builds itself is not a design, whatever its prompt says.
     const direct = await service.waitForRun((await service.handle({ operation: "run", prompt: "review and simplify it", launch: { model: "test/model", role: "lead" } }, "main") as { runId: string }).runId);
     expect(store.leads()).toEqual(new Map([
-      [run.targetSessionId!, { phase: "design", runId: run.id, title: run.context.definition.name, runLive: false, designOpen: true }],
-      [build.targetSessionId!, { phase: "build", runId: build.id, title: build.context.definition.name, runLive: false, designOpen: false }],
-      [direct.targetSessionId!, { phase: "build", runId: direct.id, title: direct.context.definition.name, runLive: false, designOpen: false }],
+      [run.targetSessionId!, { phase: "design", runId: run.id, title: run.context.definition.name, runLive: false, designOpen: true, launcher: "main" }],
+      [build.targetSessionId!, { phase: "build", runId: build.id, title: build.context.definition.name, runLive: false, designOpen: false, launcher: "main" }],
+      [direct.targetSessionId!, { phase: "build", runId: direct.id, title: direct.context.definition.name, runLive: false, designOpen: false, launcher: "main" }],
     ]));
     // Only a line that opens with it is the milestone; one mid-sentence is not.
     store.saveRun({ ...run, id: "mention", queuedAt: run.queuedAt + 1, sessionMode: "reuse", result: { type: "agent", text: "not yet: Design final: comes later", sessionId: run.targetSessionId! } });

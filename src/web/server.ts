@@ -161,8 +161,8 @@ interface WebDeps {
   /** Sessions a task run created for itself; not the operator's conversations. */
   taskSessions?: () => Set<string>;
   /** `TaskStore.leads`: every lead session, tagged by its phase in the session list,
-   *  `runLive` while a run targeting it is queued or running. */
-  leads?: () => Map<string, { phase: LeadPhase; runLive: boolean }>;
+   *  `runLive` while a run targeting it is queued or running, `launcher` the session that launched it. */
+  leads?: () => Map<string, { phase: LeadPhase; runLive: boolean; launcher: string | null }>;
   /** `TaskService.openItems`: what `GET /api/continuous/open` answers. */
   openItems?: () => OpenItems;
   /** `TaskStore.itemHistory`: what the item view's routes read. */
@@ -369,7 +369,9 @@ export function createServer(
     const member = continuous.memberships();
     return c.json((await allSessions()).map((s) => {
       const chain = member.get(s.id);
-      return { ...present(s, flags.get(s.id), active, lead), ...(chain ? { member: chain } : {}) };
+      // A lead's launcher comes with `leads`, so its bot costs no ledger scan, unlike `/api/sessions/:id`'s.
+      const launched = member.get(lead.get(s.id)?.launcher ?? "");
+      return { ...present(s, flags.get(s.id), active, lead), ...(chain ? { member: chain } : {}), ...(launched ? { chain: launched } : {}) };
     }));
   });
 

@@ -86,13 +86,16 @@
     <!-- The sidebar, docked from 64rem as the shell's first
          column, the window's full height, and a drawer over the scrim below it
          (chains.ts): its head is the instance's name (server.ts patches it),
-         level with the bar; under it the bot grid over the open items (drawer.ts). -->
+         level with the bar; under it the bot grid, held still over the open items and sessions,
+         which scroll (drawer.ts). -->
     <nav id="chain-rail" aria-label="Bots and items">
       <h1 id="rail-title" class="rail-title">Pier</h1>
       <div id="rail-body">
         <section id="rail-chains" aria-label="Bots"></section>
-        <section id="rail-items" aria-labelledby="rail-items-head"></section>
-        <section id="rail-sessions" class="hidden" aria-labelledby="rail-sessions-head"></section>
+        <div id="rail-rows">
+          <section id="rail-items" aria-labelledby="rail-items-head"></section>
+          <section id="rail-sessions" aria-labelledby="rail-sessions-head"></section>
+        </div>
       </div>
     </nav>
     <div id="rail-scrim" hidden></div>

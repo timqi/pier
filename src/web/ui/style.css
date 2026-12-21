@@ -427,6 +427,9 @@ main:has(#queue-panel:not(.hidden)) #fabs { margin-bottom: 10px; }
 .open-item-bot .bot-face[data-emoji] { overflow: visible; border-radius: 0; background: none; font-size: var(--face); color: var(--color-neutral-700); }
 /* With no disc, a dark emoji (⚓, 🏋) sinks into the dark chrome: a light halo keeps its outline. */
 html[data-theme="dark"] .open-item-bot .bot-face[data-emoji] { filter: drop-shadow(0 0 0.5px rgb(255 255 255 / 0.8)); }
+/* A lead's row: a muted glyph smaller than the face, so the title stays the row's loudest line. */
+.open-item-role { display: inline-flex; flex: none; align-items: center; height: calc(var(--text-sm) * 1.35); color: var(--color-neutral-400); }
+.open-item-role[hidden] { display: none; }
 .open-item-line { margin-top: 1px; }
 .open-item-phrase { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .open-item-time { margin-inline-start: 0.5rem; }
@@ -461,6 +464,8 @@ html[data-theme="dark"] .open-item-bot .bot-face[data-emoji] { filter: drop-shad
   .open-item .session-open { -webkit-touch-callout: none; user-select: none; }
   /* A row with no ⋯ keeps its time in the ⋯ rows' column, left of the 44px ⋯ and its 2px gap. */
   .open-item:not(:has(.item-more)) .open-item-time { margin-inline-end: calc(44px + 2px); }
+  /* Its face and lead glyph too, in the sidebar, the one place a row without a ⋯ wears them. */
+  #chain-rail .open-item:not(:has(.item-more)) .open-item-head:has(.open-item-bot:not(:empty), .open-item-role:not([hidden])) { margin-inline-end: calc(44px + 2px); }
 }
 /* The bot grid (chains.ts): a face over a one-line
    name, as many to a line as fit. Hover is the neutral plate; the current slot's
@@ -580,9 +585,14 @@ html[data-theme="dark"] :is(.bot-face, .bot-count) { color: var(--color-neutral-
   overflow: hidden;
   text-overflow: ellipsis;
 }
-#rail-body { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 0 0.5rem 0.75rem; }
+/* The bots hold still over the rows, which scroll on their own under one edge-to-edge hairline; a grid past half the
+   sidebar scrolls too, so the rows always keep the rest. */
+#rail-body { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; }
 /* The headless grid keeps half the 2rem a head took, off the title. */
-#rail-chains { padding-top: 1rem; }
+#rail-chains { flex: none; max-height: 50%; overflow-y: auto; padding: 1rem 0.5rem 0; }
+#rail-rows { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin-top: 0.5rem; padding: 0 0.5rem 0.75rem; border-top: 1px solid var(--line); }
+/* The section's, not the scroller's: the sticky head stops at the scroller's padding edge, and rows would show above it. */
+#rail-items { padding-top: 0.25rem; }
 /* A rail section's head (Items · N, Sessions · M), the sidebar's only
    type besides its rows, on the rows' gutter. */
 .rail-head { display: flex; align-items: center; min-height: 1.75rem; margin-top: 0.25rem; padding: 0 0.5rem; font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--color-neutral-500); }
@@ -592,7 +602,7 @@ html[data-theme="dark"] :is(.bot-face, .bot-count) { color: var(--color-neutral-
 .rail-need { margin-inline-start: auto; padding: 0.125rem 0.375rem; border-radius: 0.375rem; cursor: pointer; letter-spacing: 0; text-transform: none; color: var(--color-amber-700); }
 .rail-need:hover { background: var(--row-hover); }
 .rail-empty { padding: 0.25rem 0 0.25rem 1.5rem; font-size: 0.8125rem; color: var(--color-neutral-400); }
-#rail-items, #rail-sessions { margin-top: 0.5rem; padding-top: 0.25rem; border-top: 1px solid var(--line); }
+#rail-sessions { margin-top: 0.5rem; padding-top: 0.25rem; border-top: 1px solid var(--line); }
 /* The queue panel is a card on the dock, not a bar over the transcript: the
    composer's own width and inset, an edge all round, and the 0.5rem the
    composer's top padding already leaves between it and the input.

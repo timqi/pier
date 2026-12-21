@@ -469,6 +469,22 @@ describe("workbench server", () => {
     expect((await listed(app)).map((r) => [r.id, (r as { member?: string }).member])).toEqual([["old", "main"], ["s", "sec"], ["free", undefined]]);
   });
 
+  // The sidebar's Sessions row wears its bot: a lead's launcher is a member of it.
+  it("names the chain a listed lead was launched from", async () => {
+    const { app, db, factory, tasks } = setup();
+    db.exec("INSERT INTO main_chain VALUES ('head', 'main', 1, 'first')");
+    vi.mocked(factory.list).mockResolvedValue([{ id: "head", cwd: "/tmp", createdAt: 1 }, { id: "lead", cwd: "/tmp", createdAt: 2 }, { id: "free", cwd: "/tmp", createdAt: 3 }]);
+    const task = await tasks.create({
+      name: "feature", trigger: { type: "manual" },
+      action: { type: "agent", session: { mode: "fresh", cwd: "/tmp" }, prompt: "go", launch: { role: "lead" } },
+    });
+    new TaskStore(db).saveRun(storedRun(task, "lead-run", {
+      sourceSessionId: "head", invokedBySessionId: "head", targetSessionId: "lead", sessionMode: "fresh", callbackSessionId: "head",
+      context: { definition: task, sessionId: "lead" }, startedAt: 1, state: "succeeded", finishedAt: 2,
+    }));
+    expect((await listed(app)).map((r) => [r.id, (r as { chain?: string }).chain])).toEqual([["head", undefined], ["lead", "main"], ["free", undefined]]);
+  });
+
   it("coalesces concurrent full session listings", async () => {
     const { app, factory } = setup();
     let resolve!: (rows: { id: string; cwd: string; createdAt: number }[]) => void;

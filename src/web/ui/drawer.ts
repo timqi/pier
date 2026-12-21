@@ -12,7 +12,7 @@ import { openItemPresentation, since } from "../../core/open-items.js";
 import { liveRuns, openItemRow, paintMark, stageLine } from "./open-items.js";
 import { waitsOnYou } from "../../core/reply.js";
 import type { ChainMember, LeadPhase, OpenItemPresentation, OpenItemTarget, SessionState } from "../../core/types.js";
-import type { ItemRun, OpenItem, OpenItems, OpenRun } from "../../tasks/types.js";
+import type { ItemChain, ItemRun, OpenItem, OpenItems, OpenRun } from "../../tasks/types.js";
 import type { ChainInfo } from "../types.js";
 
 /** GET /api/sessions row: summary + live workspace state. */
@@ -32,7 +32,7 @@ export interface SessionInfo {
   channel: string;
   /** Background runs this session launched that are still in flight. */
   activeRuns: number;
-  /** The chain whose member launched it, which its `‹` returns to (`GET /api/sessions/:id` only). */
+  /** The chain whose member launched it, which its `‹` returns to; in `GET /api/sessions` a lead's only. */
   chain?: string;
   /** The chain it is a member of (`GET /api/sessions` only): that chain's row stands for it. */
   member?: string;
@@ -186,8 +186,8 @@ const itemKey = (problem: string, chain?: string): string => `item:${chain ? `${
 
 const itemRow = (i: OpenItem, now: number): OpenItemPresentation => openItemPresentation(i, now, itemKey(i.problem, i.chain?.id));
 
-/** Every item row wears its bot's face, its name `· archived` when it is, so a switch of the pane changes no row; with one bot, none does. */
-function botOf(chain: OpenItem["chain"]): { name: string; face: HTMLElement } | undefined {
+/** Every row with a bot wears its face, its name `· archived` when it is, so a switch of the pane changes no row; with one bot, none does. */
+function botOf(chain: ItemChain | undefined): { name: string; face: HTMLElement } | undefined {
   if (!chain || deps.chains().length < 2) return undefined;
   const bot = deps.chains().find((c) => c.id === chain.id);
   return { name: chain.archived ? `${chain.name} · archived` : chain.name, face: botFace({ name: chain.name, accent: bot?.accent, glyph: bot?.glyph }) };
@@ -220,8 +220,11 @@ const pending = new Map<string, { problem: string; chain: string; timer: ReturnT
 const UNDO_MS = 5000;
 /** In place of a row whose Close waits: Undo is the only control, the row's key kept so focus and search find it. */
 const undoNodes = new Map<string, HTMLElement>();
-/** A render's rows in order, the chain of each item row and how long each row has been in its status, by key. */
-interface Listed { ordered: OpenItemPresentation[]; chainOf: Map<string, OpenItem["chain"]>; times: Map<string, string> }
+/** A render's rows in order and, by key, the chain of each item row, the bot each row wears, the rows a lead's session
+ *  stands behind and how long each row has been in its status. */
+interface Listed {
+  ordered: OpenItemPresentation[]; chainOf: Map<string, OpenItem["chain"]>; bots: Map<string, ItemChain | undefined>; leads: Set<string>; times: Map<string, string>;
+}
 /** Where `key`'s row stands in the Items list while the focus is inside it, else -1. */
 const focusedRow = (key: string): number =>
   [...railList.children].findIndex((li) => (li as HTMLElement).dataset.rowKey === key && li.contains(document.activeElement));
@@ -233,6 +236,15 @@ function listed(now: number): Listed & { sessions: SessionInfo[]; dropped: strin
   const held = new Set([...open.items.flatMap((i) => i.runs), ...open.unlisted].flatMap((r) => (r.targetSessionId ? [r.targetSessionId] : [])));
   const sessions = inProgress(deps.sessions(), deps.chain(), deps.chains());
   const chainOf = new Map(open.items.map((i) => [itemKey(i.problem, i.chain?.id), i.chain]));
+  const listedBot = (id: string | undefined): ItemChain | undefined => {
+    const c = id === undefined ? undefined : deps.chains().find((b) => b.id === id);
+    return c && { id: c.id, name: c.name, archived: c.archivedAt !== undefined };
+  };
+  const bots = new Map([...chainOf, ...open.unlisted.map((r): [string, ItemChain | undefined] => [`run:${r.runId}`, r.chain]),
+    ...sessions.map((s): [string, ItemChain | undefined] => [`session:${s.id}`, listedBot(s.chain)])]);
+  // One rule on every row: a lead's session behind it — an item's tree, a run's launches (`OpenRun.workers`), a session's phase.
+  const leads = new Set([...open.items.flatMap((i) => (i.tree?.lead ? [itemKey(i.problem, i.chain?.id)] : [])),
+    ...open.unlisted.flatMap((r) => (r.workers ? [`run:${r.runId}`] : [])), ...sessions.flatMap((s) => (s.phase ? [`session:${s.id}`] : []))]);
   for (const key of closing) if (!chainOf.has(key)) closing.delete(key);
   // Its item left the list while its Undo showed, closed elsewhere: nothing is left to close.
   const dropped = [...pending.keys()].filter((key) => !chainOf.has(key));
@@ -251,12 +263,12 @@ function listed(now: number): Listed & { sessions: SessionInfo[]; dropped: strin
       return mark && !held.has(s.id) ? [sessionRow(s, mark)] : [];
     }),
   ];
-  return { ordered, chainOf, times, sessions, dropped };
+  return { ordered, chainOf, bots, leads, times, sessions, dropped };
 }
 
 /** The row nodes for `ordered`, reused by key; a node whose row left is dropped. Item rows first,
  *  then `loose`, the rows no item holds — unlisted runs and independent sessions — under their own head. */
-function rowsOf({ ordered, chainOf, times }: Listed): { items: HTMLElement[]; loose: HTMLElement[] } {
+function rowsOf({ ordered, chainOf, bots, leads, times }: Listed): { items: HTMLElement[]; loose: HTMLElement[] } {
   const keys = new Set(ordered.map((p) => p.key));
   for (const [key, node] of rowNodes) if (!keys.has(key)) { node.remove(); rowNodes.delete(key); }
   for (const [key, node] of undoNodes) if (!pending.has(key)) { node.remove(); undoNodes.delete(key); }
@@ -275,7 +287,8 @@ function rowsOf({ ordered, chainOf, times }: Listed): { items: HTMLElement[]; lo
             leave();
             deps.openItem({ problem: item.problem, runs: [{ runId: r.runId, targetSessionId: r.targetSessionId }], direct: true }, chain.id);
           } } : {}) },
-      bot: botOf(chain),
+      bot: botOf(bots.get(p.key)),
+      lead: leads.has(p.key),
       time: times.get(p.key),
       ...(chain?.archived ? { reopen: () => { leave(); deps.reopen(chain.id, p.problem); } } : {}),
     }, rowNodes.get(p.key));
@@ -329,12 +342,13 @@ const railList = h("ul", "");
 railList.dataset.list = ""; // the arrows' walk, by section (chains.ts)
 const railEmpty = h("p", "rail-empty", "Nothing open");
 let railRows: HTMLElement[] = [];
-/** The sidebar's Sessions section (index.html): the rows no item holds, apart from the items; absent with none. */
+/** The sidebar's Sessions section (index.html): the rows no item holds, apart from the items. */
 const railSessions = $("#rail-sessions");
 const railSessionsHead = h("p", "rail-head", "Sessions");
 railSessionsHead.id = "rail-sessions-head";
 const railLoose = h("ul", "");
 railLoose.dataset.list = "";
+const railLooseEmpty = h("p", "rail-empty", "No sessions");
 let railLooseRows: HTMLElement[] = [];
 /** The last rail Close's or Stop's refusal, atop its list until the next Close or Stop. */
 let railError: HTMLElement | null = null;
@@ -380,7 +394,7 @@ function focusRow(at: number): void {
 const standing = (error: HTMLElement | null): HTMLElement | null =>
   error && ordered.some((p) => p.key === error.dataset.refused) ? error : null;
 
-/** `Items · N` over the item rows, or `Nothing open`; `Sessions · M` over the loose rows, hidden with none. */
+/** `Items · N` over the item rows, or `Nothing open`; `Sessions · M` over the loose rows, or `No sessions`; each head bare at none. */
 function fillRail(): void {
   const items = ordered.filter((p) => !p.direct).length;
   const need = waitingRows().length;
@@ -389,10 +403,9 @@ function fillRail(): void {
   railNeed.classList.toggle("hidden", !need);
   fill(railList, [...(railError ? [railError] : []), ...railRows]);
   fill(railItems, [railHead, railRows.length || railError ? railList : railEmpty]);
-  railSessionsHead.textContent = `Sessions \u00b7 ${railLooseRows.length}`;
+  railSessionsHead.textContent = railLooseRows.length ? `Sessions \u00b7 ${railLooseRows.length}` : "Sessions";
   fill(railLoose, railLooseRows);
-  fill(railSessions, railLooseRows.length ? [railSessionsHead, railLoose] : []);
-  railSessions.classList.toggle("hidden", !railLooseRows.length);
+  fill(railSessions, [railSessionsHead, railLooseRows.length ? railLoose : railLooseEmpty]);
 }
 
 /** The most urgent row's mark and the row count; the tooltip names that row. */

@@ -1366,6 +1366,9 @@ describe("the open items", () => {
     const design = { id: "design", name: "design", archived: false };
     expect(service.openItems().items.map((i) => [i.problem, i.chain])).toEqual([["deploy", { id: "main", name: "Main", archived: false }], ["login", design], ["signup", design]]);
     expect(service.openItems("design").items.map((i) => [i.problem, i.chain])).toEqual([["login", design], ["signup", design]]);
+    // A run no item holds names its chain as an item does: the sidebar's Sessions row wears its bot.
+    store.saveRun(saved("loose", { invokedBySessionId: "d0", targetSessionId: "l1" }));
+    expect(service.openItems().unlisted.map((u) => [u.runId, u.chain])).toEqual([["loose", design]]);
   });
 
   it("tells the head when its turn answering a run's result, a steer's included, left that run's item at its old stage", () => {

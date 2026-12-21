@@ -18,7 +18,7 @@ type Row = import("./drawer.js").SessionInfo;
 const row = (id: string, over: Partial<Row> = {}): Row =>
   ({ id, cwd: `/${id}`, title: id, createdAt: 0, state: "idle", unread: false, channel: "web", activeRuns: 0, ...over });
 const member = (sessionId: string): ChainMember => ({ sessionId, startedAt: 1, reason: "idle" });
-const run = (runId: string, over: Partial<import("../../tasks/types.js").OpenRun> = {}) =>
+const run = (runId: string, over: Partial<import("../../tasks/types.js").OpenItems["unlisted"][number]> = {}) =>
   ({ runId, name: runId, state: "running", targetSessionId: `s-${runId}`, cwd: null, queuedAt: 0, finishedAt: null, ...over });
 let doc: FakeDocument;
 let drawer: typeof import("./drawer.js");
@@ -844,6 +844,37 @@ it("keeps the focus in the list when a focused Undo's item closes elsewhere, on 
   lapse();
   expect(asked).not.toHaveBeenCalled();
   vi.useRealTimers();
+});
+
+// Sessions stands as Items does: a bare head over its empty line, never gone.
+it("keeps the Sessions section with no row, saying so", () => {
+  drawer.renderDrawer();
+  expect([railSessions().classList.contains("hidden"), shown("#rail-sessions-head"), railSessions().textContent]).toEqual([false, "Sessions", "SessionsNo sessions"]);
+  sessions = [row("solo", { state: "streaming" })];
+  drawer.renderDrawer();
+  expect([shown("#rail-sessions-head"), railLoose()]).toEqual(["Sessions \u00b7 1", ["solo"]]);
+});
+
+// A Sessions row wears its bot as an item row does, and a lead's row, item or not, its muted glyph; a worker's none.
+it("faces the rows no item holds with their bot and marks a lead's rows", () => {
+  const info = (id: string, name: string) => ({ id, name, createdAt: 1, unread: false, waiting: 0, accent: "indigo" });
+  chains = [info("a", "Main"), info("b", "Ops")];
+  const ops = { id: "b", name: "Ops", archived: false };
+  open = { items: [
+    { problem: "big", stage: "", status: "running", runs: [], chain: ops, tree: { runs: 3, running: 2, queued: 0, lead: true } },
+    { problem: "small", stage: "", status: "running", runs: [], chain: ops, tree: { runs: 1, running: 1, queued: 0 } },
+  ], unlisted: [
+    run("w", { targetSessionId: null, chain: ops }),
+    run("l", { targetSessionId: null, chain: ops, workers: { queued: 0, running: 1, succeeded: 0, failed: 0, cancelled: 0, interrupted: 0, skipped: 0 } }),
+  ] };
+  sessions = [row("lead", { phase: "build", unread: true, chain: "a" }), row("free", { unread: true })];
+  drawer.renderDrawer();
+  const bot = (key: string) => item(key).querySelector(".open-item-bot")!.title;
+  const isLead = (key: string) => !(item(key).querySelector(".open-item-role") as unknown as { hidden: boolean }).hidden;
+  const keys = ["item:b/big", "item:b/small", "run:w", "run:l", "session:lead", "session:free"];
+  expect(keys.map(bot)).toEqual(["Ops", "Ops", "Ops", "Ops", "Main", ""]);
+  expect(keys.map(isLead)).toEqual([true, false, false, true, true, false]);
+  expect(item("session:lead").querySelector(".session-open")!.getAttribute("aria-label")).toMatch(/^lead · needs you · \S+ · lead · Main · opens its session$/);
 });
 
 // The items' read can name a bot the list has not caught up with: its face takes its surroundings' ramp.
