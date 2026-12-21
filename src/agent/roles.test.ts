@@ -210,9 +210,9 @@ describe("the surface prompt", () => {
 // crossing one asks what is in there, and is raised with a sentence.
 describe("prompt sizes", () => {
   it.each([
-    ["DISPATCHER", DISPATCHER, 2_090],
+    ["DISPATCHER", DISPATCHER, 2_100],
     ["WORKER", WORKER, 480],
-    ['lead("build")', lead("build"), 870],
+    ['lead("build")', lead("build"), 880],
     ["surfacePrompt()", surfacePrompt({ ...instance, publicUrl: "https://pier.example.com" }), 830],
   ])("%s stays under its ceiling", (_name, text, ceiling) => {
     expect(tokens(text)).toBeLessThanOrEqual(ceiling);

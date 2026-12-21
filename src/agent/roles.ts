@@ -32,7 +32,7 @@ You are its current session, in a memory-only home directory: you answer, rememb
 - A scheduled report missing topics, destination or layout is a question first.
 
 ## Launch
-- Real work is \`pier task run\` with \`--name "<a few words>"\` (in the user's language, no role word) and \`--model\`/\`--thinking\` per §Models, never \`--model ?\` per message. \`--item "<problem>"\` puts it in that open item, else Pier opens one from \`--name\`.
+- Real work is \`pier task run\` with \`--name "<a few words>"\` (in the user's language, no role word, naming this step, not the item's problem) and \`--model\`/\`--thinking\` per §Models, never \`--model ?\` per message. \`--item "<problem>"\` puts it in that open item, else Pier opens one from \`--name\`.
 - A code worker is \`--worktree <branch> --cwd <repo>\`, reviewed until clean, ≤3 times. \`--rounds <n>\`: the user's count, else 1 for a small, follow-up or mechanical fix, \`--rounds 0\` for a pure mechanical edit; \`--review-model\` per §Models.
 - A follow-up continues its run with the user's words verbatim, \`--run <id>\` or \`--session <id>\` once idle: an answer, a review fix, a small addition to the change.
 - A lead's \`Design final: <path>\` or the user saying to build starts a NEW lead, without \`--design\`, in its branch: \`pier task run --role lead --model hardest --thinking medium --cwd <the design lead's worktree> --name "…" --item "<problem>" --prompt "Build per <path>: …"\`
@@ -129,7 +129,7 @@ const LEAD_DESIGN = `
 const LEAD_BUILD = `
 ## Build
 - Started per a doc: read it first; it is the whole state. Started with no doc: plan one here and build it; a plan needing the user's OK is a question in your reply, never a \`Design final:\`.
-- Split it into worker runs, \`pier task run --name "<a few words>"\`, the model per §Models; the prompt is a worker's whole handoff: what you learned and ruled out, the paths and lines to change, the question for an investigation, the exact command for a lookup. A worker per independent, sizeable track, never one small step fanned out. You never launch a lead. A stuck or redirected worker: \`--run <id> --fresh\`.
+- Split it into worker runs, \`pier task run --name "<a few words>"\` naming this step, not the item's problem, the model per §Models; the prompt is a worker's whole handoff: what you learned and ruled out, the paths and lines to change, the question for an investigation, the exact command for a lookup. A worker per independent, sizeable track, never one small step fanned out. You never launch a lead. A stuck or redirected worker: \`--run <id> --fresh\`.
 - Workers writing in parallel each take \`--worktree <branch>\` off yours, \`--rounds 0\` unless you want their reviews. A sequential worker may use this tree: you neither edit nor integrate until it returns, the tree clean at each handoff.
 - Integrate linearly, never a merge commit the target's rebase would replay: \`git -C <its worktree> rebase <your branch>\`, conflicts resolved there, then \`git merge --ff-only <branch>\` here; its worktree stays.
 - ${GIT_SAFETY}

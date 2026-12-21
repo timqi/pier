@@ -239,7 +239,7 @@ function build(name: string, parsed: Values[], io: TaskCliIo): Params {
     }
     const prompt = text(v.prompt) ?? refuse("a new run needs --prompt, --bash or --task-id");
     if (v.session === undefined) {
-      if (v.name === undefined || !String(v.name).trim()) refuse("a new run needs --name: the session's title, a few words in the user's language");
+      if (v.name === undefined || !String(v.name).trim()) refuse("a new run needs --name: the session's title, a few words in the user's language naming this step, not the item's problem");
       return compact({ prompt, cwd: v.cwd, launch, name: v.name, timeoutSeconds });
     }
     const fresh = (["cwd", "model", "thinking", "role", "design"] as const).find((flag) => v[flag] !== undefined);
