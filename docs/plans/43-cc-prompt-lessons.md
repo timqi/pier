@@ -17,7 +17,7 @@
 | --- | --- | --- | --- |
 | 1 | `pi.ts` Working style，新 bullet，放在 destructive 条之前 | 全部 | 见下 |
 | 2 | `roles.ts` `QUOTE_CHAT` 之后的新段（chat surface） | 除 worker | 见下 |
-| 3 | `roles.ts` `toolCalls` 加一句；`pi.ts:176` 条件改为 `role !== "dispatcher"` | 除 dispatcher | 见下 |
+| 3 | `roles.ts` `toolCalls` 加一句；`pi.ts` 里它的角色条件删掉，`# Tool calls` 成为 baseline 的固定一段 | 全部 | 见下 |
 | 4 | `pi.ts` `CHAT_RULES`，新 bullet，放在 `Never: preamble…` 之前 | 除 worker | 见下 |
 | 5 | `pi.ts` `CHAT_RULES` 的 `Cap per reply` bullet 句尾追加；未验证并进首条 `Answer with the conclusion` | 除 worker | 见下 |
 | 6 | `roles.ts` 新常量 `GIT_SAFETY`，`WORKER` 与 `LEAD_BUILD` 共用；squash 的做法并进 `WORKER` 现有 squash 句 | worker、build lead | 见下 |
@@ -40,7 +40,7 @@
 
 > … read back in parts. An `edit` that returned without error applied: never re-read to check it.
 
-`toolCalls` 的注释、`pi.ts` 的条件、`docs/design/10-continuous-session.md` 里说「worker 和 lead 才有 `# Tool calls`」的句子一起改。
+`AgentRole` 只有 `lead` 和 `worker`，dispatcher 是无角色加 `DISPATCHER` 合同，`pierBaseline` 分不出它；为它单开一个参数还要让 `system-prompt.ts` 多认一种 baseline。所以条件整个删掉，dispatcher 也读这一条（约 60 tokens）。`toolCalls` 的注释和断言它只给 worker、lead 的测试一起改。
 
 4：
 
