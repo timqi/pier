@@ -51,6 +51,7 @@ function preamble(section: string): SystemPromptBlock[] {
 const LABELS: Record<string, string> = {
   addendum: "APPEND_SYSTEM.md",
   skills: "Skills",
+  model: "Model",
   cwd: "Working directory",
 };
 

@@ -628,7 +628,7 @@ export interface SystemPrompt {
 
 export interface SystemPromptBlock {
   /** "Pier baseline", "SYSTEM.md", "Role · dispatcher" (`· lead · design|build`, `· worker`; "Role" unrecognised),
-   *  "Preamble" when the baseline is not recognised, a context file's name, "Skills", "Working directory", or Pi's
+   *  "Preamble" when the baseline is not recognised, a context file's name, "Skills", "Model", "Working directory", or Pi's
    *  section name; an older transcript's Pier files are "Pier surface" and "Role · <role>". */
   label: string;
   /** The file a context block was read from; `<pier>/…` for Pier's own in an older transcript. */

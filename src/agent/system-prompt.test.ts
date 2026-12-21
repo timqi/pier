@@ -2,7 +2,7 @@
 // back off the transcript and compared with the wire, on a real Pi session and
 // Anthropic's provider, fetch stubbed so nothing leaves the process.
 
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -21,11 +21,12 @@ const sent: string[] = [];
 /** The `messages` of every request, as JSON. */
 const wire: string[] = [];
 let factory: PiAgentFactory;
+let agentDir: string;
 /** What `roleOf` hands a reopened session, as main.ts reads a head's chain. */
 const reopened = new Map<string, { contextFiles: string[] }>();
 
 beforeAll(async () => {
-  const dir = mkdtempSync(join(tmpdir(), "pier-system-prompt-"));
+  const dir = agentDir = mkdtempSync(join(tmpdir(), "pier-system-prompt-"));
   vi.stubEnv("PI_CODING_AGENT_DIR", dir);
   for (const name of Object.keys(process.env)) {
     if (/API_KEY|_TOKEN|^GOOGLE_|^GCLOUD_|^AWS_/.test(name)) vi.stubEnv(name, undefined);
@@ -63,8 +64,10 @@ describe("a session's system prompt", () => {
       ["Pier baseline", undefined],
       ["Role · worker", undefined],
       ["AGENTS.md", join(cwd, "AGENTS.md")],
+      ["Model", undefined],
       ["Working directory", undefined],
     ]);
+    expect(first?.blocks.at(-2)?.text).toBe("You are powered by the model Claude Sonnet 4.6 (id: claude-sonnet-4-6, provider: anthropic).");
     expect(first?.blocks[0]?.text).toBe(pierSystemPrompt(undefined, "worker", surfacePrompt(instance, "worker")));
     expect(first?.blocks[1]?.text).toBe(WORKER);
     expect(first?.blocks[2]?.text).toBe("project rules v1");
@@ -105,6 +108,37 @@ describe("a session's system prompt", () => {
       expect(files(sent.at(-1)!)).toEqual([[join(home, "AGENTS.md"), "home rules"], [charter, `charter of ${chain}, edited`]]);
       await resumed.dispose();
     }
+  });
+
+  // A transcript written before Pi named the model gains the section as a patch, last, on its first request.
+  it("gains the model section on a transcript that never had one, and follows a model switch", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "pier-system-prompt-old-"));
+    const session = await factory.create({ cwd, model: { provider: "anthropic", id: "claude-sonnet-4-6" } });
+    await session.prompt("hello").catch(() => {});
+    await session.dispose();
+    const file = readdirSync(agentDir, { recursive: true, encoding: "utf8" }).find((f) => f.endsWith(`${session.id}.jsonl`))!;
+    const path = join(agentDir, file);
+    const lines = readFileSync(path, "utf8").split("\n").map((line) => {
+      if (!line.includes('"role":"system"')) return line;
+      const entry = JSON.parse(line) as { message: { sections: Record<string, string> } };
+      delete entry.message.sections.model;
+      return JSON.stringify(entry);
+    });
+    writeFileSync(path, lines.join("\n"));
+    const old = await factory.readSystemPrompt(session.id);
+    expect(old?.blocks.map((b) => b.label)).not.toContain("Model");
+
+    const resumed = await factory.resume(session.id);
+    const before = sent.length;
+    await resumed.prompt("again").catch(() => {});
+    expect(sent[before]).toBe(`${old!.text}\n\n<model>\nYou are powered by the model Claude Sonnet 4.6 (id: claude-sonnet-4-6, provider: anthropic).\n</model>`);
+    expect((await factory.readSystemPrompt(session.id))?.text).toBe(sent[before]);
+
+    await resumed.setModel({ provider: "anthropic", id: "claude-opus-4-6" });
+    await resumed.prompt("third").catch(() => {});
+    expect(sent.at(-1)).toContain("<model>\nYou are powered by the model Claude Opus 4.6 (id: claude-opus-4-6, provider: anthropic).\n</model>");
+    expect((await factory.readSystemPrompt(session.id))?.text).toBe(sent.at(-1));
+    await resumed.dispose();
   });
 
   it("is unknown for a session that does not exist", async () => {
