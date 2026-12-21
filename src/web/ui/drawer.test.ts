@@ -175,11 +175,12 @@ it("lists an item's live run in Sessions though /api/sessions leaves its fresh w
   const ops = { id: "b", name: "Ops", archived: false };
   sessions = [row("s-reused", { runLive: true, unread: true })];
   open = { items: [{ problem: "p", stage: "", status: "running", chain: ops, runs: [
-    run("fresh", { name: "worker", title: "Fresh worker" }), run("reused", { state: "queued" }), run("old", { state: "succeeded" }),
+    run("fresh", { name: "worker", title: "p" }), run("reused", { state: "queued", title: "p" }), run("old", { state: "succeeded" }),
   ] }], unlisted: [] };
   drawer.renderDrawer();
-  // A finished run has no row; a live one's session has no row of its own beside it.
-  expect(railLoose()).toEqual(["Fresh worker", "reused"]);
+  // A finished run has no row; a live one's session has no row of its own beside it. A run's row is its own name, not its
+  // session's creation name, which titles the item.
+  expect(railLoose()).toEqual(["worker", "reused"]);
   expect(railSessions().querySelectorAll("[data-row-key]").map((li) => li.dataset.rowKey)).toEqual(["run:fresh", "run:reused"]);
   expect(item("run:fresh").querySelector(".open-item-bot")!.title).toBe("Ops");
   // The held session's unread turn stays on the run's row that stands in for it.

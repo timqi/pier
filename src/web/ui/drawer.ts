@@ -241,8 +241,9 @@ function listed(now: number): Listed & { sessions: SessionInfo[]; dropped: strin
   const target = (r: OpenRun): string[] => (r.targetSessionId ? [r.targetSessionId] : []);
   const heldByItem = new Set(open.items.flatMap((i) => i.runs).flatMap(target).map((id) => `session:${id}`));
   // An item's live run is a Sessions row too: a fresh worker's session is not in /api/sessions, the server leaving task-owned ones out.
+  // Titled by its own name: its session's creation name is what titles the item, so the two rows would read alike.
   const itemRuns = [...new Map(open.items.flatMap((i) => i.runs.filter((r) => r.state === "queued" || r.state === "running")
-    .map((r): [string, OpenRun & { chain?: ItemChain }] => [r.runId, { ...r, chain: i.chain }]))).values()];
+    .map((r): [string, OpenRun & { chain?: ItemChain }] => [r.runId, { ...r, title: r.name, chain: i.chain }]))).values()];
   const runs = [...open.unlisted, ...itemRuns];
   const heldByRun = new Set(runs.flatMap(target));
   const sessions = inProgress(deps.sessions(), deps.chain(), deps.chains());
