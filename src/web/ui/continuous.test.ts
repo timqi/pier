@@ -18,6 +18,10 @@ const member = (sessionId: string): ChainMember => ({ sessionId, startedAt: 1, r
 
 let doc: FakeDocument;
 let drawer: typeof import("./drawer.js");
+let rowCard: typeof import("./row-card.js").rowCard;
+/** A row's hover card as text: its status line, then its other lines. */
+const tip = (el: unknown): string => { const c = rowCard(el as HTMLElement)!; return [c.status, ...c.lines].join("\n"); };
+
 const state = { chain: [] as ChainMember[], current: null as string | null, items: null as OpenItems | null };
 const openItem = vi.fn();
 let sessions: Row[] = [];
@@ -29,6 +33,7 @@ beforeEach(async () => {
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() });
   drawer = await import("./drawer.js");
+  ({ rowCard } = await import("./row-card.js"));
   Object.assign(state, { chain: [], current: null, items: null });
   drawer.initDrawer({
     sessions: () => sessions, currentId: () => state.current, chain: () => state.chain, open: () => state.items,
@@ -81,8 +86,8 @@ it("lists each open item once among the items, in the server's order, with who r
   expect(ids).toEqual(["item:open items 视图", "item:model menu", "item:auth review", "run:q1", "run:lead1abcdef", "run:w1"]);
   const byId = (id: string) => rows().find((el) => el.dataset.rowKey === id)!;
   expect(byId("item:open items 视图").querySelector(".open-item-phrase")!.textContent).toBe("lead designing");
-  expect(byId("item:open items 视图").querySelector(".session-open")!.title).toContain("workers: 1 running");
-  expect(byId("item:model menu").querySelector(".session-open")!.title).toContain("not in the ledger");
+  expect(tip(byId("item:open items 视图").querySelector(".session-open"))).toContain("workers: 1 running");
+  expect(tip(byId("item:model menu").querySelector(".session-open"))).toContain("not in the ledger");
   byId("item:auth review").querySelector("button")!.onclick?.();
   expect(openItem).toHaveBeenLastCalledWith(expect.objectContaining({ problem: "auth review" }), undefined);
   byId("run:q1").querySelector("button")!.onclick?.();

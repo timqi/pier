@@ -22,6 +22,10 @@ const run = (runId: string, over: Partial<import("../../tasks/types.js").OpenIte
   ({ runId, name: runId, state: "running", targetSessionId: `s-${runId}`, cwd: null, queuedAt: 0, finishedAt: null, chain: { id: "a", name: "Main", archived: false }, ...over });
 let doc: FakeDocument;
 let drawer: typeof import("./drawer.js");
+let rowCard: typeof import("./row-card.js").rowCard;
+/** A row's hover card as text: its status line, then its other lines. */
+const tip = (el: unknown): string => { const c = rowCard(el as HTMLElement)!; return [c.status, ...c.lines].join("\n"); };
+
 let sessions: Row[] = [];
 let chain: ChainMember[] = [];
 let current: string | null = null;
@@ -41,6 +45,7 @@ beforeEach(async () => {
     setItem: (k: string, v: string) => stored.set(k, v), removeItem: (k: string) => stored.delete(k) });
   vi.stubGlobal("window", { addEventListener: (name: string, fn: () => void) => onWindow.set(name, fn) });
   drawer = await import("./drawer.js");
+  ({ rowCard } = await import("./row-card.js"));
   sessions = []; chain = []; current = null; open = null; chains = []; listFailed = false;
   drawer.initDrawer({ sessions: () => sessions, currentId: () => current, chain: () => chain,
     chains: () => chains, listFailed: () => listFailed, open: () => open, openItem, itemView, reopen });
@@ -53,6 +58,7 @@ const sections = () => doc.querySelector("#rail-body")!;
 const rows = () => sections().querySelectorAll(".session-open");
 const labels = () => rows().map((b) => b.querySelector(".open-item-title")!.textContent);
 const item = (key: string) => sections().querySelector(`[data-row-key='${key}']`)!;
+const cardOf = (key: string) => rowCard(item(key).querySelector(".session-open") as unknown as HTMLElement)!;
 const rail = () => doc.querySelector("#rail-items")!;
 const railRows = () => rail().querySelectorAll(".open-item-title").map((t) => t.textContent);
 /** The sidebar's Sessions section: every unlisted run, item's live run and live session, apart from the items. */
@@ -140,25 +146,25 @@ it("lists the items, then every session — an item's run's too — under their 
   // Each row's mark is its status, the same on every surface, no count.
   expect(["item:原始完整问题", "item:merged", "item:gone", "item:auth", "session:free", "run:q", "session:queued"].map((k) => mark(k).dataset.status))
     .toEqual(["waiting on you", "wrapping up", "stopped", "running", "waiting on you", "queued", "queued"]);
-  expect([mark("item:merged").title, mark("item:gone").title]).toEqual(["done", "stopped"]);
-  expect([mark("item:auth").textContent, mark("item:auth").title]).toEqual(["", "in progress · 2 active"]);
-  expect(mark("run:q").title).toBe("queued");
-  expect(mark("item:原始完整问题").title).toBe("needs you");
+  const status = (key: string) => cardOf(key).status.split(" · ")[0];
+  expect([status("item:merged"), status("item:gone")]).toEqual(["done", "stopped"]);
+  expect([mark("item:auth").textContent, cardOf("item:auth").status]).toEqual(["", "in progress · 2 active · 实现中 · usually ~8m"]);
+  expect([status("run:q"), status("item:原始完整问题")]).toEqual(["queued", "needs you"]);
   // How long each row has been in its status: a live run's queueing, a finished one's end, a session's last activity.
   const time = (key: string) => item(key).querySelector(".open-item-time")!.textContent;
   expect(["item:原始完整问题", "item:merged", "item:auth", "run:q", "session:free"].map(time)).toEqual(["10m", "", "5m", "10m", "10m"]);
   expect(sections().querySelectorAll(".open-item-status, .open-item-meta, .open-item-expected, .running-dot")).toHaveLength(0);
   // The usual time and the metadata are the tooltip's and the label's, never a line of their own.
   expect(item("item:auth").querySelector("button")!.getAttribute("aria-label")).toBe("auth · in progress · 2 active · 5m · usually ~8m");
-  expect(item("item:gone").querySelector(".session-open")!.title).toContain(NOT_IN_LEDGER);
+  expect(tip(item("item:gone").querySelector(".session-open"))).toContain(NOT_IN_LEDGER);
   expect(sections().querySelectorAll(".row-status")).toHaveLength(0);
   expect(sections().querySelectorAll(".topic-dot")).toHaveLength(0);
   expect(phrase("session:free")).toBe("turn finished — not viewed yet");
   // An item's row has its menu's ⋯ beside the row's one control; a run's or a session's has nothing else.
   expect(sections().querySelectorAll(".open-item").map((li) => li.querySelectorAll("button").length)).toEqual([2, 2, 2, 2, 1, 1, 1, 1, 1]);
-  expect(item("item:原始完整问题").querySelector(".session-open")!.title).toBe("稳定标题\nneeds you · 10m · 是否合并？授权只限本分支。");
-  expect(item("item:auth").querySelector(".session-open")!.title).toBe("auth review\nin progress · 实现中 · usually ~8m\nopen 10m \u00b7 elapsed 5m \u00b7 7 runs behind this item, 2 active \u2014 its own and the ones they launched");
-  expect(item("item:merged").querySelector(".session-open")!.title).toBe("done · restart pending");
+  expect(tip(item("item:原始完整问题").querySelector(".session-open"))).toBe("needs you · 10m · 是否合并？授权只限本分支。\n稳定标题");
+  expect(tip(item("item:auth").querySelector(".session-open"))).toBe("in progress · 2 active · 实现中 · usually ~8m\nauth review\nopen 10m \u00b7 elapsed 5m \u00b7 7 runs behind this item, 2 active \u2014 its own and the ones they launched");
+  expect(tip(item("item:merged").querySelector(".session-open"))).toBe("done · restart pending");
   item("item:原始完整问题").querySelector(".session-open")!.onclick?.();
   expect(openItem).toHaveBeenCalledWith(expect.objectContaining({ problem: "原始完整问题" }), undefined);
   // A pick closes the drawer it was made in, and any menu over it.
@@ -182,7 +188,7 @@ it("lists an item's live run in Sessions though /api/sessions leaves its fresh w
   // session's creation name, which titles the item.
   expect(railLoose()).toEqual(["worker", "reused"]);
   expect(railSessions().querySelectorAll("[data-row-key]").map((li) => li.dataset.rowKey)).toEqual(["run:fresh", "run:reused"]);
-  expect(item("run:fresh").querySelector(".open-item-bot")!.title).toBe("Ops");
+  expect(cardOf("run:fresh").who).toBe("Ops");
   // The held session's unread turn stays on the run's row that stands in for it.
   const mark = (key: string) => item(key).querySelector(".item-mark")!.dataset.status;
   expect([mark("run:fresh"), mark("run:reused")]).toEqual(["running", "waiting on you"]);
@@ -247,7 +253,7 @@ it("says where a design's wait is answered: the phrase when nothing else is, the
   const phrase = (key: string) => item(key).querySelector(".open-item-phrase")!.textContent;
   expect(phrase("item:rail")).toBe("two layouts");
   expect(phrase("item:bare")).toBe("in the design session");
-  expect(item("item:rail").querySelector(".session-open")!.title).toBe("r\nneeds you · in the design session · 2h · two layouts");
+  expect(tip(item("item:rail").querySelector(".session-open"))).toBe("needs you · in the design session · 2h · two layouts\nr");
 });
 
 // An item's click lands in the conversation, so no item row is current, even on its own run's or wait's session.
@@ -281,7 +287,7 @@ it("marks a row whose click opens a session, never an item's, which lands in the
   expect(["item:work", "item:ask", "item:bare", "item:here", "session:solo"].map(away)).toEqual([false, false, false, false, true]);
   const main = item("item:work").querySelector(".session-open")!;
   expect(main.getAttribute("aria-label")).toBe("work · in progress");
-  expect(main.title.split("\n")).toEqual(["w", "in progress", expect.stringMatching(/^elapsed /)]);
+  expect(tip(main).split("\n")).toEqual(["in progress", "w", expect.stringMatching(/^elapsed /)]);
   expect(item("session:solo").querySelector(".session-open")!.getAttribute("aria-label")).toMatch(/opens its session$/);
   expect(item("item:ask").querySelector(".session-open")!.getAttribute("aria-label")).toBe("ask · needs you");
   main.onclick?.();
@@ -354,7 +360,7 @@ it("faces every chain's rows with their bot, keeps the server's order, and reope
   expect(labels()).toEqual(["other", "here", "asks", "old"]);
   // A row wears its bot's face, the shown chain's too, in its own ramp; the name is the face's tooltip and in the row's label.
   const bot = (key: string) => item(key).querySelector(".open-item-bot")!;
-  const face = (key: string) => [bot(key).title, bot(key).querySelector(".bot-face")!.getAttribute("data-accent"), bot(key).textContent];
+  const face = (key: string) => [cardOf(key).who, bot(key).querySelector(".bot-face")!.getAttribute("data-accent"), bot(key).textContent];
   expect([face("item:a/here"), face("item:b/asks"), face("item:z/old")]).toEqual([["Main", "indigo", "M"], ["Ops", "violet", "🛠\uFE0F"], ["Past · archived", "amber", "P"]]);
   expect(item("item:b/asks").querySelector(".session-open")!.getAttribute("aria-label")).toBe("asks · needs you · Ops");
   item("item:b/other").querySelector(".session-open")!.onclick?.();
@@ -543,10 +549,10 @@ it("says an item's runs in flight in its mark's tooltip, no count on it", () => 
   ], unlisted: [] };
   drawer.renderDrawer();
   const mark = (key: string) => item(key).querySelector(".item-mark")!;
-  expect(["item:idle", "item:retried", "item:one", "item:lined", "item:asks"].map((k) => [mark(k).dataset.status, mark(k).textContent, mark(k).getAttribute("title")]))
+  expect(["item:idle", "item:retried", "item:one", "item:lined", "item:asks"].map((k) => [mark(k).dataset.status, mark(k).textContent, cardOf(k).status]))
     .toEqual([["wrapping up", "", "done"], ["stopped", "", "stopped · 1 active"], ["running", "", "in progress · 1 active"], ["running", "", "in progress · 2 active"],
       ["waiting on you", "", "needs you · 2 active"]]);
-  expect(item("item:idle").querySelector(".session-open")!.title).toContain("3 runs behind this item, 0 active");
+  expect(tip(item("item:idle").querySelector(".session-open"))).toContain("3 runs behind this item, 0 active");
   // The mark is part of the row's one control; nothing under the row.
   expect(mark("item:lined").parentElement).toBe(item("item:lined").querySelector(".session-open"));
   expect(item("item:lined").querySelectorAll("ul")).toHaveLength(0);
@@ -574,7 +580,7 @@ it("fills the rail's Items section, closes behind Undo and says a refusal atop i
   expect(shown("#rail-items-head")).toBe("Items · 3");
   expect(labels()).toEqual(["auth", "asks", "deploy", "solo"]);
   expect(item("item:a/auth").querySelector(".open-item-time")!.textContent).toBe("2h");
-  expect(item("item:a/auth").querySelector("button")!.title).toBe("in progress\nopen 2h");
+  expect(tip(item("item:a/auth").querySelector("button"))).toBe("in progress\nopen 2h");
   // A refresh keeps the node.
   const before = item("item:a/auth");
   open = { ...open, items: [{ ...open.items[0]!, stage: "signing in" }, ...open.items.slice(1)] };
@@ -893,7 +899,7 @@ it("faces the rows no item holds with their bot and marks a lead's rows", () => 
   ] };
   sessions = [row("lead", { phase: "build", unread: true, chain: { id: "a", name: "Main", archived: false } }), row("free", { unread: true })];
   drawer.renderDrawer();
-  const bot = (key: string) => item(key).querySelector(".open-item-bot")!.title;
+  const bot = (key: string) => cardOf(key).who?.replace(/ · lead$/, "");
   const isLead = (key: string) => !(item(key).querySelector(".open-item-role") as unknown as { hidden: boolean }).hidden;
   const keys = ["item:b/big", "item:b/small", "run:w", "run:l", "session:lead", "session:free"];
   expect(keys.map(bot)).toEqual(["Ops", "Ops", "Ops", "Ops", "Main", ""]);
@@ -909,7 +915,7 @@ it("leaves the face of a bot not yet listed without an accent, and draws none wi
   open = { items: [{ problem: "fresh", stage: "", status: "running", runs: [], chain: { id: "n", name: "New", archived: false } }], unlisted: [] };
   drawer.renderDrawer();
   const bot = () => item("item:n/fresh").querySelector(".open-item-bot")!;
-  expect([bot().title, bot().textContent, bot().querySelector(".bot-face")!.hasAttribute("data-accent")]).toEqual(["New", "N", false]);
+  expect([cardOf("item:n/fresh").who, bot().textContent, bot().querySelector(".bot-face")!.hasAttribute("data-accent")]).toEqual(["New", "N", false]);
   // With one bot every row is its, and a face would say nothing.
   chains = [info("a", "Main")];
   open = { items: [{ problem: "auth", stage: "", status: "running", runs: [], chain: { id: "a", name: "Main", archived: false } }], unlisted: [] };

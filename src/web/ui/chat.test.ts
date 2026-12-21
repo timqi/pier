@@ -8,6 +8,10 @@ import { fake, installPage, type FakeDocument, type FakeElement } from "./dom.te
 
 let doc: FakeDocument;
 let chat: typeof import("./chat.js");
+let rowCard: typeof import("./row-card.js").rowCard;
+/** A row's hover card as text: its status line, then its other lines. */
+const tip = (el: unknown): string => { const c = rowCard(el as HTMLElement)!; return [c.status, ...c.lines].join("\n"); };
+
 
 // A reply renders through marked; the sanitizer and the highlighter want a real DOM.
 vi.mock("dompurify", () => ({ default: { sanitize: (html: string) => html } }));
@@ -31,6 +35,7 @@ beforeEach(async () => {
   // Only the tail-follow uses them, and the fake DOM has no layout to follow.
   for (const name of ["ResizeObserver", "MutationObserver"]) vi.stubGlobal(name, class { observe(): void {} });
   chat = await import("./chat.js");
+  ({ rowCard } = await import("./row-card.js"));
   chat.initChat({
     sessionId: () => "h1", sessionCwd: () => null, sessionChannel: () => "web", sessionState: () => "idle", continuous: () => true,
     select, openItem, send, ownTurn: vi.fn(), reload: vi.fn(async () => {}), quote, itemView, item: () => viewing, transcriptOnly: () => transcriptOnly,
@@ -84,7 +89,7 @@ it("replays fixed status rows as one control each, titled by the problem, the ru
   expect([card().querySelector(".open-item-time")!.textContent, card().querySelector(".open-item-bot")!.children.length]).toEqual(["", 0]);
   expect(card().querySelector(".open-item")!.querySelectorAll("button").length).toBe(1);
   expect(card().querySelector(".open-item-title")!.textContent).toBe("original problem");
-  expect(card().querySelector(".session-open")!.title).toBe("Stable title\nneeds you · merge only this branch?\nelapsed 2m");
+  expect(tip(card().querySelector(".session-open"))).toBe("needs you · merge only this branch?\nStable title\nelapsed 2m");
   expect(isOpenItemsSnapshot({ version: 1, items: [{ ...p, runName: 7 }] })).toBe(false);
   card().querySelector(".session-open")!.onclick?.();
   expect(openItem).toHaveBeenCalledWith(p);
@@ -103,8 +108,9 @@ it("replays fixed status rows as one control each, titled by the problem, the ru
   const others = (["running", "queued", "wrapping up", "stopped"] as const).map((status) =>
     openItemPresentation({ problem: status, title: status, stage: "", runs: [], status, ...(status === "running" ? { tree: { runs: 3, running: 2, queued: 0 } } : {}) }, 0));
   chat.appendSystemInput("status", { kind: "chat-command", command: "status", statusSnapshot: { version: 1, items: others } });
-  expect([...card().querySelectorAll(".item-mark")].map((m) => [m.dataset.status, m.textContent, m.title]))
-    .toEqual([["running", "", "in progress"], ["queued", "", "queued"], ["wrapping up", "", "done"], ["stopped", "", "stopped"]]);
+  expect([...card().querySelectorAll(".item-mark")].map((m) => [m.dataset.status, m.textContent]))
+    .toEqual([["running", ""], ["queued", ""], ["wrapping up", ""], ["stopped", ""]]);
+  expect([...card().querySelectorAll(".session-open")].map((b) => rowCard(b as unknown as HTMLElement)!.status)).toEqual(["in progress", "queued", "done", "stopped"]);
   expect([...card().querySelectorAll(".open-item-state")].map((w) => w.textContent)).toEqual(["Running", "Queued", "Done", "Stopped"]);
   vi.restoreAllMocks();
 });
@@ -151,7 +157,7 @@ it("renders every card of a version-1 snapshot written with per-run details", ()
   expect(isOpenItemsSnapshot(statusSnapshot)).toBe(true);
   chat.renderSnapshot([{ role: "system", text: "old", origin: { kind: "chat-command", command: "status", statusSnapshot: statusSnapshot as OpenItemsSnapshot } }], "idle", []);
   expect(card().querySelectorAll(".open-item-title").map((t) => t.textContent)).toEqual(["one", "two"]);
-  expect(card().querySelector(".session-open")!.title).toBe("in progress");
+  expect(tip(card().querySelector(".session-open"))).toBe("in progress");
 });
 
 /** A cause chip (`data-kind="system"` on the chip) and the detail it opens. */

@@ -9,6 +9,7 @@ import type { Fetched } from "./api.js";
 import { h, onHold } from "./dom.js";
 import { icon } from "./icons.js";
 import { closeMenu, openMenu, type MenuItem } from "./menu.js";
+import { hoverCard } from "./row-card.js";
 import { eatNextClick } from "./row-gestures.js";
 import { stateGlyph } from "./turn-activity.js";
 
@@ -95,7 +96,6 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
   const title = h("span", "open-item-title block text-sm text-neutral-900");
   const face = h("span", "open-item-bot");
   const role = h("span", "open-item-role", icon(Network, "h-3 w-3"));
-  role.title = "lead";
   const word = h("span", "open-item-state flex-none font-medium");
   const phrase = h("span", "open-item-phrase min-w-0 flex-1 text-neutral-600");
   const time = h("span", "open-item-time flex-none tabular-nums text-neutral-500");
@@ -126,15 +126,17 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
     time.textContent = a.time ?? "";
     const to = openItemDestination(item);
     const leaves = !!to.session && to.session !== a.currentId;
-    // The title, the status word and the stage's phrase; the head's full wording, the usual time, the metadata, the age and the
-    // whole run tree stay one hover away.
-    const full = [item.title !== item.problem ? item.problem : item.runName ?? "", [stageLine(item), item.expected ?? ""].filter(Boolean).join(" · "),
-      [item.age, ...item.metadata, item.tree && treeWords(item)].filter(Boolean).join(" · "), leaves ? OPENS_SESSION : ""];
-    if (full.some(Boolean)) main.title = full.filter(Boolean).join("\n");
-    else main.removeAttribute("title");
+    // The row says the title, the status word and the stage's phrase; the card one hover away says all of it.
+    hoverCard(main, () => ({
+      title: item.title, state: item.status, ...(a.time ? { time: a.time } : {}),
+      who: [a.bot?.name ?? "", a.lead ? "lead" : ""].filter(Boolean).join(" · "),
+      status: [a.grouped ? statusWord(item) : stateWords(item), item.stage, item.expected ?? ""].filter(Boolean).join(" · "),
+      lines: [item.title !== item.problem ? item.problem : item.runName ?? "",
+        [item.age, ...item.metadata, item.tree && treeWords(item)].filter(Boolean).join(" · "),
+        leaves ? OPENS_SESSION : ""].filter(Boolean),
+    }));
     role.hidden = !a.lead;
     face.replaceChildren(...(a.bot ? [a.bot.face] : []));
-    face.title = a.bot?.name ?? "";
     // In the row only when it has somewhere to go: a row is one control otherwise.
     if (!a.reopen) reopen.remove();
     else if (reopen.parentElement !== column) column.append(reopen);
@@ -144,7 +146,6 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
     // A row's one motion: its mark comes in on the render it starts waiting on you, never on its first; a re-render in the
     // same status leaves a motion under way.
     if (was !== item.status) mark.toggleAttribute("data-enter", !!was && waitsOnYou(item.status));
-    mark.title = a.grouped ? statusWord(item) : stateWords(item);
     main.setAttribute("aria-label", [item.title, stateWords(item), a.time ?? "", a.lead && !/\blead\b/i.test(item.title) ? "lead" : "", a.bot?.name ?? "", item.expected ?? "", leaves ? OPENS_SESSION.toLowerCase() : ""].filter(Boolean).join(" · "));
     if (to.session && to.session === a.currentId) main.setAttribute("aria-current", "page");
     else main.removeAttribute("aria-current");
