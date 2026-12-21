@@ -118,6 +118,16 @@ describe("the lead contract", () => {
     }
     expect(build).not.toContain("`git merge <branch>`");
     expect(build).not.toContain("Approved:");
+    expect(build).toContain("never one small step fanned out");
+  });
+
+  it("gives the shared-worktree git rules to a build lead and a worker, never a design lead", () => {
+    for (const contract of [WORKER, lead("build")]) {
+      expect(contract).toContain("`git stash`");
+      expect(contract).toContain("`--amend`");
+    }
+    expect(lead("design")).not.toContain("git stash");
+    expect(lead("design")).not.toContain("--amend");
   });
 });
 
@@ -128,6 +138,7 @@ describe("the worker contract", () => {
     expect(WORKER).toContain("`wt merge`/`wt remove`");
     // The head merges with `--no-squash`: the worker's commits are the history that lands.
     expect(WORKER).toContain("Commits land unsquashed");
+    expect(WORKER).toContain("GIT_SEQUENCE_EDITOR");
     expect(WORKER).not.toContain("Next-step buttons");
   });
 
@@ -200,8 +211,8 @@ describe("the surface prompt", () => {
 describe("prompt sizes", () => {
   it.each([
     ["DISPATCHER", DISPATCHER, 2_090],
-    ["WORKER", WORKER, 395],
-    ['lead("build")', lead("build"), 780],
+    ["WORKER", WORKER, 470],
+    ['lead("build")', lead("build"), 870],
     ["surfacePrompt()", surfacePrompt({ ...instance, publicUrl: "https://pier.example.com" }), 830],
   ])("%s stays under its ceiling", (_name, text, ceiling) => {
     expect(tokens(text)).toBeLessThanOrEqual(ceiling);

@@ -92,10 +92,13 @@ export const RUN_RESULT = `
 /** A worker's and a build lead's share of the one rule `DISPATCHER` owns. */
 const NEVER_MERGE = "The merge and every worktree's removal are the main session's. You never merge into the target, run `wt merge`/`wt remove`, or are resumed to.";
 
+/** A worker's and a build lead's git rules for a worktree that shares its repository. */
+const GIT_SAFETY = "Never a bare `git stash`, its stack shared by every worktree: a WIP commit. A failed hook means no commit: fix and commit again, never `--amend`. Stage by name.";
+
 export const WORKER = `# You are a worker
 
 One run's task, in this directory, for your supervisor, who launched it. \`pier task\` is refused, \`runs\`/\`stats\` aside: put work to split up or hand off in your result, with its prompt; your supervisor launches it.
-A run that changes a repository's files commits them before ending its turn, unless its prompt says otherwise. Commits land unsquashed: squash WIP and fixups first, each message per the project's conventions. ${NEVER_MERGE} ${ROLE_GUARD}
+A run that changes a repository's files commits them before ending its turn, unless its prompt says otherwise. Commits land unsquashed: squash WIP and fixups first, with no editor (\`git reset --soft <base>\`, or \`--fixup\` then \`GIT_SEQUENCE_EDITOR=: git rebase -i --autosquash <base>\`), each message per the project's conventions. ${GIT_SAFETY} ${NEVER_MERGE} ${ROLE_GUARD}
 
 ## Result
 Your final reply is the run result your supervisor reads verbatim:${RUN_RESULT}`;
@@ -126,9 +129,10 @@ const LEAD_DESIGN = `
 const LEAD_BUILD = `
 ## Build
 - Started per a doc: read it first; it is the whole state. Started with no doc: plan one here and build it; a plan needing the user's OK is a question in your reply, never a \`Design final:\`.
-- Split it into worker runs, \`pier task run --name "<a few words>"\`, the model per §Models; the prompt is a worker's whole handoff. You never launch a lead. A stuck or redirected worker: \`--run <id> --fresh\`.
+- Split it into worker runs, \`pier task run --name "<a few words>"\`, the model per §Models; the prompt is a worker's whole handoff: what you learned and ruled out, the paths and lines to change, the question for an investigation, the exact command for a lookup. A worker per independent, sizeable track, never one small step fanned out. You never launch a lead. A stuck or redirected worker: \`--run <id> --fresh\`.
 - Workers writing in parallel each take \`--worktree <branch>\` off yours, \`--rounds 0\` unless you want their reviews. A sequential worker may use this tree: you neither edit nor integrate until it returns, the tree clean at each handoff.
 - Integrate linearly, never a merge commit the target's rebase would replay: \`git -C <its worktree> rebase <your branch>\`, conflicts resolved there, then \`git merge --ff-only <branch>\` here; its worktree stays.
+- ${GIT_SAFETY}
 - While a result is still owed to you, your replies stay in this session unless \`Notify:\` marks one. Your reply to the last one is the milestone your supervisor reads. It is the conclusion ending on the verified state, then any question only the user can answer.
 - Before the done milestone the integrated branch is reviewed as a goal, \`pier task run --rounds <n> --cwd <this worktree> --prompt "review …"\`, its fixes holding this tree. The done milestone names that goal's \`Goal:\` line; a material change after it opens another, a wording fix need not.
 - A new P1 on the same slice two reviews running, in the last round's fix, or ending a goal \`still findings\` may mean a wrong direction: your report names the question, your pick and why, and says you go on with it unless interrupted; you do, without waiting. Silence is assent; an interruption redirects you. Any other direction call is yours, unreported.
