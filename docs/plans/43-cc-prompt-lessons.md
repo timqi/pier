@@ -88,7 +88,7 @@
 
 | 步 | 内容 | 状态 |
 | --- | --- | --- |
-| A | 量「改前」；1、7+11、10；删 pier-web 重复句 | 未开始 |
+| A | 量「改前」；1、7+11、10；删 pier-web 重复句 | 已完成 |
 | B | 2、3、4、5 | 未开始 |
 | C | 6、9；量「改后」，填 §量化 | 未开始 |
 | 终审 | 整支 review goal | 未开始 |
@@ -99,8 +99,19 @@
 
 | 角色 | 改前 | 改后 | 增量 |
 | --- | --- | --- | --- |
-| 无角色 | | | |
-| dispatcher | | | |
-| worker | | | |
-| design lead | | | |
-| build lead | | | |
+| 无角色 | 5905 / 1476 | | |
+| dispatcher | 14238 / 3560 | | |
+| worker | 4502 / 1126 | | |
+| design lead | 7453 / 1863 | | |
+| build lead | 9204 / 2301 | | |
+
+```sh
+npx tsx --input-type=module -e '
+import { pierSystemPrompt } from "./src/agent/pi.ts";
+import { DISPATCHER, WORKER, lead, surfacePrompt } from "./src/agent/roles.ts";
+const i = { publicUrl: "https://pier.example", skillsDir: "/opt/pier/skills", scratchDir: "/home/u/.pier/workspace/scratch", artifactsDir: "/home/u/.pier/artifacts" };
+for (const [name, role, contract] of [["role-less", undefined, ""], ["dispatcher", undefined, DISPATCHER], ["worker", "worker", WORKER], ["design lead", "lead", lead("design")], ["build lead", "lead", lead("build")]]) {
+  const n = pierSystemPrompt(undefined, role, surfacePrompt(i, role), contract).length;
+  console.log(`${name}: ${n} / ${Math.round(n / 4)}`);
+}'
+```
