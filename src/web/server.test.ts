@@ -482,7 +482,7 @@ describe("workbench server", () => {
       sourceSessionId: "head", invokedBySessionId: "head", targetSessionId: "lead", sessionMode: "fresh", callbackSessionId: "head",
       context: { definition: task, sessionId: "lead" }, startedAt: 1, state: "succeeded", finishedAt: 2,
     }));
-    expect((await listed(app)).map((r) => [r.id, (r as { chain?: string }).chain])).toEqual([["head", undefined], ["lead", "main"], ["free", undefined]]);
+    expect((await listed(app)).map((r) => [r.id, (r as { chain?: unknown }).chain])).toEqual([["head", undefined], ["lead", { id: "main", name: "Main", archived: false }], ["free", undefined]]);
   });
 
   it("coalesces concurrent full session listings", async () => {
@@ -2412,7 +2412,7 @@ describe("the continuous conversation's routes", () => {
   it("answers the open items the task service lists", async () => {
     const live: LedgerRun = { runId: "r1", name: "Build it", state: "running", targetSessionId: "s-r1", cwd: "/w", queuedAt: 1, finishedAt: null };
     const stray: LedgerRun = { ...live, runId: "r2", name: "Review", state: "queued", targetSessionId: null };
-    const open: OpenItems = { items: [{ problem: "open items", stage: "worker running", runs: [live], status: "running" }], unlisted: [stray] };
+    const open: OpenItems = { items: [{ problem: "open items", stage: "worker running", runs: [live], status: "running" }], unlisted: [{ ...stray, chain: { id: "main", name: "Main", archived: false } }] };
     const res = await chainRig(undefined, open).app.request("/api/continuous/open");
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual(open);
@@ -2797,7 +2797,7 @@ describe("the continuous conversation's routes", () => {
       const { app, factory, post } = chainRig(undefined, undefined, { invokedBy: (id) => (id === "run" ? "m1" : undefined) });
       await post("/api/continuous/messages", { text: "go" });
       factory.list.mockResolvedValue([{ id: "run", cwd: "/w", createdAt: 1 }, { id: "solo", cwd: "/w", createdAt: 1 }] as never);
-      expect(await (await app.request("/api/sessions/run")).json()).toMatchObject({ id: "run", chain: "main" });
+      expect(await (await app.request("/api/sessions/run")).json()).toMatchObject({ id: "run", chain: { id: "main", name: "Main", archived: false } });
       expect(await (await app.request("/api/sessions/solo")).json()).not.toHaveProperty("chain");
     });
   });

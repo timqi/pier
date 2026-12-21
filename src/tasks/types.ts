@@ -378,7 +378,7 @@ export interface OpenItems {
   /** Main's items in creation order, oldest first. */
   items: OpenItem[];
   /** Chain runs in flight in no item's session, each with the chain whose member launched it. */
-  unlisted: (OpenRun & { chain?: ItemChain })[];
+  unlisted: (OpenRun & { chain: ItemChain })[];
 }
 
 /** A `--after` follow-up waiting for its target session to idle, as that

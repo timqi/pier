@@ -529,7 +529,7 @@ const launchedFrom = new Map<string, string>();
 /** Summary of a selected session the listing does not carry, and the chain only it names. */
 async function loadDetached(id: string): Promise<void> {
   const got = await getJson<SessionInfo>(`/api/sessions/${id}`, "failed to load session");
-  if (got.ok && got.value.chain) launchedFrom.set(id, got.value.chain);
+  if (got.ok && got.value.chain) launchedFrom.set(id, got.value.chain.id);
   // A 404 here is a session that is genuinely gone; the snapshot load says so
   // in the transcript, and the header keeps naming it by its id.
   if (currentId !== id || !got.ok) return;

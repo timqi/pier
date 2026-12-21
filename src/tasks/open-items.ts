@@ -7,7 +7,7 @@ import { NOT_IN_LEDGER, NOTHING_OPEN, RUNS_IN_NO_ITEM, TASK_RUN_STATES, type Ope
 import { logger } from "../log.js";
 import { ledgerRun } from "./callbacks.js";
 import type { TaskStore } from "./store.js";
-import type { ItemRun, OpenItem, OpenItems, OpenRun, TaskRun } from "./types.js";
+import type { ItemRun, OpenItem, OpenRun, TaskRun } from "./types.js";
 
 const log = logger("tasks");
 
@@ -67,7 +67,7 @@ export type OpenItemReads = Pick<TaskStore, "creationTitles" | "getRun" | "goalO
 
 /** Each of `chains`' items, in their order, beside the chain they were read for; `members`: that chain, newest first.
  *  `usual`: how long a live run's kind usually takes (`OpenRun.usual`); a lead's carries its tree's oldest live run's with one. */
-export function openItems<C extends { id: string; members: string[] }>(store: OpenItemReads, router: Pick<Router, "stateOf" | "stateSince">, chains: readonly C[], usual: (run: TaskRun) => number | undefined = () => undefined): (OpenItems & { chain: C })[] {
+export function openItems<C extends { id: string; members: string[] }>(store: OpenItemReads, router: Pick<Router, "stateOf" | "stateSince">, chains: readonly C[], usual: (run: TaskRun) => number | undefined = () => undefined): { chain: C; items: OpenItem[]; unlisted: OpenRun[] }[] {
   const ledger = (run: TaskRun): OpenRun => {
     const ms = phaseOf(run.state) === "live" ? usual(run) : undefined;
     return { ...ledgerRun(run), ...(ms === undefined ? {} : { usual: ms }) };
@@ -235,7 +235,7 @@ export const staleNote = (stale: readonly StaleItem[]): string => {
 
 /** Complete identities for the model; compact text and Web history share the same presentation.
  *  `unmatched`: `<done>` keys that closed nothing, named in the seed so the head resends the full key. */
-export function openItemsStatus(open: OpenItems, now: number, unmatched: readonly string[] = []): OpenItemsStatus {
+export function openItemsStatus(open: { items: OpenItem[]; unlisted: OpenRun[] }, now: number, unmatched: readonly string[] = []): OpenItemsStatus {
   const runs = [...open.items.flatMap((i) => i.runs), ...open.unlisted];
   const sessions = Object.fromEntries(runs.flatMap((r) => (r.targetSessionId ? [[r.runId, r.targetSessionId]] : [])));
   const unlisted = open.unlisted.map((r) => ({ problem: r.name, title: r.title, stage: "", runs: [r], status: r.state === "queued" ? "queued" as const : "running" as const }));

@@ -1457,7 +1457,7 @@ describe("chains", () => {
       if (url === "/api/chains") return Promise.resolve(Response.json({ chains: [info("c1", "h1"), info("c2", "h2"), info("c0", "h0", { archivedAt: 5 })], accents: {} }));
       if (url === "/api/continuous/open") return Promise.resolve(Response.json({ items: open, unlisted: [] }));
       if (url.startsWith("/api/continuous/items/")) return h.itemTurns(url);
-      if (url === "/api/sessions/child") return Promise.resolve(Response.json({ id: "child", cwd: "/w", createdAt: 1, state: "idle", chain: "c2" }));
+      if (url === "/api/sessions/child") return Promise.resolve(Response.json({ id: "child", cwd: "/w", createdAt: 1, state: "idle", chain: { id: "c2", name: "Ops", archived: false } }));
       if (url.endsWith("/history")) return Promise.resolve(snapshot(url.split("/")[3]!));
       return Promise.resolve(Response.json(["h1", "h2", "child"].map((id) => ({ id, cwd: "/w", createdAt: 1, state: "idle" }))));
     });

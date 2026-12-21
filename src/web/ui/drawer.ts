@@ -32,8 +32,8 @@ export interface SessionInfo {
   channel: string;
   /** Background runs this session launched that are still in flight. */
   activeRuns: number;
-  /** The chain whose member launched it, which its `‹` returns to; in `GET /api/sessions` a lead's only. */
-  chain?: string;
+  /** The chain whose member launched it, which its `‹` returns to and its row's face; in `GET /api/sessions` a lead's only. */
+  chain?: ItemChain;
   /** The chain it is a member of (`GET /api/sessions` only): that chain's row stands for it. */
   member?: string;
   /** A feature lead's session (`pier task run --role lead`): its phase,
@@ -236,12 +236,8 @@ function listed(now: number): Listed & { sessions: SessionInfo[]; dropped: strin
   const held = new Set([...open.items.flatMap((i) => i.runs), ...open.unlisted].flatMap((r) => (r.targetSessionId ? [r.targetSessionId] : [])));
   const sessions = inProgress(deps.sessions(), deps.chain(), deps.chains());
   const chainOf = new Map(open.items.map((i) => [itemKey(i.problem, i.chain?.id), i.chain]));
-  const listedBot = (id: string | undefined): ItemChain | undefined => {
-    const c = id === undefined ? undefined : deps.chains().find((b) => b.id === id);
-    return c && { id: c.id, name: c.name, archived: c.archivedAt !== undefined };
-  };
   const bots = new Map([...chainOf, ...open.unlisted.map((r): [string, ItemChain | undefined] => [`run:${r.runId}`, r.chain]),
-    ...sessions.map((s): [string, ItemChain | undefined] => [`session:${s.id}`, listedBot(s.chain)])]);
+    ...sessions.map((s): [string, ItemChain | undefined] => [`session:${s.id}`, s.chain])]);
   // One rule on every row: a lead's session behind it — an item's tree, a run's launches (`OpenRun.workers`), a session's phase.
   const leads = new Set([...open.items.flatMap((i) => (i.tree?.lead ? [itemKey(i.problem, i.chain?.id)] : [])),
     ...open.unlisted.flatMap((r) => (r.workers ? [`run:${r.runId}`] : [])), ...sessions.flatMap((s) => (s.phase ? [`session:${s.id}`] : []))]);

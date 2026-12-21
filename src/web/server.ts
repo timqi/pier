@@ -42,7 +42,7 @@ import { saveInbound } from "../core/inbox.js";
 import { MAX_INBOUND_BYTES } from "../core/inbound-file.js";
 import { chainCounts, itemTurns } from "../core/open-items.js";
 import { splitItem } from "../core/identity.js";
-import type { ItemRecord, ItemRun, OpenItem, OpenItems, ParkedMessage } from "../tasks/types.js";
+import type { ItemChain, ItemRecord, ItemRun, OpenItem, OpenItems, ParkedMessage } from "../tasks/types.js";
 import { type SessionFlags, type SessionStateStore } from "./session-state.js";
 import { ACCENTS, DEFAULT_ACCENT, ICON_PLATE, type SettingsStore } from "../settings.js";
 import type { UpdateCheck } from "../update.js";
@@ -361,6 +361,11 @@ export function createServer(
     activeRuns: active.get(s.id) ?? 0,
     ...leadOf(lead.get(s.id)),
   });
+  /** The chain whose member launched a session, as an open item names its chain. */
+  const launchedChain = (id: string | undefined): { chain?: ItemChain } => {
+    const row = id === undefined ? undefined : continuous.chains.get(id);
+    return row ? { chain: { id: row.id, name: row.name, archived: row.archivedAt !== null } } : {};
+  };
 
   app.get("/api/sessions", async (c) => {
     const flags = state.flags();
@@ -370,8 +375,7 @@ export function createServer(
     return c.json((await allSessions()).map((s) => {
       const chain = member.get(s.id);
       // A lead's launcher comes with `leads`, so its bot costs no ledger scan, unlike `/api/sessions/:id`'s.
-      const launched = member.get(lead.get(s.id)?.launcher ?? "");
-      return { ...present(s, flags.get(s.id), active, lead), ...(chain ? { member: chain } : {}), ...(launched ? { chain: launched } : {}) };
+      return { ...present(s, flags.get(s.id), active, lead), ...(chain ? { member: chain } : {}), ...launchedChain(member.get(lead.get(s.id)?.launcher ?? "")) };
     }));
   });
 
@@ -384,7 +388,7 @@ export function createServer(
     if (!summary) return c.json({ error: `no session ${id}` }, 404);
     // One session's lookup only: the launcher is a ledger scan per session, too dear for the list.
     const chain = continuous.chainOf(invokedBy?.(id) ?? "")?.chainId;
-    return c.json({ ...present(summary, state.flags().get(id), activeRuns(), leads?.() ?? new Map()), ...(chain ? { chain } : {}) });
+    return c.json({ ...present(summary, state.flags().get(id), activeRuns(), leads?.() ?? new Map()), ...launchedChain(chain) });
   });
 
   app.post("/api/sessions/:id/read", (c) => {

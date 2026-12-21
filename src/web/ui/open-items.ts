@@ -92,7 +92,7 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
   const mark = h("span", "item-mark");
   // Off once played, so a sidebar shown again does not replay it.
   mark.addEventListener("animationend", () => mark.removeAttribute("data-enter"));
-  const title = h("span", "open-item-title min-w-0 flex-1 text-sm text-neutral-900");
+  const title = h("span", "open-item-title block text-sm text-neutral-900");
   const face = h("span", "open-item-bot");
   const role = h("span", "open-item-role", icon(Network, "h-3 w-3"));
   role.title = "lead";
@@ -102,7 +102,7 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
   const reopen = h("button", "open-item-reopen cursor-pointer text-xs text-indigo-700 hover:underline", "Open its bot");
   reopen.setAttribute("type", "button");
   const main = h("button", "session-open flex w-full min-w-0 items-start gap-2 text-left", mark,
-    h("span", "open-item-text min-w-0 flex-1", h("span", "open-item-head flex items-start gap-1.5", title, role, face),
+    h("span", "open-item-text min-w-0 flex-1", h("span", "open-item-head flow-root", face, role, title),
       h("span", "open-item-line flex min-w-0 items-baseline text-xs", word, phrase, time)));
   main.setAttribute("type", "button");
   const column = h("div", "min-w-0 flex-1", main);
@@ -145,7 +145,7 @@ export function openItemRow(p: OpenItemPresentation, actions: Actions, existing?
     // same status leaves a motion under way.
     if (was !== item.status) mark.toggleAttribute("data-enter", !!was && waitsOnYou(item.status));
     mark.title = a.grouped ? statusWord(item) : stateWords(item);
-    main.setAttribute("aria-label", [item.title, stateWords(item), a.time ?? "", a.lead ? "lead" : "", a.bot?.name ?? "", item.expected ?? "", leaves ? OPENS_SESSION.toLowerCase() : ""].filter(Boolean).join(" · "));
+    main.setAttribute("aria-label", [item.title, stateWords(item), a.time ?? "", a.lead && !/\blead\b/i.test(item.title) ? "lead" : "", a.bot?.name ?? "", item.expected ?? "", leaves ? OPENS_SESSION.toLowerCase() : ""].filter(Boolean).join(" · "));
     if (to.session && to.session === a.currentId) main.setAttribute("aria-current", "page");
     else main.removeAttribute("aria-current");
     main.onclick = () => a.openItem(item);

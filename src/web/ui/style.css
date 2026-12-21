@@ -419,7 +419,9 @@ main:has(#queue-panel:not(.hidden)) #fabs { margin-bottom: 10px; }
 .item-mark[data-status="stopped"] { color: var(--color-red-600); }
 .item-mark-dot { width: 0.4375rem; height: 0.4375rem; border-radius: 9999px; background: var(--color-sky-500); outline: 1.5px solid var(--color-sky-500); outline-offset: 1.5px; }
 .item-mark[data-status="queued"] .item-mark-dot { width: 0.5rem; height: 0.5rem; background: none; outline: none; box-shadow: inset 0 0 0 1.5px var(--color-neutral-400); }
-/* The bot's face, no name and no plate: the name is its tooltip and the row's label. */
+/* The bot's face, no name and no plate: the name is its tooltip and the row's label. Face and lead glyph float right of
+   the title's first line, so a title's later lines keep the row's full width. */
+.open-item-head > :is(.open-item-bot, .open-item-role) { float: right; margin-inline-start: 0.375rem; }
 .open-item-bot { display: inline-flex; flex: none; align-items: center; height: calc(var(--text-sm) * 1.35); }
 .open-item-bot:empty { display: none; }
 .open-item-bot .bot-face { --face: 0.875rem; }
@@ -465,7 +467,7 @@ html[data-theme="dark"] .open-item-bot .bot-face[data-emoji] { filter: drop-shad
   /* A row with no ⋯ keeps its time in the ⋯ rows' column, left of the 44px ⋯ and its 2px gap. */
   .open-item:not(:has(.item-more)) .open-item-time { margin-inline-end: calc(44px + 2px); }
   /* Its face and lead glyph too, in the sidebar, the one place a row without a ⋯ wears them. */
-  #chain-rail .open-item:not(:has(.item-more)) .open-item-head:has(.open-item-bot:not(:empty), .open-item-role:not([hidden])) { margin-inline-end: calc(44px + 2px); }
+  #chain-rail .open-item:not(:has(.item-more)) :is(.open-item-bot:not(:empty), .open-item-bot:empty + .open-item-role) { margin-inline-end: calc(44px + 2px); }
 }
 /* The bot grid (chains.ts): a face over a one-line
    name, as many to a line as fit. Hover is the neutral plate; the current slot's

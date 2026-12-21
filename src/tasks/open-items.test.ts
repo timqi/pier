@@ -12,7 +12,7 @@ import { NOT_IN_LEDGER, TASK_RUN_STATES, type AgentFactory, type LedgerRun, type
 import { itemRuns, itemUnfinished, openItems, openItemsStatus, openStatus, recordOpenItems, staleItems, unmatchedNote, type OpenItemReads } from "./open-items.js";
 import { TaskService } from "./service.js";
 import { TaskStore } from "./store.js";
-import type { Goal, OpenItems, OpenRun, TaskDefinition, TaskRun } from "./types.js";
+import type { Goal, OpenRun, TaskDefinition, TaskRun } from "./types.js";
 import { fakeChains } from "./chain.testkit.js";
 
 const warn = vi.hoisted(() => vi.fn());
@@ -78,7 +78,7 @@ function rig() {
   const item = (problem: string, stage: string, runIds: string[], updatedAt: number, chainId = "main") =>
     db.prepare("INSERT INTO open_items(chain_id, problem, stage, run_ids, updated_at) VALUES (?, ?, ?, ?, ?)").run(chainId, problem, stage, JSON.stringify(runIds), updatedAt);
   const lists = (chains: { id: string; members: string[] }[]) => openItems(reads, router, chains);
-  const list = (members = ["h1"]): OpenItems => {
+  const list = (members = ["h1"]) => {
     const { items, unlisted } = lists([{ id: "main", members }])[0]!;
     return { items, unlisted };
   };

@@ -19,7 +19,7 @@ const row = (id: string, over: Partial<Row> = {}): Row =>
   ({ id, cwd: `/${id}`, title: id, createdAt: 0, state: "idle", unread: false, channel: "web", activeRuns: 0, ...over });
 const member = (sessionId: string): ChainMember => ({ sessionId, startedAt: 1, reason: "idle" });
 const run = (runId: string, over: Partial<import("../../tasks/types.js").OpenItems["unlisted"][number]> = {}) =>
-  ({ runId, name: runId, state: "running", targetSessionId: `s-${runId}`, cwd: null, queuedAt: 0, finishedAt: null, ...over });
+  ({ runId, name: runId, state: "running", targetSessionId: `s-${runId}`, cwd: null, queuedAt: 0, finishedAt: null, chain: { id: "a", name: "Main", archived: false }, ...over });
 let doc: FakeDocument;
 let drawer: typeof import("./drawer.js");
 let sessions: Row[] = [];
@@ -867,14 +867,15 @@ it("faces the rows no item holds with their bot and marks a lead's rows", () => 
     run("w", { targetSessionId: null, chain: ops }),
     run("l", { targetSessionId: null, chain: ops, workers: { queued: 0, running: 1, succeeded: 0, failed: 0, cancelled: 0, interrupted: 0, skipped: 0 } }),
   ] };
-  sessions = [row("lead", { phase: "build", unread: true, chain: "a" }), row("free", { unread: true })];
+  sessions = [row("lead", { phase: "build", unread: true, chain: { id: "a", name: "Main", archived: false } }), row("free", { unread: true })];
   drawer.renderDrawer();
   const bot = (key: string) => item(key).querySelector(".open-item-bot")!.title;
   const isLead = (key: string) => !(item(key).querySelector(".open-item-role") as unknown as { hidden: boolean }).hidden;
   const keys = ["item:b/big", "item:b/small", "run:w", "run:l", "session:lead", "session:free"];
   expect(keys.map(bot)).toEqual(["Ops", "Ops", "Ops", "Ops", "Main", ""]);
   expect(keys.map(isLead)).toEqual([true, false, false, true, true, false]);
-  expect(item("session:lead").querySelector(".session-open")!.getAttribute("aria-label")).toMatch(/^lead · needs you · \S+ · lead · Main · opens its session$/);
+  expect(item("session:lead").querySelector(".session-open")!.getAttribute("aria-label")).toMatch(/^lead · needs you · \S+ · Main · opens its session$/);
+  expect(item("item:b/big").querySelector(".session-open")!.getAttribute("aria-label")).toBe("big · in progress · 2 active · lead · Ops");
 });
 
 // The items' read can name a bot the list has not caught up with: its face takes its surroundings' ramp.

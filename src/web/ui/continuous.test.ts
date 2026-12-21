@@ -73,7 +73,7 @@ it("lists each open item once, in the server's order, with who runs it and where
       { problem: "model menu", stage: "waiting on you: merge?", status: "waiting on you", runs: [ledgerRun("gone1", { state: NOT_IN_LEDGER, targetSessionId: null })] },
       { problem: "auth review", stage: "worker running", status: "running", runs: [ledgerRun("w1", { name: "Review src/auth" })] },
     ],
-    unlisted: [ledgerRun("q1", { name: "Queued one", state: "queued", targetSessionId: null })],
+    unlisted: [{ ...ledgerRun("q1", { name: "Queued one", state: "queued", targetSessionId: null }), chain: { id: "main", name: "Main", archived: false } }],
   };
   open();
   const rows = () => doc.querySelectorAll("[data-row-key]");
