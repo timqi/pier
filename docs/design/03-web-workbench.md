@@ -260,7 +260,8 @@ Screen. Composed in `main.ts` as a second consumer of the event stream.
 - A slot's click goes to its conversation, the current bot's too: from Settings or an item view it is the way back.
 - Keys: the arrows walk the slots as laid out, ↑↓ across rows and ←→ within one, stopping at the grid's edges, ⌃N/⌃P/⌃J/⌃K in order — in the sidebar, those of the section the focus is in, Tab between the sections —, ↵ opens, Esc closes the drawer; ⌘⇧[ and ⌘⇧] cycle the active chains, wrapping. ⌘ in a chord is the platform's command key (`shortcut.ts` `commandKey`): ⌘ alone on Apple, Ctrl alone elsewhere, the hints naming that key; bare ⌃B on a Mac stays the composer's. The menu's ⌃N/⌃P/⌃J/⌃K list walk is Ctrl on every platform.
 - Below 64rem `#chain-rail` opens from the left over `#rail-scrim`, `min(20rem, 100vw − 3.5rem)` wide, padded by the safe-area insets, sliding in (fading under reduced motion), a `role="dialog"` with `aria-modal` while open; the title and the lead name it (`aria-controls`) at every width and carry `aria-expanded` while the one that opened it has it open.
-- Ways in: the bar's title and ⌘B, the focus on the current slot; the lead and ⌘⇧P, the focus on the lead's row. Ways out: the scrim, Esc, ⌘B and a pick — a slot, a row, Item view; the focus goes back to the opener, the title when it is gone.
+- Ways in: the bar's title and ⌘B, the focus on the current slot; the lead and ⌘⇧P, the focus on the lead's row; the installed app's edge swipe (below). Ways out: the scrim, Esc, ⌘B, a swipe left in the installed app and a pick — a slot, a row, Item view; the focus goes back to the opener, the title when it is gone.
+- Edge swipe (`chains.ts` `initSwipe`, `display-mode: standalone` below 64rem, no dialog open): a finger down within 24px of the left edge and moved 56px right opens the drawer, one on the drawer or its scrim moved 56px left closes it; mostly vertical is a scroll. On iOS the edge's `touchstart` is refused, which holds off the system's back swipe and that touch's tap and scroll; one starting on a control (link, button, field, summary) is left to the control and the system. Android's gesture navigation takes its edge before the page and cannot be refused. In a browser tab the edge stays the browser's.
 - While it is open the rest of `main` is `inert`; a slot's menu, Appearance and a row's ⋯ open over it and leave it open, their Esc their own; Esc closes it from the page too, where the focus falls when its row leaves; crossing 64rem closes it, as does a route taken from outside it (Back, a notification), nothing left inert.
 - From 64rem the lead and ⌘⇧P take the focus to the docked rail's row the lead wears, showing the rail first when ⌘B hid it.
 - On a coarse pointer every control in it is a 44px target: slots, a row and its ⋯, `N need you` (its head 44px tall whether it shows or not), `Archived · N` and Unarchive.
@@ -451,7 +452,7 @@ Screen. Composed in `main.ts` as a second consumer of the event stream.
 - **Row gestures** (`row-gestures.ts`, touch pointers only): the toolbar is
   the one list of a row's actions. A swipe right past 56px presses its Reply;
   mostly vertical is the pane's scroll, a start within 24px of the left edge
-  is Safari's back swipe, a row with Reply hidden does not move. A 450 ms
+  is Safari's back swipe or the installed app's sidebar, a row with Reply hidden does not move. A 450 ms
   hold that stays put opens the menu (`menu.ts`, a sheet below `sm`): Reply,
   Copy (the reply's markdown without markers; the row's outline flashes
   green or red), Edit where the toolbar has it, Select text; the release's

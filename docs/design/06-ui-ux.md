@@ -169,6 +169,8 @@ updates this document.
   reach them): a finger swipes the row right to reply — the row follows, a
   Reply glyph fills in and turns indigo at the release point — and holds it
   for a sheet of Reply, Copy, Edit, Select text.
+- In the installed app the sidebar's drawer opens to a swipe in from the left
+  edge and closes to one left; the bar's title and the scrim stay its visible ways.
 - Status colors: cyan delegation/callbacks, amber for attention (a callback
   not yet landed), clear success/failure/interruption for results; running is
   a sky label and a still `.running-dot`, the current turn's steps chip

@@ -2,10 +2,10 @@
 // docked as the wide screen's left rail and a drawer over a scrim below it.
 
 import { failure, sendJson } from "./api.js";
-import { $, h, onHold } from "./dom.js";
+import { $, h, HOLD_SLOP, onHold } from "./dom.js";
 import { input, field as labelled, swatches, textInput } from "./form.js";
 import { closeMenu, listStep, openMenu, openPanel, walkGrid, walkRows, type MenuItem } from "./menu.js";
-import { eatNextClick } from "./row-gestures.js";
+import { EDGE, eatNextClick, SWIPE_AT } from "./row-gestures.js";
 import { chord, modalOpen } from "./shortcut.js";
 import { openCharter } from "./charter.js";
 import type { ChainInfo, ChainList } from "../types.js";
@@ -430,6 +430,33 @@ function cycle(step: 1 | -1): void {
   if (next) choose(next.id);
 }
 
+/** In the installed app a finger swipes the drawer in from the left edge and back out to the left; in a browser
+ *  tab that edge stays the browser's back. iOS starts its own back swipe there unless the touchstart is refused,
+ *  which also refuses that touch's tap and scroll, so a control under the finger keeps its touch. */
+function initSwipe(): void {
+  if (!window.matchMedia("(display-mode: standalone)").matches) return;
+  let from: { x: number; y: number } | null = null;
+  document.addEventListener("touchstart", (ev) => {
+    from = null; // a second finger's too: a pinch is not a swipe
+    const [touch, second] = ev.touches;
+    if (!touch || second || !deps.list() || modalOpen() || window.matchMedia(DOCKED).matches) return;
+    const target = ev.target as Element;
+    const edge = touch.clientX < EDGE && !target.closest("a, button, input, textarea, summary");
+    if (edge && "standalone" in navigator) ev.preventDefault(); // iOS alone has the property
+    if (opened ? target === scrim || (rail.contains(target) && !target.closest("input")) : edge) from = { x: touch.clientX, y: touch.clientY };
+  }, { passive: false });
+  document.addEventListener("touchmove", (ev) => {
+    const touch = ev.touches[0];
+    if (!from || !touch) return;
+    const dx = (touch.clientX - from.x) * (opened ? -1 : 1);
+    const dy = Math.abs(touch.clientY - from.y);
+    if (Math.hypot(dx, dy) <= HOLD_SLOP) return;
+    if (dx >= 2 * dy && dx < SWIPE_AT) return;
+    from = null; // decided: the swipe, or a scroll
+    if (dx >= 2 * dy) toggleSidebar();
+  }, { passive: true });
+}
+
 export function initChains(d: ChainsDeps): void {
   deps = d;
   // The rail walks by the arrows as a menu does in menu.ts, within the
@@ -453,6 +480,7 @@ export function initChains(d: ChainsDeps): void {
     if (list && !typing() && (walkGrid(list, ev) || (to !== undefined && walkRows(list, to)))) ev.preventDefault();
   });
   scrim.onclick = closeSidebar;
+  initSwipe();
   chord("shift+[", () => cycle(-1), modalOpen);
   chord("shift+]", () => cycle(1), modalOpen);
   chord(SIDEBAR_KEY, toggleSidebar, modalOpen);

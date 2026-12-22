@@ -59,16 +59,18 @@ const confirm = vi.fn(() => true);
 /** The sidebar's `pier.rail` and whether the viewport docks it (≥ 64rem). */
 const stored = new Map<string, string>();
 let docked = true;
+/** Installed to the home screen: the edge swipe is on. */
+let standalone = false;
 /** The viewport crossing 64rem (chains.ts DOCKED's `change`). */
 let crossed: () => void = () => {};
 let routed: () => void = () => {};
 
 beforeEach(async () => {
-  vi.resetModules(); vi.clearAllMocks(); chords.clear(); menu.open = null; docked = true;
+  vi.resetModules(); vi.clearAllMocks(); chords.clear(); menu.open = null; docked = true; standalone = false;
   installPage();
   // Laid out: the grid redraws only while on screen.
   vi.spyOn(FakeElement.prototype, "getClientRects").mockReturnValue([{}]);
-  vi.stubGlobal("window", { confirm, matchMedia: () => ({ matches: docked, addEventListener: (_: string, fn: () => void) => { crossed = fn; } }),
+  vi.stubGlobal("window", { confirm, matchMedia: (q: string) => ({ matches: q.includes("standalone") ? standalone : docked, addEventListener: (_: string, fn: () => void) => { crossed = fn; } }),
     addEventListener: (_: "hashchange", fn: () => void) => { routed = fn; } });
   stored.clear();
   vi.stubGlobal("localStorage", { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => stored.set(k, v), removeItem: (k: string) => stored.delete(k) });
@@ -77,9 +79,11 @@ beforeEach(async () => {
   current = "main";
   running = [];
   chains = await import("./chains.js");
+  init();
+});
+const init = (): void =>
   chains.initChains({ list: () => list, current: () => current, go, refresh, anchor: () => document.querySelector("#chat-title")!, docked: retitle,
     running: (id) => running.includes(id), shown });
-});
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 /** The sidebar, docked or the drawer: one node at every width. */
@@ -624,4 +628,56 @@ it("moves the focus to the docked rail from the ways in, showing it when ⌘B hi
   expect(rail.hasAttribute("data-on")).toBe(true);
   expect(stored.has("pier.rail")).toBe(false);
   expect(document.activeElement).toBe(row);
+});
+
+/** A finger from `from` through `to`, on `on`; says whether the page kept its start from the platform. */
+const swipe = (on: FakeElement, from: number, ...to: [x: number, y: number][]): boolean => {
+  const send = (type: string, x: number, y: number) => {
+    const ev = Object.assign(new Event(type, { cancelable: true }), { touches: [{ clientX: x, clientY: y }] });
+    Object.defineProperty(ev, "target", { value: on });
+    document.dispatchEvent(ev);
+    return ev.defaultPrevented;
+  };
+  const kept = send("touchstart", from, 0);
+  for (const [x, y] of to) send("touchmove", x, y);
+  return kept;
+};
+
+it("swipes the drawer in from the left edge and out to the left in the installed app", () => {
+  docked = false;
+  standalone = true;
+  vi.stubGlobal("navigator", { standalone: true });
+  init();
+  chains.renderChains();
+  const page = fake(document.querySelector("#turns"));
+  const scrim = fake(document.querySelector("#rail-scrim"));
+  const open = () => sidebar().hasAttribute("data-open");
+  // Off the edge, a scroll, short of the distance, or on a control: nothing opens.
+  expect(swipe(page, 40, [120, 0])).toBe(false);
+  swipe(page, 5, [8, 30], [90, 40]);
+  swipe(page, 5, [55, 0]);
+  expect(swipe(fake(document.querySelector("#chat-title")), 5, [90, 0])).toBe(false);
+  expect(open()).toBe(false);
+  expect(swipe(page, 5, [30, 2], [70, 4], [140, 6])).toBe(true);
+  expect(open()).toBe(true);
+  // Rightwards or down it stays; leftwards it closes, from a slot or the scrim.
+  swipe(slot("main"), 100, [180, 0]);
+  swipe(slot("main"), 100, [98, 40], [20, 60]);
+  expect(open()).toBe(true);
+  expect(swipe(slot("main"), 200, [170, 0], [130, 0])).toBe(false);
+  expect(open()).toBe(false);
+  swipe(page, 5, [70, 0]);
+  swipe(scrim, 350, [280, 0]);
+  expect(open()).toBe(false);
+  // Docked, there is no drawer to swipe and the edge is left alone.
+  docked = true;
+  expect(swipe(page, 5, [90, 0])).toBe(false);
+  expect(stored.has("pier.rail")).toBe(false);
+});
+
+it("leaves the edge to the browser in a tab", () => {
+  docked = false;
+  chains.renderChains();
+  expect(swipe(fake(document.querySelector("#turns")), 5, [90, 0])).toBe(false);
+  expect(sidebar().hasAttribute("data-open")).toBe(false);
 });

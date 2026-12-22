@@ -9,11 +9,11 @@ import { copy, h, HOLD_MS, HOLD_SLOP } from "./dom.js";
 import { icon } from "./icons.js";
 import { closeMenu, openMenu, type MenuItem } from "./menu.js";
 
-/** Past this a release replies; the row follows the finger a little further. */
-const SWIPE_AT = 56;
+/** Past this a release replies; the row follows the finger a little further. The sidebar's swipe (chains.ts) goes as far. */
+export const SWIPE_AT = 56;
 const SWIPE_MAX = 80;
-/** Safari's back swipe starts at the screen's left edge; a press there is its. */
-const EDGE = 24;
+/** A press this near the screen's left edge is no row's: Safari's back swipe, or the installed app's sidebar (chains.ts). */
+export const EDGE = 24;
 const FLASH_MS = 700;
 
 /** Wires the row to its toolbar `tools` and hands the toolbar back. */
