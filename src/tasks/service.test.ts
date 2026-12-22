@@ -2342,17 +2342,19 @@ describe("pier task stats", () => {
     const tokens = (n: number) => ({ input: n, output: n * 10, cacheRead: n * 100, cacheWrite: 0 });
     const at = (m: number, n: number) => ({ at: t0 + m * min, ms: 1000, tokens: tokens(n) });
     vi.mocked(factory.readUsage).mockResolvedValue(new Map([
-      // At 30 the user spoke in the worker's session, outside every run.
+      // At 30 the user spoke in the worker's session, outside every run: the fix's, the last before it.
       ["w", { requests: [at(1, 1), { at: t0 + 2 * min, ms: null, tokens: null }, at(16, 2), at(30, 9)], compactions: [{ at: t0 + 7 * min, before: 180_500, tokens: tokens(5) }] }],
       ["r", { requests: [at(11, 4)], compactions: [] }],
       ["w2", { requests: [at(21, 8)], compactions: [] }],
       ["l", { requests: [at(1, 1), at(7, 1)], compactions: [] }],
     ]));
+    const outside = { runs: 1, usage: { requests: 1, ...tokens(9) } };
 
     const steps = Object.fromEntries((await service.stats(1, "step")).rows.map((r) => [r.step, r]));
     expect(steps.work).toMatchObject({ runs: 1, unknownRuns: 0, usage: { requests: 2, ...tokens(1), modelMs: 1000, unknownTokens: 1, unknownMs: 1, compaction: { ...tokens(5), modelMs: "unknown" } } });
     expect(steps.review?.usage).toEqual({ requests: 1, ...tokens(4), modelMs: 1000, unknownTokens: 0, unknownMs: 0 });
-    expect(steps.fix?.usage).toMatchObject({ requests: 1, ...tokens(2) });
+    expect(steps.fix).toMatchObject({ usage: { requests: 1, ...tokens(2) }, outside });
+    expect(steps.work).not.toHaveProperty("outside");
     expect(steps.none).toMatchObject({ runs: 4, unknownRuns: 1, usage: { requests: 3, ...tokens(10) } });
 
     // The review is its goal's item's, and so is the run that continued the worker in a new session.
@@ -2365,8 +2367,56 @@ describe("pier task stats", () => {
     expect((await service.stats(1, "role")).rows.find((r) => r.role === "lead")).toMatchObject({ runs: 2, context: { peakPct: "unknown", unknownPeak: 2 } });
 
     const top = await service.stats(1, "run", 2);
-    expect(top).toMatchObject({ total: 7, rows: [{ run: { id: "next", handoff: "the old session compacted 1 time" } }, { run: { id: "review", compactAt: 180_000, ms: 5 * min, compactions: [] } }] });
+    expect(top).toMatchObject({ total: 7, rows: [{ run: { id: "fix", compactAt: 180_000, ms: 5 * min, compactions: [] } }, { run: { id: "next", handoff: "the old session compacted 1 time" } }] });
     expect((await service.stats(1, "run")).rows.find((r) => r.run?.id === "work")?.run?.compactions).toEqual([{ min: 7, before: 180_500 }]);
+  });
+
+  it("reports a lead's turns outside its runs beside them, each with the run before it", async () => {
+    const { cwd, service, store, factory } = setup();
+    const base = await service.create(bashDraft(cwd, "true"));
+    const now = Date.now();
+    const min = 60_000;
+    const task: TaskDefinition = { ...base, name: "lead", action: { type: "agent", session: { mode: "fresh", cwd }, prompt: "lead", launch: { tier: "hardest", role: "lead" } } };
+    const seed = (id: string, from: number, to: number | null, over: Partial<TaskRun>) => {
+      store.saveRun(storedRun(id, task, now + from * min, {
+        invokedBySessionId: "head", sessionMode: "reuse", context: { definition: task, model: { provider: "anthropic", id: "opus" } },
+        startedAt: now + from * min, finishedAt: to === null ? null : now + to * min, state: to === null ? "running" : "succeeded", ...over,
+      }));
+    };
+    const day = -24 * 60;
+    seed("before the window", 3 * day, 3 * day + 5, { targetSessionId: "l", sessionMode: "fresh", compactAt: 1000 });
+    seed("first", -100, -90, { targetSessionId: "l", peakTokens: 100, compactAt: 1000 });
+    // A milestone reported from a turn outside runs: a record with no model and no length.
+    seed("milestone", -80, -80, { targetSessionId: "l", context: { definition: task } });
+    seed("second", -50, -40, { targetSessionId: "l", peakTokens: 200, compactAt: 1000 });
+    seed("in flight", -20, null, { targetSessionId: "l" });
+    // A run in a session no run made: its other turns are the user's own.
+    seed("visitor", -100, -90, { targetSessionId: "user" });
+
+    const at = (m: number, input: number) => ({ at: now + m * min, ms: 1000, tokens: { input, output: 0, cacheRead: 0, cacheWrite: 0 } });
+    vi.mocked(factory.readUsage).mockResolvedValue(new Map([
+      ["l", {
+        requests: [at(3 * day + 1, 1), at(2 * day, 2), at(-95, 10), at(-85, 600), at(-70, 950), at(-50, 20), at(-30, 300), at(-20, 7)],
+        compactions: [{ at: now - 60 * min, before: 990, tokens: null }],
+      }],
+      ["user", { requests: [at(-95, 40), at(-60, 5000)], compactions: [] }],
+    ]));
+
+    const rows = Object.fromEntries((await service.stats(1, "run")).rows.map((r) => [r.run?.id, r]));
+    expect(Object.keys(rows).sort()).toEqual(["first", "second", "visitor"]);
+    expect(rows.first).toMatchObject({
+      usage: { requests: 1, input: 10 }, context: { peakPct: { max: 10 }, compactions: 0 },
+      outside: { runs: 1, usage: { requests: 2, input: 1550, modelMs: 2000, compaction: { unknownTokens: 1 } },
+        context: { peakPct: { p50: 99, p90: 99, max: 99 }, worn: 1, unknownPeak: 0, compactedRuns: 1, compactions: 1, compactedAtMin: { p50: 40, max: 40 } } },
+    });
+    // A run's first request in the millisecond it started is the run's; the one in flight owns its own, and the ledger does not count it yet.
+    expect(rows.second).toMatchObject({ usage: { requests: 1, input: 20 }, outside: { usage: { requests: 1, input: 300 }, context: { peakPct: { max: 30 }, compactions: 0 } } });
+    expect(rows.visitor).toMatchObject({ usage: { requests: 1, input: 40 } });
+    expect(rows.visitor).not.toHaveProperty("outside");
+
+    expect((await service.stats(1, "role")).rows.find((r) => r.role === "lead")).toMatchObject({
+      usage: { input: 30 + 40 }, outside: { runs: 2, usage: { requests: 3, input: 1850 }, context: { compactions: 1 } },
+    });
   });
 });
 

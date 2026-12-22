@@ -17,6 +17,10 @@ export interface StatsRun {
   state: TaskRunState;
   startedAt: number | null;
   finishedAt: number;
+  /** When the next run of its session that had a model started, in flight or outside the window included. */
+  nextAt: number | null;
+  /** Its session is one a run made; any other is a user's own, whose turns outside runs are not dispatch. */
+  created: 0 | 1;
   tier: ModelTier | "named";
   role: AgentRole;
   provider: string;
@@ -45,7 +49,7 @@ interface Usage extends TokenUsage {
   compaction?: TokenUsage & { modelMs: typeof UNKNOWN; unknownTokens: number };
 }
 
-interface Context {
+interface Pressure {
   /** The runs' peak context as a percentage of their compaction point. */
   peakPct: { p50: number; p90: number; max: number } | typeof UNKNOWN;
   /** Runs past `WORN_SHARE` of it, where a continuation is handed to a new session (handoff.ts). */
@@ -56,8 +60,18 @@ interface Context {
   compactedRuns: number;
   compactions: number;
   compactedAtMin?: { p50: number; max: number };
+}
+
+interface Context extends Pressure {
   /** Runs that continued a worn or `--fresh` session in a new one. */
   handoffs: number;
+}
+
+interface Outside {
+  /** Runs such turns followed: what `context` counts its peaks and compactions by. */
+  runs: number;
+  usage: Usage | typeof UNKNOWN;
+  context: Pressure;
 }
 
 export interface StatsRow {
@@ -82,6 +96,9 @@ export interface StatsRow {
   unknownRuns: number;
   usage: Usage | typeof UNKNOWN;
   context: Context;
+  /** The turns between and after the runs, a lead woken by a worker's result or spoken to, each with
+   *  the run before it and outside every figure above; absent when there were none. */
+  outside?: Outside;
   /** With `by: "run"` only. */
   run?: { id: string; state: TaskRunState; finishedAt: number; ms: number | null; compactAt: number | null; compactions: { min: number; before: number }[]; handoff?: string };
 }
@@ -108,13 +125,21 @@ const add = (sum: TokenUsage, t: TokenUsage): void => {
 const rank = (values: number[], p: number): number => values[Math.ceil(p * values.length) - 1]!;
 const ascending = (values: number[]): number[] => values.sort((a, b) => a - b);
 
-/** The part of its session's usage a run spent, by its own window: a session's runs never overlap. */
-function spentBy(run: StatsRun, sessions: ReadonlyMap<string, SessionUsage>): SessionUsage | undefined {
-  const { startedAt } = run;
+/** A run's part of its session's usage: its own window, and from its end to the next run's start.
+ *  A session's runs never overlap, so no request is in two parts. */
+function spentBy(run: StatsRun, sessions: ReadonlyMap<string, SessionUsage>): { own: SessionUsage; outside?: SessionUsage } | undefined {
+  const { startedAt, finishedAt } = run;
   const all = run.sessionId === null ? undefined : sessions.get(run.sessionId);
   if (!all || startedAt === null) return undefined;
-  const within = ({ at }: { at: number }): boolean => at > startedAt && at <= run.finishedAt;
-  return { requests: all.requests.filter(within), compactions: all.compactions.filter(within) };
+  // From `from` up to `to`, not included: a run's first request can carry the millisecond it started in.
+  const between = (from: number, to: number): SessionUsage => {
+    const within = ({ at }: { at: number }): boolean => at >= from && at < to;
+    return { requests: all.requests.filter(within), compactions: all.compactions.filter(within) };
+  };
+  const next = run.nextAt ?? Infinity;
+  const ended = Math.min(finishedAt + 1, next);
+  const outside = between(ended, run.created ? next : ended);
+  return { own: between(startedAt, ended), ...(outside.requests.length || outside.compactions.length ? { outside } : {}) };
 }
 
 function usageOf(spent: SessionUsage[]): Usage | typeof UNKNOWN {
@@ -140,19 +165,31 @@ function usageOf(spent: SessionUsage[]): Usage | typeof UNKNOWN {
 
 const minutesIn = (run: StatsRun, at: number): number => Math.round((at - run.startedAt!) / 60_000);
 
-function contextOf(runs: StatsRun[], spent: ReadonlyMap<StatsRun, SessionUsage>): Context {
-  const shares = ascending(runs.flatMap((r) => (r.peakTokens && r.compactAt ? [r.peakTokens / r.compactAt] : [])));
+/** One entry a run: the peak it reached, and what it spent where that is known. */
+function pressureOf(parts: { run: StatsRun; peak: number | null; spent: SessionUsage | undefined }[]): Pressure {
+  const shares = ascending(parts.flatMap(({ run, peak }) => (peak && run.compactAt ? [peak / run.compactAt] : [])));
   const pct = (share: number): number => Math.round(share * 100);
-  const minutes = ascending(runs.flatMap((r) => spent.get(r)?.compactions.map((c) => minutesIn(r, c.at)) ?? []));
+  const minutes = ascending(parts.flatMap(({ run, spent }) => spent?.compactions.map((c) => minutesIn(run, c.at)) ?? []));
   return {
     peakPct: shares.length ? { p50: pct(rank(shares, 0.5)), p90: pct(rank(shares, 0.9)), max: pct(shares.at(-1)!) } : UNKNOWN,
     worn: shares.filter((s) => s > WORN_SHARE).length,
-    unknownPeak: runs.length - shares.length,
-    compactedRuns: runs.filter((r) => spent.get(r)?.compactions.length).length,
+    unknownPeak: parts.length - shares.length,
+    compactedRuns: parts.filter(({ spent }) => spent?.compactions.length).length,
     compactions: minutes.length,
     ...(minutes.length ? { compactedAtMin: { p50: rank(minutes, 0.5), max: minutes.at(-1)! } } : {}),
-    handoffs: runs.filter((r) => r.handoff !== null).length,
   };
+}
+
+/** The largest context the requests reached, as `TaskRun.peakTokens` measures a run's. */
+const peakOf = ({ requests, compactions }: SessionUsage): number => Math.max(0, ...compactions.map((c) => c.before),
+  ...requests.map(({ tokens: t }) => (t ? t.input + t.output + t.cacheRead + t.cacheWrite : 0)));
+
+function outsideOf(runs: StatsRun[], spent: ReadonlyMap<StatsRun, { outside?: SessionUsage }>): Outside | undefined {
+  const parts = runs.flatMap((run) => {
+    const outside = spent.get(run)?.outside;
+    return outside ? [{ run, peak: peakOf(outside), spent: outside }] : [];
+  });
+  return parts.length ? { runs: parts.length, usage: usageOf(parts.map((p) => p.spent)), context: pressureOf(parts) } : undefined;
 }
 
 /** What a group's runs share, which is also what its row is named by. */
@@ -170,7 +207,8 @@ function keyOf(run: StatsRun, by: StatsBy, item: ItemRef | undefined): Partial<S
 }
 
 /** Input, output and cache writes: what a cached re-read does not drown. */
-const uncached = ({ usage }: StatsRow): number => (usage === UNKNOWN ? -1 : usage.input + usage.output + usage.cacheWrite);
+const uncached = ({ usage, outside }: StatsRow): number => [usage, outside?.usage].reduce<number>((n, u) =>
+  (u === undefined || u === UNKNOWN ? n : Math.max(n, 0) + u.input + u.output + u.cacheWrite), -1);
 
 export function stats(
   days: number,
@@ -181,8 +219,8 @@ export function stats(
   limit = by === "item" || by === "run" ? ROWS_LIMIT : Infinity,
 ): Stats {
   const spent = new Map(runs.flatMap((run) => {
-    const own = spentBy(run, sessions);
-    return own ? [[run, own] as const] : [];
+    const parts = spentBy(run, sessions);
+    return parts ? [[run, parts] as const] : [];
   }));
   const groups = new Map<string, { key: Partial<StatsRow>; runs: StatsRun[] }>();
   for (const run of [...runs].sort((a, b) => b.finishedAt - a.finishedAt)) {
@@ -193,12 +231,13 @@ export function stats(
     else groups.set(id, { key, runs: [run] });
   }
   const rows = [...groups.values()].map(({ key, runs: own }): StatsRow => {
-    const known = own.flatMap((r) => spent.get(r) ?? []);
+    const known = own.flatMap((r) => spent.get(r)?.own ?? []);
     const cancelled = own.filter((r) => r.state === "cancelled" || r.state === "interrupted").length;
     const [first] = own as [StatsRun];
+    const outside = outsideOf(own, spent);
     return {
       ...key,
-      ...(by === "run" ? { run: runFacts(first, spent.get(first)) } : {}),
+      ...(by === "run" ? { run: runFacts(first, spent.get(first)?.own) } : {}),
       runs: own.length - cancelled,
       cancelled,
       names: [...new Set(own.map((r) => r.name))].slice(0, NAMES),
@@ -206,7 +245,11 @@ export function stats(
       uncounted: own.filter((r) => r.toolCalls === null).length,
       unknownRuns: own.length - known.length,
       usage: usageOf(known),
-      context: contextOf(own, spent),
+      context: {
+        ...pressureOf(own.map((run) => ({ run, peak: run.peakTokens, spent: spent.get(run)?.own }))),
+        handoffs: own.filter((r) => r.handoff !== null).length,
+      },
+      ...(outside ? { outside } : {}),
     };
   });
   rows.sort(by === "model"

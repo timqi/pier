@@ -262,6 +262,11 @@ export class TaskStore {
     return this.sql(`
       SELECT * FROM (SELECT r.id, r.state, r.json ->> '$.context.definition.name' AS name,
         r.json ->> '$.startedAt' AS startedAt, r.json ->> '$.finishedAt' AS finishedAt,
+        (SELECT min(n.json ->> '$.startedAt') FROM task_runs n
+          WHERE json_extract(n.json, '$.targetSessionId') = json_extract(r.json, '$.targetSessionId')
+            AND n.json -> '$.context.model' IS NOT NULL AND n.json ->> '$.startedAt' > r.json ->> '$.startedAt') AS nextAt,
+        EXISTS (SELECT 1 FROM task_runs c WHERE json_extract(c.json, '$.targetSessionId') = json_extract(r.json, '$.targetSessionId')
+          AND json_extract(c.json, '$.sessionMode') = 'fresh') AS created,
         coalesce(r.json ->> '$.context.definition.action.launch.tier', 'named') AS tier,
         iif('lead' IN (r.json ->> '$.context.definition.action.launch.role', (
           SELECT c.json ->> '$.context.definition.action.launch.role' FROM task_runs c

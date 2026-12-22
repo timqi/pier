@@ -237,7 +237,7 @@ opened a session and finished in the window.
 
 - `--by model` (default) is one row per (tier, role, provider, id, thinking),
   in tier order. Every other key sorts by uncached tokens (input + output +
-  cacheWrite); `item` and `run` answer 20 rows unless `--limit`.
+  cacheWrite), `outside`'s included; `item` and `run` answer 20 rows unless `--limit`.
 - `tier` is `launch.tier`, `named` for a launch with no tier. `role` is lead or
   worker, a lead's session the lead's whoever resumed it; a run with no role is
   the head's own and left out.
@@ -260,6 +260,14 @@ opened a session and finished in the window.
   that recorded none, `compactions` in `compactedRuns` runs, `compactedAtMin`
   the minutes from a run's start to each, `handoffs` the runs that continued a
   session in a new one.
+- `outside` is a run-created session's turns outside every run of it: a lead
+  woken by a worker's result while others are out, or a user speaking there.
+  Each goes with the run before it, `--days` included, in that run's row, and is
+  in none of the figures above: a session's whole is `usage` plus
+  `outside.usage`. `outside.runs` are the runs such turns followed;
+  `outside.context` measures their requests against that run's `compactAt`, its
+  minutes from that run's start. Absent when there were none; a run in
+  `unknownRuns` may have had some.
 - `--by run` adds `run`: its id, state, finish and duration, its `compactAt`,
   each compaction's minute and size, and its handoff's reason.
 Rows in tier order then lead before worker then `runs` descending. A row is

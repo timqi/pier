@@ -93,10 +93,11 @@ work, is what to read back to the user. `--by
 role|tier|step|item|run` groups the same runs one other way (`--limit`, 20 for
 item and run). Each row's `usage` is its tokens and model time, `cacheRead`
 apart from the rest since it is most of the traffic and the cheapest; its
-`context` is how near the runs came to compaction. `unknown` was not recorded.
-Its `goals` are the goals ended, by `--risk`
-and the `rounds` chosen, with the reviews that ran: a `low` at 3 rounds is the
-same kind of question; `unstated` is a goal from before `--risk`.
+`context` is how near the runs came to compaction. `outside` is the same for
+turns between runs (a lead woken by a worker's result), in neither. `unknown` was not recorded.
+The answer's `goals` are the goals ended, by `--risk` and the `rounds` chosen, with the
+reviews that ran: a `low` at 3 rounds is the same kind of question; `unstated`
+is a goal from before `--risk`.
 
 `--role lead` on a fresh `--prompt` run launches a feature lead: a long-lived
 run in the feature's worktree that builds with workers; `--design` beside it
