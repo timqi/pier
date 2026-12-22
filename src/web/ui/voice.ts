@@ -5,6 +5,7 @@
 
 import workletUrl from "./voice-worklet.ts?worker&url";
 import { failure, getJson, sendJson } from "./api.js";
+import { keepAwake } from "./wake-lock.js";
 
 /** The take's SSE events, as the server sends them. */
 export type VoiceEvent =
@@ -16,7 +17,7 @@ export interface Take {
   stop(): void;
   /** Drop the take now: no further event, `DELETE` to the server. */
   cancel(): void;
-  /** Resume the audio context: the press's release is a user activation where its start was not. */
+  /** Resume the audio context and ask for the screen again: the press's release is a user activation where its start was not. */
   resume(): void;
 }
 
@@ -57,6 +58,7 @@ function micError(err: unknown): string {
  *  `partial`, `final`, then `done` or `error` — never after `cancel()`. */
 export function startTake(on: { onEvent: (e: VoiceEvent) => void; onState: (s: TakeState) => void }): Take {
   const context = new AudioContext();
+  const awake = keepAwake();
   let state: TakeState = "starting";
   let stream: MediaStream | undefined;
   let node: AudioWorkletNode | undefined;
@@ -86,6 +88,7 @@ export function startTake(on: { onEvent: (e: VoiceEvent) => void; onState: (s: T
     node?.disconnect();
     if (released) return;
     released = true;
+    awake.release();
     context.close().catch((err: unknown) => console.warn("voice: audio context did not close", err));
   };
   // The closed event stream cancels the take too, so a 404 is that having won.
@@ -224,7 +227,10 @@ export function startTake(on: { onEvent: (e: VoiceEvent) => void; onState: (s: T
       if (node) flush();
     },
     cancel: () => end(),
-    resume,
+    resume() {
+      resume();
+      awake.request();
+    },
   };
 }
 

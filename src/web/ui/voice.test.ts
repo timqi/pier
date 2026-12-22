@@ -362,6 +362,86 @@ describe("a take", () => {
   });
 });
 
+describe("the screen during a take", () => {
+  let locks: { released: boolean; release: ReturnType<typeof vi.fn> }[];
+  let page: EventTarget & { visibilityState: string };
+  let request: ReturnType<typeof vi.fn>;
+  const show = (visibilityState: string) => {
+    page.visibilityState = visibilityState;
+    // The browser drops a hidden page's locks itself.
+    if (visibilityState === "hidden") for (const lock of locks) lock.released = true;
+    page.dispatchEvent(new Event("visibilitychange"));
+  };
+  const held = () => locks.filter((l) => !l.released).length;
+
+  beforeEach(() => {
+    locks = [];
+    page = Object.assign(new EventTarget(), { visibilityState: "visible" });
+    request = vi.fn(() => {
+      const lock = { released: false, release: vi.fn(() => { lock.released = true; return Promise.resolve(); }) };
+      locks.push(lock);
+      return Promise.resolve(lock);
+    });
+    vi.stubGlobal("document", page);
+    vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: () => mic }, wakeLock: { request } });
+  });
+
+  it("stays on until the microphone is released, and is not asked for after", async () => {
+    const take = start();
+    await settled();
+    expect(request.mock.calls).toEqual([["screen"]]);
+    take.resume(); // held already
+    expect(request).toHaveBeenCalledOnce();
+    take.stop();
+    expect(held()).toBe(1); // the last frame is still being captured
+    nodes[0]!.port.onmessage!({ data: "flushed" });
+    expect(held()).toBe(0);
+    show("hidden");
+    show("visible");
+    take.resume();
+    expect(request).toHaveBeenCalledOnce();
+  });
+
+  it("is let go on a cancel, on an error, and when granted after the take ended", async () => {
+    const take = start();
+    await settled();
+    take.cancel();
+    expect(held()).toBe(0);
+    start();
+    await settled();
+    expect(held()).toBe(1);
+    sources[1]!.onerror!();
+    expect(held()).toBe(0);
+    start().cancel();
+    await settled();
+    expect(locks).toHaveLength(3);
+    expect(held()).toBe(0);
+  });
+
+  it("is asked for again when the page is back in view", async () => {
+    start();
+    await settled();
+    show("hidden");
+    expect(request).toHaveBeenCalledOnce();
+    show("visible");
+    await settled();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(held()).toBe(1);
+  });
+
+  it("is asked for again on the press's release when the press was refused, the take unharmed", async () => {
+    const warn = vi.spyOn(console, "warn").mockClear().mockImplementation(() => {});
+    request.mockImplementationOnce(() => Promise.reject(new DOMException("Permission was denied", "NotAllowedError")));
+    const take = start();
+    await settled();
+    expect(warn).toHaveBeenCalledOnce();
+    expect(states).toEqual(["starting", "recording"]);
+    take.resume();
+    await settled();
+    expect(held()).toBe(1);
+  });
+});
+
 describe("availability", () => {
   it("asks the server only where the browser can capture", async () => {
     available = false;

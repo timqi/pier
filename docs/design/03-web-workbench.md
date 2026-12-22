@@ -513,7 +513,10 @@ Screen. Composed in `main.ts` as a second consumer of the event stream.
   404 or 409 for `audio` or `finish` is the take over on the server: uploads
   stop and the stream's `error` is the reason, the refusal itself only when
   none arrives within 2 s. The microphone and audio context are released on
-  every exit; text is never sent by itself. The copied resampler's MIT notice
+  every exit. The screen is kept on (`wake-lock.ts`) from the press until the
+  microphone is released, asked for again on the press's release and when the
+  page is back in view, and left to dim where the browser has no Screen Wake
+  Lock or refuses it; text is never sent by itself. The copied resampler's MIT notice
   is `/app/voice.LICENSE-avibe`.
 - **Voice text in the draft**: the take holds a span from the caret where it
   started — its final sentences, then the partial. `partial` replaces the
