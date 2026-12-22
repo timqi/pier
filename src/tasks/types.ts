@@ -14,6 +14,11 @@ export type AgentSessionPolicy =
   | { mode: "reuse"; sessionId: string }
   | { mode: "fresh"; cwd: string };
 
+/** Why a goal takes the reviews it does, stated by whoever launches it and never inferred;
+ *  `pier task stats` sets it beside the reviews chosen (docs/design/09-tasks-cli.md). */
+export const REVIEW_RISKS = ["mechanical", "low", "routine", "high"] as const;
+export type ReviewRisk = (typeof REVIEW_RISKS)[number];
+
 export interface AgentLaunchPolicy {
   model?: ModelRef;
   thinking?: ThinkingLevel;
@@ -31,6 +36,8 @@ export interface AgentLaunchPolicy {
    *  allows (1–9), the work reviewed and fixed without a turn of its supervisor's
    *  until the end; the merge is the user's. */
   rounds?: number;
+  /** Beside `rounds`; absent on a goal's root stored before it was asked for. */
+  risk?: ReviewRisk;
   /** The review's model as the dispatcher named it (a tier or a menu name);
    *  the root run's tier, else its model, when absent. */
   reviewModel?: string;
@@ -281,6 +288,8 @@ export interface Goal {
   supervisorSessionId: string;
   /** Reviews allowed: a findings review with `round + 1 >= cap` ends the goal `cap`. */
   cap: number;
+  /** Why `cap`; absent on a goal stored before it was asked for. */
+  risk?: ReviewRisk;
   /** Fix rounds started — one findings → fix → re-review trip each; the
    *  first review counts nothing. */
   round: number;

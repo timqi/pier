@@ -22,10 +22,10 @@ import { assertNotReplaced, planHandoff, type Handoff } from "./handoff.js";
 import { TaskMessenger } from "./messages.js";
 import { dispatchItem, doneOld, itemRuns, itemUnfinished, openItems, openItemsStatus, recordOpenItems, revivedItems, staleItems, staleNote, unmatchedNote } from "./open-items.js";
 import { TaskRunQueue, type RunProvenance } from "./runs.js";
-import { INTERRUPTED, namesKey, type LedgerScope, type StatsRow, type TaskStore } from "./store.js";
+import { INTERRUPTED, namesKey, type GoalStatsRow, type LedgerScope, type StatsRow, type TaskStore } from "./store.js";
 import { handleTask } from "./operations.js";
-import type { CallbackMode, Goal, GroupJoinMode, ItemRun, OpenItems, ParkedMessage, SystemActions, TaskDefinition, TaskGroup, TaskMessage, TaskRun } from "./types.js";
-import { isTerminal } from "./types.js";
+import type { CallbackMode, Goal, GroupJoinMode, ItemRun, OpenItems, ParkedMessage, ReviewRisk, SystemActions, TaskDefinition, TaskGroup, TaskMessage, TaskRun } from "./types.js";
+import { isTerminal, REVIEW_RISKS } from "./types.js";
 
 const log = logger("tasks");
 
@@ -464,11 +464,15 @@ export class TaskService {
   }
 
   /** Dispatched runs of the last `days` by launch tier, role and the model the
-   *  session settled on; a run with no role is the head's own, not dispatch. */
-  stats(days: number): { days: number; rows: StatsRow[] } {
-    const sorted = this.store.agentRunStats(Date.now() - days * 86_400_000).sort((a, b) =>
+   *  session settled on; a run with no role is the head's own, not dispatch.
+   *  `goals` is the goals ended in them by stated risk and reviews chosen. */
+  stats(days: number): { days: number; rows: StatsRow[]; goals: GoalStatsRow[] } {
+    const since = Date.now() - days * 86_400_000;
+    const riskOrder = (risk: GoalStatsRow["risk"]): number => (risk === "unstated" ? REVIEW_RISKS.length : REVIEW_RISKS.indexOf(risk));
+    const goals = this.store.goalStats(since).sort((a, b) => riskOrder(a.risk) - riskOrder(b.risk) || a.rounds - b.rounds);
+    const sorted = this.store.agentRunStats(since).sort((a, b) =>
       TIER_ORDER.indexOf(a.tier) - TIER_ORDER.indexOf(b.tier) || a.role.localeCompare(b.role) || b.runs - a.runs);
-    return { days, rows: sorted };
+    return { days, rows: sorted, goals };
   }
 
   unmatchedDone(chainId: string): readonly string[] { return this.unmatched.get(chainId) ?? []; }
@@ -699,22 +703,22 @@ export class TaskService {
     return planHandoff(this.store, (cwd) => this.branchLog(cwd), this.getRun(id), message, forced);
   }
 
-  /** `goal`: `--rounds` beside `--run` — the resumed run roots a new goal of `cap` reviews, on
+  /** `goal`: `--rounds` beside `--run` — the resumed run roots a new goal of `cap` reviews for `risk`, on
    *  `reviewModel`, else the ended goal's. `handoff`: continued in a new session instead. */
   resume(
     id: string,
     message: string,
     provenance: ResumeProvenance = {},
-    goal?: { cap: number; reviewModel?: string },
+    goal?: { cap: number; risk?: ReviewRisk; reviewModel?: string },
     handoff?: Handoff,
   ): TaskRun {
     const prior = this.getRun(id);
     // Re-checked with the run's insert: a concurrent `--run` may have replaced the session while the handoff was planned.
     const run = this.store.transact(() => {
       assertNotReplaced(this.store, prior.targetSessionId);
-      const ended = goal ? this.goalAgain(prior, goal.cap) : undefined;
+      const ended = goal ? this.goalAgain(prior, `--rounds ${goal.cap}${goal.risk ? ` --risk ${goal.risk}` : ""}`) : undefined;
       const run = this.prepareResume(prior, message, provenance, handoff);
-      if (goal) this.goals.open(run, { cap: goal.cap, reviewModel: goal.reviewModel ?? ended!.reviewModel });
+      if (goal) this.goals.open(run, { ...goal, reviewModel: goal.reviewModel ?? ended!.reviewModel });
       return run;
     });
     this.runs.start(run);
@@ -722,14 +726,14 @@ export class TaskService {
   }
 
   /** The user's answer to an ended goal goes back through the loop, never around it. */
-  private goalAgain(prior: TaskRun, cap: number): Goal {
+  private goalAgain(prior: TaskRun, flags: string): Goal {
     const goal = prior.goalId ? this.store.getGoal(prior.goalId) : undefined;
     if (!goal) throw new Error(`--rounds beside --run resumes a goal's root run; run ${prior.id} is in no goal: drop --rounds to continue it`);
-    if (goal.rootRunId !== prior.id) throw new Error(`--rounds beside --run resumes a goal's root run; run ${prior.id} is not one: resend as --run ${goal.rootRunId} --rounds ${cap}`);
+    if (goal.rootRunId !== prior.id) throw new Error(`--rounds beside --run resumes a goal's root run; run ${prior.id} is not one: resend as --run ${goal.rootRunId} ${flags}`);
     if (goal.finishedAt === null) throw new Error(`run ${prior.id}'s goal has not ended; cancel it or wait for its end`);
     const latest = prior.targetSessionId ? this.store.goalOf(prior.targetSessionId) : undefined;
     if (latest && latest.id !== goal.id) {
-      throw new Error(`run ${prior.id}'s session is in a later goal: resend as --run ${latest.rootRunId} --rounds ${cap}`);
+      throw new Error(`run ${prior.id}'s session is in a later goal: resend as --run ${latest.rootRunId} ${flags}`);
     }
     return goal;
   }

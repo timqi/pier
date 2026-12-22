@@ -22,7 +22,7 @@ const OPTIONS = {
   bash: { type: "string" }, cron: { type: "string" }, tz: { type: "string" },
   watch: { type: "string" }, every: { type: "string" }, repeat: { type: "boolean" },
   group: { type: "string" }, reason: { type: "string" }, role: { type: "string" }, design: { type: "boolean" },
-  worktree: { type: "string" }, rounds: { type: "string" }, "review-model": { type: "string" }, fresh: { type: "boolean" },
+  worktree: { type: "string" }, rounds: { type: "string" }, risk: { type: "string" }, "review-model": { type: "string" }, fresh: { type: "boolean" },
   days: { type: "string" }, state: { type: "string" }, since: { type: "string" }, limit: { type: "string" }, help: { type: "boolean", short: "h" },
 } as const;
 type Flag = keyof typeof OPTIONS;
@@ -33,8 +33,8 @@ type Params = Record<string, unknown>;
  *  command accepts are read off it, so the two cannot drift. */
 const COMMANDS: Record<string, { usage: string; help: string }> = {
   run: {
-    usage: "run [--prompt <text|-> --model <tier|model|?> | --bash <script>] [--run <id> [--after | --rounds <n>] [--fresh]] [--task-id <id>] [--session <id>]\n" +
-      "        [--thinking <level>] [--role lead [--design]] [--worktree <branch>] [--rounds <n>] [--review-model <tier|model>]\n" +
+    usage: "run [--prompt <text|-> --model <tier|model|?> | --bash <script>] [--run <id> [--after | --rounds <n> --risk <risk>] [--fresh]] [--task-id <id>] [--session <id>]\n" +
+      "        [--thinking <level>] [--role lead [--design]] [--worktree <branch>] [--rounds <n>] [--risk mechanical|low|routine|high] [--review-model <tier|model>]\n" +
       "        [--cwd <dir>] --name <text> [--item <problem>] [--timeout <seconds>]\n" +
       "        [--callback origin|none|steer] [--callback-session <id>] [--join all|first] [--member <flags…>]… [--json]",
     help: "a new run (--prompt | --bash | --task-id | --session … --prompt), a batch (--member), or a prompt on an existing one (--run)",
@@ -53,7 +53,7 @@ const COMMANDS: Record<string, { usage: string; help: string }> = {
     usage: "runs [--state <state>[,<state>…]] [--since <n>m|h|d] [--limit <n>]",
     help: "the runs you launched (in the continuous conversation, any of its sessions): in flight, then finished within --since (24h), at most --limit (20, up to 200), as JSON",
   },
-  stats: { usage: "stats [--days <n>]", help: "finished agent runs of the last n days (30) by launch tier, role and model, with recent task names, as JSON" },
+  stats: { usage: "stats [--days <n>]", help: "finished agent runs of the last n days (30) by launch tier, role and model, with recent task names, and the goals ended by --risk and --rounds, as JSON" },
   cancel: { usage: "cancel (--run <id> | --group <id>)", help: "a run or a group, descendants included" },
   recover: { usage: "recover (--run <id> | --group <id>) --reason <text>", help: "a finished result after its callback settled; never a progress check" },
 };
@@ -96,7 +96,8 @@ const seconds = (flag: Flag, raw: string | boolean | undefined): number | undefi
 const launchOf = (v: Values): Params | undefined => {
   if (v["review-model"] !== undefined && v.rounds === undefined && v.worktree === undefined) refuse("--review-model applies beside --rounds or --worktree");
   const rounds = roundsOf(v);
-  const launch = compact({ model: v.model, thinking: v.thinking, role: v.role, design: v.design, worktree: v.worktree, rounds, reviewModel: v["review-model"] });
+  if (v.risk !== undefined && (rounds === 0 || (rounds === undefined && v.worktree === undefined))) refuse("--risk applies beside --rounds 1-9 or --worktree");
+  const launch = compact({ model: v.model, thinking: v.thinking, role: v.role, design: v.design, worktree: v.worktree, rounds, risk: v.risk, reviewModel: v["review-model"] });
   return Object.keys(launch).length ? launch : undefined;
 };
 
@@ -222,12 +223,12 @@ function build(name: string, parsed: Values[], io: TaskCliIo): Params {
       if (beside) refuse(`--${goal} applies to a fresh --prompt run, not beside --${beside}`);
     }
     // A lead's --worktree makes its worktree only: its goal is its own review.
-    const review = (["rounds", "review-model"] as const).find((flag) => v[flag] !== undefined);
+    const review = (["rounds", "risk", "review-model"] as const).find((flag) => v[flag] !== undefined);
     if (review && v.role !== undefined) refuse(`--${review} applies to a worker, not beside --role`);
     const launch = launchOf(v);
     const timeoutSeconds = seconds("timeout", v.timeout);
     if (v["task-id"] !== undefined) {
-      const extra = flagsOf(own).find((flag) => ["prompt", "bash", "session", "cwd", "model", "thinking", "role", "design", "worktree", "rounds", "review-model", "name", "timeout"].includes(flag));
+      const extra = flagsOf(own).find((flag) => ["prompt", "bash", "session", "cwd", "model", "thinking", "role", "design", "worktree", "rounds", "risk", "review-model", "name", "timeout"].includes(flag));
       if (extra) refuse(`--${extra} does not apply to a saved definition (--task-id)`);
       return { task_id: v["task-id"] };
     }
@@ -252,13 +253,14 @@ function build(name: string, parsed: Values[], io: TaskCliIo): Params {
     if (members.length) refuse("--run addresses one existing run; --member starts new ones");
     // Beside --run, --rounds opens a new goal of that many reviews on an ended goal's root.
     if (values.rounds !== undefined && values.after) refuse("--rounds resumes an ended goal's root; --after queues behind a running turn");
-    if (values["review-model"] !== undefined && values.rounds === undefined) refuse("--review-model beside --run applies with --rounds");
+    const alone = (["review-model", "risk"] as const).find((flag) => values[flag] !== undefined);
+    if (alone && values.rounds === undefined) refuse(`--${alone} beside --run applies with --rounds`);
     if (values.fresh && values.after) refuse("--fresh continues an ended run; --after queues behind a running turn");
-    const extra = flagsOf(values).find((flag) => !["run", "after", "rounds", "review-model", "fresh", "prompt", "callback", "callback-session", "item"].includes(flag));
+    const extra = flagsOf(values).find((flag) => !["run", "after", "rounds", "risk", "review-model", "fresh", "prompt", "callback", "callback-session", "item"].includes(flag));
     const model = extra === "model" || extra === "thinking" ? "; another model or thinking level is a new run, --cwd <its worktree>" : "";
     if (extra) refuse(`--${extra} does not apply to --run ${String(values.run)}${kept(extra)}: drop it and resend${model}`);
     const message = text(values.prompt) ?? refuse("--run needs --prompt");
-    return compact({ operation: "message", run_id: values.run, message, after: values.after || undefined, rounds: roundsOf(values), review_model: values["review-model"], fresh: values.fresh || undefined, ...delivery });
+    return compact({ operation: "message", run_id: values.run, message, after: values.after || undefined, rounds: roundsOf(values), risk: values.risk, review_model: values["review-model"], fresh: values.fresh || undefined, ...delivery });
   }
   if (values.after) refuse("--after applies to --run only");
   if (values.fresh) refuse("--fresh applies to --run only");

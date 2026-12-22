@@ -6,7 +6,7 @@ import { pierDb, statements, transact } from "../db.js";
 import { arrowOf, type OpenItemMarker } from "../core/reply.js";
 import { TASK_RUN_STATES, type AgentRole, type LeadPhase, type ModelTier, type TaskRunState } from "../core/types.js";
 import type { KindFields } from "./expected.js";
-import { createdPhase, createdRole, type Goal, type ItemRecord, type TaskDefinition, type TaskGroup, type TaskMessage, type TaskRun } from "./types.js";
+import { createdPhase, createdRole, type Goal, type ItemRecord, type ReviewRisk, type TaskDefinition, type TaskGroup, type TaskMessage, type TaskRun } from "./types.js";
 
 interface JsonRow {
   json: string;
@@ -32,6 +32,17 @@ export interface StatsRow {
   toolCalls: number;
   /** Runs with no recorded count (`TaskRun.toolCalls`), outside the one above. */
   uncounted: number;
+}
+
+/** One row of `pier task stats`'s `goals`: `unstated` is a goal from before a risk was asked for. */
+export interface GoalStatsRow {
+  risk: ReviewRisk | "unstated";
+  /** The reviews the launch allowed. */
+  rounds: number;
+  goals: number;
+  /** The reviews that ran, over all of them. */
+  reviews: number;
+  names: string[];
 }
 
 const clamp = (limit: number, cap: number): number => Math.min(Math.max(limit, 1), cap);
@@ -286,6 +297,19 @@ export class TaskStore {
     return rows.map(({ model, thinking, names, ...row }) => ({
       ...row, id: model, ...(thinking ? { thinking } : {}), names: JSON.parse(names) as string[],
     }));
+  }
+
+  /** The goals ended at or after `since`, by stated risk and reviews allowed. A goal at `work`
+   *  is past `round` reviews, at any later step one more. */
+  goalStats(since: number): GoalStatsRow[] {
+    const rows = this.sql(`
+      SELECT coalesce(g.json ->> '$.risk', 'unstated') AS risk, g.json ->> '$.cap' AS rounds, count(*) AS goals,
+        sum((g.json ->> '$.round') + (g.json ->> '$.step' <> 'work')) AS reviews,
+        json_group_array(r.json ->> '$.context.definition.name' ORDER BY g.finished_at DESC) FILTER (WHERE r.id IS NOT NULL) AS names
+      FROM goals g LEFT JOIN task_runs r ON r.id = g.root_run_id
+      WHERE g.finished_at >= ? GROUP BY 1, 2
+    `).all(since) as unknown as (Omit<GoalStatsRow, "names"> & { names: string })[];
+    return rows.map((row) => ({ ...row, names: [...new Set(JSON.parse(row.names) as string[])].slice(0, 5) }));
   }
 
   /** Queue-to-finish times of the agent runs a session launched that succeeded, queued at or after `since`,

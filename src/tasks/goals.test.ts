@@ -105,7 +105,7 @@ function rig(script: Record<string, Reply[]>, menu: { provider: string; id: stri
   const main = sessions.get("main")!;
   const callbacks = () => main.systemInputs.filter((i) => i.origin.kind === "task-callback").map((i) => i.text);
   const launch = async (launch: Record<string, unknown> = {}, input: Record<string, unknown> = {}): Promise<TaskRun> => {
-    const { runId } = await service.handle({ operation: "run", prompt: "build it", cwd, ...input, name: "build it", launch: { model: "test/model", rounds: 3, ...launch } }, "main") as { runId: string };
+    const { runId } = await service.handle({ operation: "run", prompt: "build it", cwd, ...input, name: "build it", launch: { model: "test/model", rounds: 3, risk: "routine", ...launch } }, "main") as { runId: string };
     return store.getRun(runId)!;
   };
   const goalOf = (root: TaskRun): Goal => store.getGoal(store.getRun(root.id)!.goalId!)!;
@@ -521,14 +521,14 @@ describe("a goal", () => {
     const first = await ended(root);
     expect(first.goal).toMatchObject({ outcome: "decision", step: "review" });
     const answer = (runId: string, extra: Record<string, unknown> = {}) =>
-      service.handle({ operation: "message", run_id: runId, message: "keep it", rounds: 2, ...extra }, "main");
+      service.handle({ operation: "message", run_id: runId, message: "keep it", rounds: 2, risk: "low", ...extra }, "main");
     const again = await answer(root.id) as { delivery: string; run: { runId: string } };
     expect(again.delivery).toBe("resume");
     const resumed = store.getRun(again.run.runId)!;
     expect(resumed).toMatchObject({ targetSessionId: "s1", resumedFromRunId: root.id });
     const second = await ended(resumed, 2);
     // A new goal rooted at the resumed run, of the reviews it named, on the ended goal's review model.
-    expect(second.goal).toMatchObject({ rootRunId: resumed.id, outcome: "done", round: 0, cap: 2, reviewModel: "test/model", reviewed: head });
+    expect(second.goal).toMatchObject({ rootRunId: resumed.id, outcome: "done", round: 0, cap: 2, risk: "low", reviewModel: "test/model", reviewed: head });
     expect(second.goal.id).not.toBe(first.goal.id);
     expect(second.text).toMatch(new RegExp(`^Goal: review clean at ${head.slice(0, 7)} \\(run ${resumed.id}, feature → main in ${cwd}\\), waiting on you to merge\n`));
     expect(sessions.get("s1")!.systemInputs.map((i) => i.text)).toHaveLength(2);
@@ -536,11 +536,11 @@ describe("a goal", () => {
     expect(sessions.get("s3")!.systemInputs[0]!.text).toMatch(/\n\nbuild it\n\nSteering from the supervisor, resuming the work:\n\nkeep it\n\nFor each issue/);
     expect(goalOf(root)).toMatchObject({ id: first.goal.id, outcome: "decision" });
     // The earlier root is no longer the session's goal; a run no goal roots, none at all.
-    await expect(answer(root.id)).rejects.toThrow(`run ${root.id}'s session is in a later goal: resend as --run ${resumed.id} --rounds 2`);
+    await expect(answer(root.id)).rejects.toThrow(`run ${root.id}'s session is in a later goal: resend as --run ${resumed.id} --rounds 2 --risk low`);
     const review = first.runs[1]!;
-    await expect(answer(review.id)).rejects.toThrow(`--rounds beside --run resumes a goal's root run; run ${review.id} is not one: resend as --run ${root.id} --rounds 2`);
+    await expect(answer(review.id)).rejects.toThrow(`--rounds beside --run resumes a goal's root run; run ${review.id} is not one: resend as --run ${root.id} --rounds 2 --risk low`);
     // 0 reviews is no goal: the plain resume `--run` without `--rounds` is.
-    const plain = await answer(resumed.id, { rounds: 0 }) as { delivery: string; run: { runId: string } };
+    const plain = await answer(resumed.id, { rounds: 0, risk: undefined }) as { delivery: string; run: { runId: string } };
     expect(plain.delivery).toBe("resume");
     expect(store.getRun(plain.run.runId)!.goalId).toBeUndefined();
     service.stop();
@@ -569,7 +569,7 @@ describe("a goal", () => {
     // Between the goals the worker's session is continued by `--session`: its prompt is steering too.
     const aside = await service.handle({ operation: "run", task: { name: "aside", action: { type: "agent", session: { mode: "reuse", sessionId: "s1" }, prompt: "also rename c" } } }, "main") as { runId: string };
     await service.waitForRun(aside.runId);
-    const again = await service.handle({ operation: "message", run_id: root.id, message: "keep b, the user asked for it", rounds: 1 }, "main") as { run: { runId: string } };
+    const again = await service.handle({ operation: "message", run_id: root.id, message: "keep b, the user asked for it", rounds: 1, risk: "low" }, "main") as { run: { runId: string } };
     // The aside's own callback is the second main heard; the re-entry's goal is the third.
     await ended(store.getRun(again.run.runId)!, 3);
     // A re-entry keeps the earlier steering; the review Pier put before the answer is not steering.
@@ -586,14 +586,14 @@ describe("a goal", () => {
     const { text } = await ended(root);
     expect(text).toContain("a.ts:1 · first");
     expect(text).not.toContain("the second, clipped");
-    const again = await service.handle({ operation: "message", run_id: root.id, message: "fix the two issues", rounds: 1 }, "main") as { run: { runId: string } };
+    const again = await service.handle({ operation: "message", run_id: root.id, message: "fix the two issues", rounds: 1, risk: "low" }, "main") as { run: { runId: string } };
     await ended(store.getRun(again.run.runId)!, 2);
     expect(sessions.get("s1")!.systemInputs[1]!.text).toBe(`[Pier: the review that ended this goal, in full; your supervisor's words follow it.]\n\n${review}\n\n---\n\nfix the two issues`);
     // A goal whose review was clean hands the answer over as it is.
     const clean = rig({ s1: ["built", "renamed"], s2: ["Verdict: clean"], s3: ["Verdict: clean"] });
     const done = await clean.launch({ rounds: 1 });
     await clean.ended(done);
-    await clean.service.handle({ operation: "message", run_id: done.id, message: "rename it", rounds: 1 }, "main");
+    await clean.service.handle({ operation: "message", run_id: done.id, message: "rename it", rounds: 1, risk: "low" }, "main");
     await vi.waitFor(() => expect(clean.sessions.get("s1")!.systemInputs[1]?.text).toBe("rename it"));
     clean.service.stop();
     service.stop();
@@ -604,7 +604,7 @@ describe("a goal", () => {
     const { launch, ended, service, store, sessions, cwd, goalOf } = rig({ s1: ["built at abc"], s2: [review], s3: ["fixed"], s4: ["Verdict: clean"] });
     const root = await launch({ rounds: 1 });
     await ended(root);
-    const again = await service.handle({ operation: "message", run_id: root.id, message: "fix the first issue", rounds: 1, fresh: true }, "main") as { delivery: string; run: { runId: string } };
+    const again = await service.handle({ operation: "message", run_id: root.id, message: "fix the first issue", rounds: 1, risk: "low", fresh: true }, "main") as { delivery: string; run: { runId: string } };
     expect(again.delivery).toBe("handoff");
     const { text } = await ended(store.getRun(again.run.runId)!, 2);
     expect(text).toContain("New session, replacing s1: the supervisor passed --fresh");
@@ -623,11 +623,11 @@ describe("a goal", () => {
     const { service, store, cwd } = rig({ s1: ["plain"], s2: [new Promise<string>((done) => { release = done; })] });
     const { runId } = await service.handle({ operation: "run", prompt: "no goal", name: "no goal", cwd, launch: { model: "test/model" } }, "main") as { runId: string };
     await vi.waitFor(() => expect(store.getRun(runId)!.state).toBe("succeeded"));
-    await expect(service.handle({ operation: "message", run_id: runId, message: "go", rounds: 1 }, "main"))
+    await expect(service.handle({ operation: "message", run_id: runId, message: "go", rounds: 1, risk: "low" }, "main"))
       .rejects.toThrow(`--rounds beside --run resumes a goal's root run; run ${runId} is in no goal: drop --rounds to continue it`);
     const { runId: busy } = await service.handle({ operation: "run", prompt: "slow", name: "slow", cwd, launch: { model: "test/model" } }, "main") as { runId: string };
     await vi.waitFor(() => expect(store.getRun(busy)!.state).toBe("running"));
-    await expect(service.handle({ operation: "message", run_id: busy, message: "go", rounds: 1 }, "main"))
+    await expect(service.handle({ operation: "message", run_id: busy, message: "go", rounds: 1, risk: "low" }, "main"))
       .rejects.toThrow(`run ${busy} is running: --rounds resumes an ended goal's root; steer it without --rounds`);
     release("done");
     service.stop();
@@ -700,18 +700,43 @@ describe("a goal", () => {
     service.stop();
   });
 
+  it("shows in stats the risk each ended goal stated beside the reviews chosen and run", async () => {
+    const { launch, ended, service, store, goalOf } = rig({
+      s1: ["built"], s2: ["a.ts:1 · bug · fix\nVerdict: findings"],
+      s3: ["built", "fixed"], s4: ["a.ts:1 · bug · fix\nVerdict: findings"], s5: ["Verdict: clean"],
+    });
+    const low = await launch({ rounds: 1, risk: "low" });
+    await ended(low);
+    const high = await launch({ risk: "high" });
+    await ended(high, 2);
+    // Stored before the risk was asked for; one still live and one outside the window are not counted.
+    const { risk: _, ...old } = goalOf(low);
+    store.saveGoal({ ...old, id: "old", rootRunId: "gone" });
+    store.saveGoal({ ...old, id: "live", rootRunId: "live", finishedAt: null });
+    store.saveGoal({ ...old, id: "past", rootRunId: "past", finishedAt: Date.now() - 31 * 86_400_000 });
+    expect(service.stats(30).goals).toEqual([
+      { risk: "low", rounds: 1, goals: 1, reviews: 1, names: ["build it"] },
+      { risk: "high", rounds: 3, goals: 1, reviews: 2, names: ["build it"] },
+      { risk: "unstated", rounds: 1, goals: 1, reviews: 1, names: [] },
+    ]);
+    service.stop();
+  });
+
   it("is refused where no one would hear its end or where it is not one fresh run", async () => {
     const { service, cwd } = rig({});
-    const run = (extra: Record<string, unknown>) => service.handle({ operation: "run", prompt: "x", name: "x", cwd, launch: { model: "test/model", rounds: 3 }, ...extra }, "main");
-    await expect(run({ launch: { model: "test/model", rounds: 3, role: "lead" } })).rejects.toThrow("agent rounds apply to a worker, not a lead");
+    const run = (extra: Record<string, unknown>) => service.handle({ operation: "run", prompt: "x", name: "x", cwd, launch: { model: "test/model", rounds: 3, risk: "routine" }, ...extra }, "main");
+    await expect(run({ launch: { model: "test/model", rounds: 3, risk: "routine", role: "lead" } })).rejects.toThrow("agent rounds apply to a worker, not a lead");
     await expect(run({ launch: { model: "test/model", rounds: 0, worktree: "b", role: "lead" } })).rejects.toThrow("agent rounds apply to a worker, not a lead");
     await expect(service.handle({ operation: "save", task: { name: "n", prompt: "x", cwd, launch: { model: "test/model", worktree: "b", role: "lead" } } }, "main"))
       .rejects.toThrow("--worktree and --rounds are one run's; save files a definition that runs again");
     for (const rounds of [-1, 10, 1.5]) {
-      await expect(run({ launch: { model: "test/model", rounds } })).rejects.toThrow(/rounds must be a whole number from 0 to 9/);
+      await expect(run({ launch: { model: "test/model", rounds, risk: "routine" } })).rejects.toThrow(/rounds must be a whole number from 0 to 9/);
     }
     await expect(run({ launch: { model: "test/model", reviewModel: "hardest" } })).rejects.toThrow(/beside rounds or worktree/);
     await expect(run({ launch: { model: "test/model", rounds: 0, reviewModel: "hardest" } })).rejects.toThrow(/beside rounds or worktree/);
+    for (const launch of [{ rounds: 1 }, { worktree: "b" }, { rounds: 1, risk: "medium" }]) {
+      await expect(run({ launch: { model: "test/model", ...launch } })).rejects.toThrow("a goal needs --risk mechanical|low|routine|high");
+    }
     await expect(run({ callback: "none" })).rejects.toThrow(/callback none has nobody to tell/);
     await expect(service.handle({ operation: "run", tasks: [{ prompt: "a", launch: { model: "test/model", worktree: "b" } }, { prompt: "b", launch: { model: "test/model" } }] }, "main"))
       .rejects.toThrow(/a --member cannot carry it/);

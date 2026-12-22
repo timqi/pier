@@ -14,7 +14,7 @@ socket ([08-cli-socket.md](08-cli-socket.md)), served by `handleTask`
 | `list` | stored definitions, as JSON, each with `nextRun` and `lastRun` (§`list`) |
 | `pause` · `resume` · `archive` | `--task-id <id>`: a definition's schedule off, on, or retired (§Schedule verbs) |
 | `runs` | the run ledger, as JSON (§`runs`) |
-| `stats` | dispatched runs by launch tier, role and model, as JSON (§`stats`) |
+| `stats` | dispatched runs by launch tier, role and model, and ended goals by risk and rounds, as JSON (§`stats`) |
 | `cancel` | `--run <id>` or `--group <id>`, descendants included |
 | `recover` | `--run`/`--group` + `--reason`: the full result after its callback settled; never a progress check |
 
@@ -33,8 +33,8 @@ the one validator of the params object.
 ## `run`
 
 ```
-pier task run [--prompt <text|-> --model <tier|model|?> | --bash <script>] [--run <id> [--after | --rounds <n>] [--fresh]] [--task-id <id>] [--session <id>]
-        [--thinking <level>] [--role lead [--design]] [--worktree <branch>] [--rounds <n>] [--review-model <tier|model>]
+pier task run [--prompt <text|-> --model <tier|model|?> | --bash <script>] [--run <id> [--after | --rounds <n> --risk <risk>] [--fresh]] [--task-id <id>] [--session <id>]
+        [--thinking <level>] [--role lead [--design]] [--worktree <branch>] [--rounds <n>] [--risk mechanical|low|routine|high] [--review-model <tier|model>]
         [--cwd <dir>] --name <text> [--item <problem>] [--timeout <seconds>]
         [--callback origin|none|steer] [--callback-session <id>] [--join all|first] [--member <flags…>]…
 ```
@@ -50,7 +50,7 @@ pier task run [--prompt <text|-> --model <tier|model|?> | --bash <script>] [--ru
   session is a feature lead's for its life (§Two levels); any other value, and
   `--role` beside `--session`, is refused by the server; beside `--task-id` or
   `--bash`, by argv. `--worktree` beside it makes the lead's worktree and
-  opens no goal; `--rounds` and `--review-model` beside it are refused. `--design` rides as `launch.design: true` and tags the
+  opens no goal; `--rounds`, `--risk` and `--review-model` beside it are refused. `--design` rides as `launch.design: true` and tags the
   lead `design` (the user finalizes it); the server refuses it without
   `--role lead`. A lead run's callback fires only for a milestone resume,
   a result with a `Design final:` line or ending on a `Notify:` line, a build lead's run that leaves no result
@@ -77,6 +77,11 @@ pier task run [--prompt <text|-> --model <tier|model|?> | --bash <script>] [--ru
   it authorizes nothing.
   Refused beside `--bash`, `--task-id`, `--session`, `--role` (argv), in a
   `--member`, on `save` or with `--callback none` (server).
+- **`--risk mechanical|low|routine|high`**: rides as `launch.risk`, why the
+  goal takes its reviews, the launcher's word and never inferred; stored on
+  the goal and read back by `stats`. Every new goal needs it, a re-entry's
+  too (`task: a goal needs --risk …`, before a worktree is made); refused
+  where no goal opens (`--rounds 0`, a lead).
 - **`--worktree <branch>`**: rides as `launch.worktree`; the server runs
   `wt switch -c <branch> -b <--cwd's branch> --no-cd -y --format json` in
   `--cwd` (never a shell) and starts the session in the worktree it prints,
@@ -87,7 +92,7 @@ pier task run [--prompt <text|-> --model <tier|model|?> | --bash <script>] [--ru
   refusal (`task: wt: …`). Alone on a worker it means `--rounds 3`; on a lead, no
   goal. Refused beside `--bash`, `--task-id`, `--session`, in a `--member`
   and on `save`.
-- **`--run <root> --prompt … --rounds <n>`**, `n` 1–9: accepted only when
+- **`--run <root> --prompt … --rounds <n> --risk <risk>`**, `n` 1–9: accepted only when
   that run is a goal's root whose goal has ended; the resume opens a new goal
   of `n` reviews on the resumed run, on `--review-model` else the ended goal's;
   when a review ended that goal with findings or a decision, its full text
@@ -108,7 +113,7 @@ pier task run [--prompt <text|-> --model <tier|model|?> | --bash <script>] [--ru
   terminal is refused (`task: run <id> is <state>: callback options apply to a
   resumed run only; drop them to steer or follow up`). `--run` takes nothing
   but `--prompt`, `--after`, `--callback*`, `--fresh` and, on an ended goal's root,
-  `--rounds` and `--review-model`.
+  `--rounds`, `--risk` and `--review-model`.
 - **`--item <problem>`**: rides as `item`; from a chain's head the launch goes
   into that open item (key or alias), and a key no open item has is refused
   before anything launches, and a run it names leaves any other item. Without
@@ -223,7 +228,7 @@ on the same id; a non-agent run cut by the restart ends `interrupted`.
 pier task stats [--days <n>]
 ```
 
-Any session, a delegated run's included, over the whole instance. Receipt: `{ days, rows }`, `days` a positive whole number
+Any session, a delegated run's included, over the whole instance. Receipt: `{ days, rows, goals }`, `days` a positive whole number
 (default 30; else an argv error, and the server refuses it again). One row
 per (tier, role, provider, id, thinking) over the agent-action runs a
 session or the user fired (`triggerSource` agent/manual) that opened a
@@ -241,6 +246,13 @@ statement over the run rows; no transcript is read.
 Rows in tier order then lead before worker then `runs` descending. A row is
 a question for the reader (five reviews under `hardest`), never a verdict;
 the verb prints no duration, tokens or cost.
+
+`goals` has one row per (risk, rounds) over the goals ended in the window:
+`risk` the `--risk` stated, `unstated` for a goal stored before it was asked
+for; `rounds` the reviews allowed; `goals` how many; `reviews` how many
+reviews ran over them; `names` the five most recently ended distinct root
+names. Risk order, then `rounds`. The rule it checks is `DISPATCHER`'s: 1 for
+`mechanical` or `low`, 3 for `routine` or `high`, unless the user named a count.
 
 ## Models
 

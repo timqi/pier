@@ -37,7 +37,7 @@ ends your turn, and Pier opens the run's item from `--name`;
 | `--run <id> --prompt …` | existing run: running → steer; `--after` → after its turn; finished → resume (`--callback*` apply only then), in a new session Pier briefs when the old one compacted or neared it, or on `--fresh` (stuck, new direction). The receipt says which |
 | `--member --prompt … --member …` | batch: flags before the first `--member` are defaults, ≥2 members, `--join all` (default) or `first`; the callback is the group's |
 | `--bash <script>` | a command, not an agent: its stdout is the result, and `--prompt`/`--model`/`--thinking`/`--role`/`--design`/`--session` beside it are refused |
-| `--worktree <branch> [--rounds <n>] [--review-model <tier|model>]` | a code worker's default: a new `wt` worktree off `--cwd`'s branch, reviewed n times (3; `0` none, 1–9), fixed between, stopped short of the merge, one callback opening `Goal:`; `--rounds <n>` alone is a goal in `--cwd`; on a `--role lead` run `--worktree` makes the worktree and opens no goal (`--rounds` refused); refused beside `--session`, `--bash`, `--task-id`, `--member`, `save` |
+| `--worktree <branch> [--rounds <n>] --risk mechanical|low|routine|high [--review-model <tier|model>]` | a code worker's default: a new `wt` worktree off `--cwd`'s branch, reviewed n times (3; `0` none, 1–9), fixed between, stopped short of the merge, one callback opening `Goal:`; `--risk` says why it takes that many, needed by every goal and refused with `--rounds 0`; `--rounds <n>` without `--worktree` is a goal in `--cwd`; on a `--role lead` run `--worktree` makes the worktree and opens no goal (`--rounds`, `--risk` refused); refused beside `--session`, `--bash`, `--task-id`, `--member`, `save` |
 
 `--bash` is for a command whose output needs no model **and** runs too long to
 hold your turn; a quick one, where your role runs commands, belongs in your
@@ -53,7 +53,7 @@ status line, only when one is needed, is its last line:
 Answer with `--run <id> --prompt`; a step the user approved goes in the prompt
 as `Approved: <step>`. Core owns the join: never aggregate members by hand.
 
-A goal callback opens with one of four lines, each naming its root `(run <root>)`, with `, <branch> → <target> in <worktree>` inside once a review has pinned the branch: `Goal: review clean at <sha7> …, waiting on you to merge` means ready, unmerged, no P0 or P1 left — its callback may carry a `P2/P3 begin` … `P2/P3 end` list of `Minor issues` and `Design suggestions`, unfixed, for you to filter; `Goal: needs your decision …` asks you to decide; `Goal: … still findings` asks whether to continue; `Goal: failed at <step> — <why>` reports failure, a `Verdict: blocked` review included. While live, `--run <root>` steers the worker, is refused during review or a fix, and resumes it once ended; once ended, `pier task run --run <root> --prompt "<answer>" --rounds <n>` opens a new goal on that root with n reviews (`--rounds` beside `--after` refused), and `--run` without `--rounds`, or with `--rounds 0`, is a plain resume, out of the goal; `pier task cancel --run <root>` cancels the goal. A re-entry on a goal a review ended with findings or a decision carries that review in full ahead of your words, so name the fix, not the findings. A prompt with backticks or `<…>` goes through `--prompt -` on a quoted heredoc (`<<'EOF'`), not a double-quoted argument.
+A goal callback opens with one of four lines, each naming its root `(run <root>)`, with `, <branch> → <target> in <worktree>` inside once a review has pinned the branch: `Goal: review clean at <sha7> …, waiting on you to merge` means ready, unmerged, no P0 or P1 left — its callback may carry a `P2/P3 begin` … `P2/P3 end` list of `Minor issues` and `Design suggestions`, unfixed, for you to filter; `Goal: needs your decision …` asks you to decide; `Goal: … still findings` asks whether to continue; `Goal: failed at <step> — <why>` reports failure, a `Verdict: blocked` review included. While live, `--run <root>` steers the worker, is refused during review or a fix, and resumes it once ended; once ended, `pier task run --run <root> --prompt "<answer>" --rounds <n> --risk <risk>` opens a new goal on that root with n reviews (`--rounds` beside `--after` refused), and `--run` without `--rounds`, or with `--rounds 0`, is a plain resume, out of the goal; `pier task cancel --run <root>` cancels the goal. A re-entry on a goal a review ended with findings or a decision carries that review in full ahead of your words, so name the fix, not the findings. A prompt with backticks or `<…>` goes through `--prompt -` on a quoted heredoc (`<<'EOF'`), not a double-quoted argument.
 
 ## Model choice
 
@@ -89,7 +89,9 @@ on a result.
 model, with each row's recent task names: `named` is a run launched by model
 name (or from before tiers were recorded). A row is a question, not a fault:
 a lead off `hardest`, or names under a tier that read like another tier's
-work, is what to read back to the user.
+work, is what to read back to the user. Its `goals` are the goals ended, by `--risk`
+and the `rounds` chosen, with the reviews that ran: a `low` at 3 rounds is the
+same kind of question; `unstated` is a goal from before `--risk`.
 
 `--role lead` on a fresh `--prompt` run launches a feature lead: a long-lived
 run in the feature's worktree that builds with workers; `--design` beside it

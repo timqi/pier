@@ -15,12 +15,12 @@ describe("the dispatcher contract", () => {
       "`--review-model`",
       "`--design`",
       '`--name "<a few words>"`',
-      '`pier task run --run <root> --prompt "<answer>" --rounds <n>`',
+      '`pier task run --run <root> --prompt "<answer>" --rounds <n> --risk <risk>`',
       "`git -C <worktree> rev-parse HEAD && git -C <worktree> status --porcelain`",
       "`wt -C <worktree> merge --no-squash <target>`",
       "`→ <target> in <worktree>`",
       "`--no-remove`",
-      "`--cwd <its worktree>` (`--rounds <n>` for a goal)",
+      "`--cwd <its worktree>` (`--rounds <n> --risk <risk>` for a goal)",
     ]) expect(DISPATCHER).toContain(line);
   });
 
@@ -54,7 +54,7 @@ describe("the dispatcher contract", () => {
     // A clean review may still frame a P2/P3 list by the marker tasks/callbacks.ts extracts.
     expect(DISPATCHER).toContain("`P2/P3 begin` list");
     // The dispatcher filters that list rather than relaying it whole.
-    for (const rule of ["drop wording, format, style; behavior, readability fixes: `--run <root> --rounds 0`, unasked, checks only. None or once green, you merge unasked.", "or past it only by that P2 or conflict fix or a wording fix the user named, else back to review", "1 for a small, follow-up or mechanical fix, `--rounds 0` for a pure mechanical edit", "an answer, a review fix, a small addition to the change", "`--run <id> --fresh` instead when a problem failed 2 fixes, the run is stuck", "what was tried, where it failed, the new direction", "the project's checks if HEAD was past its sha or the merge printed `Rebased onto`", "A small conflict: a run fixes it, the project's checks green, then you merge; only one choosing between approaches is the user's. A red check after the merge: a run fixes it on the target.", "Restart and deploy are each the user's, a prior authorization for this item answering once.", "Propose the simplest option; add complexity only when asked."]) expect(DISPATCHER).toContain(rule);
+    for (const rule of ["fix only a problem the user can see and reproduce, a clear contract risk, or what the user asked to fix: `--run <root> --rounds 0`, unasked, checks only. Drop the rest: naming, readability, wider scope. None or once green, you merge unasked.", "A sha reviewed clean is never reviewed again; only a change integration makes is.", "or past it only by that P2 or conflict fix or a wording fix the user named, else back to review", "1 for `mechanical` or `low`, 3 above; `--rounds 0`, no `--risk`, for a pure mechanical edit", "an answer, a review fix, a small addition to the change", "`--run <id> --fresh` instead when a problem failed 2 fixes, the run is stuck", "what was tried, where it failed, the new direction", "the project's checks if HEAD was past its sha or the merge printed `Rebased onto`", "A small conflict: a run fixes it, the project's checks green, then you merge; only one choosing between approaches is the user's. A red check after the merge: a run fixes it on the target.", "Restart and deploy are each the user's, a prior authorization for this item answering once.", "Propose the simplest option; add complexity only when asked."]) expect(DISPATCHER).toContain(rule);
   });
 
   it("guards the regressions a rewording could bring back", () => {
@@ -113,12 +113,13 @@ describe("the lead contract", () => {
 
   it("launches workers and its review goal, and integrates without merging into the target", () => {
     const build = lead("build");
-    for (const line of ["`--worktree <branch>`", "`--rounds 0`", '`pier task run --rounds <n> --cwd <this worktree> --prompt "review …"`', "`git -C <its worktree> rebase <your branch>`", "`git merge --ff-only <branch>`", "`wt merge`/`wt remove`"]) {
+    for (const line of ["`--worktree <branch>`", "`--rounds 0`", '`pier task run --rounds <n> --risk <mechanical|low|routine|high> --cwd <this worktree> --prompt "review …"`', "`git -C <its worktree> rebase <your branch>`", "`git merge --ff-only <branch>`", "`wt merge`/`wt remove`"]) {
       expect(build).toContain(line);
     }
     expect(build).not.toContain("`git merge <branch>`");
     expect(build).not.toContain("Approved:");
     expect(build).toContain("never one small step fanned out");
+    expect(build).toContain("not when its HEAD is a sha a goal already ended clean on");
   });
 
   it("gives the shared-worktree git rules to a build lead and a worker, never a design lead", () => {
@@ -210,9 +211,9 @@ describe("the surface prompt", () => {
 // crossing one asks what is in there, and is raised with a sentence.
 describe("prompt sizes", () => {
   it.each([
-    ["DISPATCHER", DISPATCHER, 2_100],
+    ["DISPATCHER", DISPATCHER, 2_200],
     ["WORKER", WORKER, 480],
-    ['lead("build")', lead("build"), 880],
+    ['lead("build")', lead("build"), 920],
     ["surfacePrompt()", surfacePrompt({ ...instance, publicUrl: "https://pier.example.com" }), 830],
   ])("%s stays under its ceiling", (_name, text, ceiling) => {
     expect(tokens(text)).toBeLessThanOrEqual(ceiling);

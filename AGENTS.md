@@ -147,6 +147,8 @@ non-obvious consequence — in one or two lines. Nothing else:
 ## Bug Prevention
 
 - Green before every commit: `npm run check && npm run lint && npm test`.
+- After a clean review, a P2 is fixed only when it is a reproducible problem the user can see, a clear contract risk, or one the user asked to fix; naming, readability and wider scope start no run. A P0 or P1 is always fixed and reviewed again.
+- A sha reviewed clean is not reviewed again; only a change integration makes is.
 - A release goes through `just release` (`npm version`, which bumps `package-lock.json` too); a hand-made bump changes both files, and `npm test` fails when they disagree.
 - rtk runs `npm run lint` as `rtk lint` (ESLint) unless rtk's `[hooks] exclude_commands` lists it, which `pier tools sync` does (`src/tools.ts`); ESLint output from `npm run lint` means that exclusion is missing.
 - `wt merge` removes the worktree it runs in and Pi refuses every later command in a session whose cwd is gone, so a merge runs from the main checkout (`wt -C <worktree> merge --no-squash main`), never from the worktree's own session.

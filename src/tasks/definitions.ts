@@ -11,16 +11,17 @@ import { isModelTier, isThinkingLevel } from "../core/types.js";
 import { EventHub } from "../core/hub.js";
 import { Router } from "../core/router.js";
 import { TaskStore } from "./store.js";
-import type {
-  AgentLaunchPolicy,
-  AgentSessionPolicy,
-  AgentTaskAction,
-  SystemActions,
-  TaskAction,
-  TaskCallback,
-  TaskDefinition,
-  TaskDraft,
-  TaskTrigger,
+import {
+  REVIEW_RISKS,
+  type AgentLaunchPolicy,
+  type AgentSessionPolicy,
+  type AgentTaskAction,
+  type SystemActions,
+  type TaskAction,
+  type TaskCallback,
+  type TaskDefinition,
+  type TaskDraft,
+  type TaskTrigger,
 } from "./types.js";
 
 // An agent run that implements, tests and commits one concern takes 15–60
@@ -140,6 +141,11 @@ export function parseLaunch(raw: unknown): AgentLaunchPolicy | undefined {
     if (rounds) launch.rounds = rounds;
   }
   if (launch.role && value.rounds !== undefined) throw new Error("agent rounds apply to a worker, not a lead");
+  if (value.risk !== undefined) {
+    const risk = REVIEW_RISKS.find((known) => known === value.risk);
+    if (!risk || launch.rounds === undefined) throw new Error(`agent risk must be ${REVIEW_RISKS.join(", ")}, beside rounds or worktree`);
+    launch.risk = risk;
+  }
   if (value.reviewModel !== undefined) {
     if (typeof value.reviewModel !== "string" || !value.reviewModel.trim() || launch.rounds === undefined) {
       throw new Error("agent reviewModel must be a model name, beside rounds or worktree");

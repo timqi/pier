@@ -12,7 +12,7 @@ import { clipResult } from "./callbacks.js";
 import { type TaskDefinitions, parseLaunch, record, requiredString } from "./definitions.js";
 import type { TaskChain, TaskService } from "./service.js";
 import type { TaskStore } from "./store.js";
-import { createdRole, isTerminal, type CallbackFields, type CallbackMode, type Goal, type TaskDefinition, type TaskGroup, type TaskResult, type TaskRun } from "./types.js";
+import { createdRole, isTerminal, REVIEW_RISKS, type CallbackFields, type CallbackMode, type Goal, type TaskDefinition, type TaskGroup, type TaskResult, type TaskRun } from "./types.js";
 
 const log = logger("tasks");
 
@@ -91,6 +91,13 @@ function readLedger(host: TaskService, launchers: string[] | null, input: Record
   if (input.operation === "runs") return runsOf(host, launchers, input);
   if (typeof input.days !== "number" || !Number.isInteger(input.days) || input.days < 1) throw new Error("days must be a positive whole number");
   return host.stats(input.days);
+}
+
+/** Every new goal says why it takes the reviews it does; checked before a worktree is made. */
+function assertRisk(risk: unknown): void {
+  if (!(REVIEW_RISKS as readonly unknown[]).includes(risk)) {
+    throw new Error(`a goal needs --risk ${REVIEW_RISKS.join("|")}: why it takes the reviews it does (--rounds 0 is no goal and takes none)`);
+  }
 }
 
 /** Absent instead of `null`: a model reads both the same way, and on a group
@@ -311,6 +318,7 @@ export async function handleTask(
     const draft = input.task_id === undefined ? inlineDraft(input) : undefined;
     if (oneRun(draft) && record(draft)?.action !== undefined) throw new Error("--rounds and --worktree apply to a fresh --prompt run, not --bash or --session");
     if (goalish(draft) && input.callback === "none" && launchOf(draft)?.rounds !== 0) throw new Error("a goal reports its end as a callback; callback none has nobody to tell");
+    if (goalish(draft) && launchOf(draft)?.rounds !== 0) assertRisk(launchOf(draft)?.risk);
     if (input.task_id !== undefined && oneRun(definitions.get(requiredString(input.task_id, "task_id")))) {
       throw new Error("--rounds and --worktree apply to a fresh --prompt run, not a saved definition (--task-id)");
     }
@@ -384,8 +392,10 @@ export async function handleTask(
       throw new Error(`run ${run.id} is in a goal (${goalStepText(goal)}); cancel it or wait for its end`);
     }
     // parseLaunch's own checks; 0 reviews is no goal, so `--rounds 0` is the plain resume or steer.
-    const again = input.rounds === undefined && input.review_model === undefined ? undefined : parseLaunch({ rounds: input.rounds, reviewModel: input.review_model });
+    const again = input.rounds === undefined && input.review_model === undefined && input.risk === undefined
+      ? undefined : parseLaunch({ rounds: input.rounds, risk: input.risk, reviewModel: input.review_model });
     if (again && !isTerminal(run.state)) throw new Error(`run ${run.id} is ${run.state}: --rounds resumes an ended goal's root; steer it without --rounds`);
+    if (again) assertRisk(again.risk);
     if (input.fresh !== undefined && input.fresh !== true) throw new Error("fresh must be true");
     if (input.fresh && !isTerminal(run.state)) throw new Error(`run ${run.id} is ${run.state}: --fresh continues an ended run in a new session; steer a running one`);
     if (isTerminal(run.state)) {
@@ -393,7 +403,7 @@ export async function handleTask(
       const callbackMode = callbackModeOf(input);
       const callbackSessionId = await callbackTarget(input, definitions, callerSessionId);
       const handoff = await host.handoff(run.id, message, input.fresh === true);
-      const resumed = host.resume(run.id, message, { invokedBySessionId: callerSessionId, callbackSessionId, callbackMode, background: true }, again && { cap: again.rounds!, reviewModel: again.reviewModel }, handoff);
+      const resumed = host.resume(run.id, message, { invokedBySessionId: callerSessionId, callbackSessionId, callbackMode, background: true }, again && { cap: again.rounds!, risk: again.risk, reviewModel: again.reviewModel }, handoff);
       host.dispatched(callerSessionId, [named(resumed)], item);
       const summary = receipt(summarize(resumed), callbackSessionId, callbackMode, callerSessionId, runsOnLead(resumed));
       return handoff ? { delivery: "handoff", reason: handoff.record.reason, run: summary } : { delivery: "resume", run: summary };

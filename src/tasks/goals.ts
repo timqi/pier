@@ -8,7 +8,7 @@ import { newId, type TaskDefinitions } from "./definitions.js";
 import { resolveModel } from "./operations.js";
 import type { RunProvenance } from "./runs.js";
 import type { TaskStore } from "./store.js";
-import { isTerminal, type Goal, type GoalOutcome, type GoalStep, type TaskDefinition, type TaskRun } from "./types.js";
+import { isTerminal, type Goal, type GoalOutcome, type GoalStep, type ReviewRisk, type TaskDefinition, type TaskRun } from "./types.js";
 
 const log = logger("tasks");
 
@@ -59,7 +59,7 @@ export const reviewPrompt = (cwd: string, tree: Worktree, round: number, cap: nu
   "For each issue: its severity, where it is, what it breaks, and the fix. Rank by consequence, never by the effort to fix; a P0 or P1 names the input or step that fails:",
   "- P0: breaks the build, the tests or a running service; loses or corrupts data; exposes a secret or a security hole; takes an irreversible step unapproved.",
   "- P1: a behaviour the task requires is missing or wrong, existing behaviour regresses, or a failure passes silently. A commit that cannot land as it is (a WIP or fixup commit, a message off the project's conventions) is also a P1, and so is the change not as simple as it can be: off the project's architecture, duplication it adds, an abstraction, layer or dependency it does not need, code it orphans left undeleted, more lines than it needs.",
-  "- P2: works as required but weaker than it should be: an edge case the task never named, existing duplication, a comment, doc or test off the project's rules, or readability in the changed code: deep nesting, an unclear name, a nested ternary, clever over plain, code off the project's conventions; its fix keeps behaviour.",
+  "- P2: works as required but weaker than it should be: an edge case the task never named, existing duplication, a comment, doc or test off the project's rules, or readability in the changed code: deep nesting, an unclear name, a nested ternary, clever over plain, code off the project's conventions; its fix keeps behaviour. One a user can see gives the steps that reproduce it; one that risks a contract names the contract: only those are fixed unasked.",
   "- P3: wording, style, a nit.",
   "",
   "Severity follows the threat model the repository itself states (e.g. its AGENTS.md); where it states none, an issue with no realistic trigger or reproduction, such as a theoretical race, is never a P0 or P1.",
@@ -96,8 +96,8 @@ export class TaskGoals {
     private readonly host: GoalHost,
   ) {}
 
-  /** Inside the root run's prepare transaction; `again` is a re-entry's own reviews and model, else the launch's. */
-  open(root: TaskRun, again?: { cap: number; reviewModel: string | null }): Goal {
+  /** Inside the root run's prepare transaction; `again` is a re-entry's own reviews, their risk and model, else the launch's. */
+  open(root: TaskRun, again?: { cap: number; risk?: ReviewRisk; reviewModel: string | null }): Goal {
     const { action } = root.context.definition;
     const launch = action.type === "agent" ? action.launch : undefined;
     // A goal with nobody to tell the end to would run to nothing.
@@ -108,6 +108,7 @@ export class TaskGoals {
       rootRunId: root.id,
       supervisorSessionId: root.invokedBySessionId,
       cap: again?.cap ?? launch?.rounds ?? 3,
+      risk: again ? again.risk : launch?.risk,
       round: 0,
       step: "work",
       currentRunId: root.id,

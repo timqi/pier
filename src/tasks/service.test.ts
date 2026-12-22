@@ -2305,7 +2305,7 @@ describe("pier task stats", () => {
       { tier: "cheap", role: "worker", provider: "anthropic", id: "opus", runs: 1, cancelled: 0, names: ["cheap"], ...none },
       { tier: "named", role: "worker", provider: "anthropic", id: "opus", runs: 1, cancelled: 0, names: ["named-a"], ...none },
       { tier: "named", role: "worker", provider: "openai", id: "gpt", runs: 1, cancelled: 0, names: ["named-b"], ...none },
-    ] });
+    ], goals: [] });
     expect(service.stats(40).rows.find((row) => row.tier === "cheap")?.names).toEqual(["cheap", "old"]);
     await expect(service.handle({ operation: "stats", days: 0 }, "head")).rejects.toThrow("days must be a positive whole number");
     await expect(service.handle({ operation: "stats", days: 1 }, "head")).resolves.toMatchObject({ days: 1 });
