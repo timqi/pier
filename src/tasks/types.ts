@@ -269,6 +269,10 @@ export const createdPhase = (run: TaskRun): LeadPhase | undefined => {
   return action.launch?.design ? "design" : "build";
 };
 
+/** What `pier task stats --by` groups runs by (tasks/stats.ts). */
+export const STATS_BY = ["model", "role", "tier", "step", "item", "run"] as const;
+export type StatsBy = (typeof STATS_BY)[number];
+
 /** `merge` only on a goal stored while the loop still resumed the worker to merge: the loop never enters it now. */
 export type GoalStep = "work" | "review" | "merge";
 

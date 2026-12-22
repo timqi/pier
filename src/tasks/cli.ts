@@ -4,6 +4,7 @@
 
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { STATS_BY } from "./types.js";
 
 export interface TaskCliIo {
   stdout(line: string): void;
@@ -23,7 +24,7 @@ const OPTIONS = {
   watch: { type: "string" }, every: { type: "string" }, repeat: { type: "boolean" },
   group: { type: "string" }, reason: { type: "string" }, role: { type: "string" }, design: { type: "boolean" },
   worktree: { type: "string" }, rounds: { type: "string" }, risk: { type: "string" }, "review-model": { type: "string" }, fresh: { type: "boolean" },
-  days: { type: "string" }, state: { type: "string" }, since: { type: "string" }, limit: { type: "string" }, help: { type: "boolean", short: "h" },
+  days: { type: "string" }, by: { type: "string" }, state: { type: "string" }, since: { type: "string" }, limit: { type: "string" }, help: { type: "boolean", short: "h" },
 } as const;
 type Flag = keyof typeof OPTIONS;
 type Values = Partial<Record<Flag, string | boolean>>;
@@ -53,7 +54,10 @@ const COMMANDS: Record<string, { usage: string; help: string }> = {
     usage: "runs [--state <state>[,<state>…]] [--since <n>m|h|d] [--limit <n>]",
     help: "the runs you launched (in the continuous conversation, any of its sessions): in flight, then finished within --since (24h), at most --limit (20, up to 200), as JSON",
   },
-  stats: { usage: "stats [--days <n>]", help: "finished agent runs of the last n days (30) by launch tier, role and model, with recent task names, and the goals ended by --risk and --rounds, as JSON" },
+  stats: {
+    usage: `stats [--days <n>] [--by ${STATS_BY.join("|")}] [--limit <n>]`,
+    help: "finished agent runs of the last n days (30) by launch tier, role and model, or --by one other key: runs, tokens and model time, context against the compaction point, and the goals ended by --risk and --rounds, as JSON; item and run answer the 20 that spent most uncached tokens unless --limit",
+  },
   cancel: { usage: "cancel (--run <id> | --group <id>)", help: "a run or a group, descendants included" },
   recover: { usage: "recover (--run <id> | --group <id>) --reason <text>", help: "a finished result after its callback settled; never a progress check" },
 };
@@ -202,7 +206,11 @@ function build(name: string, parsed: Values[], io: TaskCliIo): Params {
   }
   if (name === "stats") {
     const days = Number(values.days ?? 30);
-    return Number.isInteger(days) && days > 0 ? { operation: "stats", days } : refuse("--days must be a positive whole number");
+    if (!(Number.isInteger(days) && days > 0)) refuse("--days must be a positive whole number");
+    const limit = values.limit === undefined ? undefined : Number(values.limit);
+    if (limit !== undefined && !(Number.isInteger(limit) && limit > 0)) refuse("--limit must be a positive whole number");
+    if (values.by !== undefined && !(STATS_BY as readonly unknown[]).includes(values.by)) refuse(`--by takes one of ${STATS_BY.join(", ")}`);
+    return compact({ operation: "stats", days, by: values.by, limit });
   }
   if (name === "cancel" || name === "recover") {
     if ((values.run === undefined) === (values.group === undefined)) refuse(`${name} takes exactly one of --run or --group`);

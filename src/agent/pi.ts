@@ -32,6 +32,7 @@ import type {
   SessionState,
   SessionSummary,
   SystemInputOrigin,
+  SessionUsage,
   SystemPrompt,
   ThinkingLevel,
   TurnMeta,
@@ -66,6 +67,7 @@ import {
 } from "./events.js";
 import { defaultAgentDir, PiConfigStore } from "./config.js";
 import { IndexedListing, type SessionListing, type SessionRecord } from "./listing.js";
+import { readUsage } from "./usage.js";
 import type { CredentialStore, ProviderCredential } from "./credentials.js";
 import { curateModels, pinFirst } from "./models.js";
 import { replaySystemPrompt, type PiSystemMessage } from "./system-prompt.js";
@@ -982,6 +984,22 @@ export class PiAgentFactory implements AgentFactory, ProviderManager, WebAuth {
     if (!info) return undefined;
     const { messages } = SessionManager.open(info.path).buildSessionContext();
     return replaySystemPrompt(messages as PiSystemMessage[]);
+  }
+
+  /** One file at a time: a month of transcripts is hundreds of megabytes. */
+  async readUsage(sessionIds: readonly string[]): Promise<Map<string, SessionUsage>> {
+    const paths = new Map((await this.listed(true)).map((s) => [s.id, s.path]));
+    const usage = new Map<string, SessionUsage>();
+    for (const id of new Set(sessionIds)) {
+      const path = paths.get(id);
+      if (path === undefined) continue;
+      try {
+        usage.set(id, await readUsage(path));
+      } catch (err) {
+        log.warn(`usage of session ${id} could not be read`, err);
+      }
+    }
+    return usage;
   }
 
   async find(sessionId: string): Promise<SessionSummary | undefined> {

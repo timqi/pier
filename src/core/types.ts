@@ -510,6 +510,21 @@ export interface ContextUsage {
   compactAt: number; // where Pi compacts: the window minus this session's reserve
 }
 
+/** Tokens as the provider reported them; `input` excludes both cache counts. */
+export interface TokenUsage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
+
+/** A session's model requests and compactions in transcript order: `at` a request's
+ *  start and a compaction's end, ms epoch; `null` is what was not recorded. */
+export interface SessionUsage {
+  requests: { at: number; ms: number | null; tokens: TokenUsage | null }[];
+  compactions: { at: number; before: number; tokens: TokenUsage | null }[];
+}
+
 /** Backend-neutral model reference. */
 export interface ModelRef {
   provider: string;
@@ -696,6 +711,9 @@ export interface AgentFactory {
   /** The system prompt the model has, read off the transcript: undefined for
    *  a session that does not exist, null before any request carried one. */
   readSystemPrompt(sessionId: string): Promise<SystemPrompt | null | undefined>;
+  /** What each session's requests spent, read off disk; a session with no
+   *  readable transcript is absent. */
+  readUsage(sessionIds: readonly string[]): Promise<Map<string, SessionUsage>>;
   /** Messages that say the query — user messages and replies, never steps —
    *  one hit per message, several from one session alike, ranked best match
    *  then newest; an empty query with `scope.around` is the replay, oldest

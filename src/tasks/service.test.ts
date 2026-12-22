@@ -47,7 +47,7 @@ function setup(session = fakeSession(), instance: ConstructorParameters<typeof T
     find: vi.fn(async (id: string) => (await factory.list()).find((s) => s.id === id)),
     search: vi.fn(async () => []),
     readHistory: vi.fn(async () => undefined),
-    readSystemPrompt: vi.fn(async () => undefined),
+    readSystemPrompt: vi.fn(async () => undefined), readUsage: vi.fn(async () => new Map()),
   };
   const hub = new EventHub();
   const router = new Router(hub, () => factory.resume(session.id));
@@ -172,7 +172,7 @@ describe("callback recovery across database connections", () => {
         find: async (id) => id === parent.id ? { id, cwd: home, createdAt: 1 } : undefined,
         search: async () => [],
         readHistory: async () => undefined,
-        readSystemPrompt: async () => undefined,
+        readSystemPrompt: async () => undefined, readUsage: async () => new Map(),
       };
       const hub = new EventHub();
       const router = new Router(hub, (key) => factory.resume(key.conversationId));
@@ -2298,7 +2298,11 @@ describe("pier task stats", () => {
     seed("unopened", { tier: "cheap" }, {}, null);
 
     const none = { toolCalls: 0, uncounted: 1 };
-    expect(service.stats(30)).toEqual({ days: 30, rows: [
+    // No transcript here: what they spent is unknown, not zero.
+    const all = await service.stats(30);
+    expect(all.rows.every((row) => row.usage === "unknown" && row.unknownRuns === row.runs + row.cancelled)).toBe(true);
+    const rows = all.rows.map(({ usage: _usage, context: _context, unknownRuns: _unknown, ...row }) => row);
+    expect({ ...all, rows }).toEqual({ days: 30, by: "model", total: 5, rows: [
       { tier: "hardest", role: "lead", provider: "anthropic", id: "opus", runs: 1, cancelled: 0, names: ["plan"], ...none, uncounted: 0 },
       { tier: "hardest", role: "worker", provider: "anthropic", id: "opus", thinking: "high", runs: 8, cancelled: 2,
         names: ["review-0", "review-1", "review-2", "review-3", "review-4"], toolCalls: 10, uncounted: 6 },
@@ -2306,9 +2310,63 @@ describe("pier task stats", () => {
       { tier: "named", role: "worker", provider: "anthropic", id: "opus", runs: 1, cancelled: 0, names: ["named-a"], ...none },
       { tier: "named", role: "worker", provider: "openai", id: "gpt", runs: 1, cancelled: 0, names: ["named-b"], ...none },
     ], goals: [] });
-    expect(service.stats(40).rows.find((row) => row.tier === "cheap")?.names).toEqual(["cheap", "old"]);
+    expect((await service.stats(40)).rows.find((row) => row.tier === "cheap")?.names).toEqual(["cheap", "old"]);
     await expect(service.handle({ operation: "stats", days: 0 }, "head")).rejects.toThrow("days must be a positive whole number");
     await expect(service.handle({ operation: "stats", days: 1 }, "head")).resolves.toMatchObject({ days: 1 });
+    await expect(service.handle({ operation: "stats", days: 1, by: "cost" }, "head")).rejects.toThrow("by must be one of model, role, tier, step, item, run");
+    await expect(service.handle({ operation: "stats", days: 1, limit: 0 }, "head")).rejects.toThrow("limit must be a positive whole number");
+  });
+
+  it("splits a session's requests among its runs, and sums them by step, item and role", async () => {
+    const { cwd, service, store, factory } = setup();
+    const base = await service.create(bashDraft(cwd, "true"));
+    const t0 = Date.now() - 3_600_000;
+    const min = 60_000;
+    const seed = (id: string, from: number, to: number, over: Partial<TaskRun>, launch: AgentLaunchPolicy = { tier: "balanced" }) => {
+      const task: TaskDefinition = { ...base, name: id, action: { type: "agent", session: { mode: "fresh", cwd }, prompt: id, launch } };
+      store.saveRun(storedRun(id, task, t0 + from * min, {
+        invokedBySessionId: "head", sessionMode: "fresh", context: { definition: task, model: { provider: "anthropic", id: "opus" } },
+        startedAt: t0 + from * min, finishedAt: t0 + to * min, ...over,
+      }));
+    };
+    seed("work", 0, 10, { targetSessionId: "w", goalId: "g", peakTokens: 180_000, compactAt: 180_000 });
+    seed("review", 10, 15, { targetSessionId: "r", goalId: "g", triggerSource: "goal", peakTokens: 90_000, compactAt: 180_000 });
+    seed("fix", 15, 20, { targetSessionId: "w", goalId: "g", triggerSource: "goal", sessionMode: "reuse", peakTokens: 126_000, compactAt: 180_000 });
+    seed("next", 20, 25, { targetSessionId: "w2", handoff: { fromSessionId: "w", reason: "the old session compacted 1 time", prompt: "go on" } });
+    seed("lead", 0, 5, { targetSessionId: "l" }, { tier: "hardest", role: "lead" });
+    seed("lead again", 6, 8, { targetSessionId: "l", sessionMode: "reuse" }, {});
+    seed("gone", 0, 5, { targetSessionId: "deleted" });
+    store.saveGoal({ id: "g", rootRunId: "work", supervisorSessionId: "head", cap: 3, round: 1, step: "review", currentRunId: "review", outcome: "done", reason: null, reviewModel: null, createdAt: t0, finishedAt: t0 });
+    store.markOpenItems([{ op: "open", problem: "feature", stage: "built", runIds: ["work"] }], t0, "head", "main");
+
+    const tokens = (n: number) => ({ input: n, output: n * 10, cacheRead: n * 100, cacheWrite: 0 });
+    const at = (m: number, n: number) => ({ at: t0 + m * min, ms: 1000, tokens: tokens(n) });
+    vi.mocked(factory.readUsage).mockResolvedValue(new Map([
+      // At 30 the user spoke in the worker's session, outside every run.
+      ["w", { requests: [at(1, 1), { at: t0 + 2 * min, ms: null, tokens: null }, at(16, 2), at(30, 9)], compactions: [{ at: t0 + 7 * min, before: 180_500, tokens: tokens(5) }] }],
+      ["r", { requests: [at(11, 4)], compactions: [] }],
+      ["w2", { requests: [at(21, 8)], compactions: [] }],
+      ["l", { requests: [at(1, 1), at(7, 1)], compactions: [] }],
+    ]));
+
+    const steps = Object.fromEntries((await service.stats(1, "step")).rows.map((r) => [r.step, r]));
+    expect(steps.work).toMatchObject({ runs: 1, unknownRuns: 0, usage: { requests: 2, ...tokens(1), modelMs: 1000, unknownTokens: 1, unknownMs: 1, compaction: { ...tokens(5), modelMs: "unknown" } } });
+    expect(steps.review?.usage).toEqual({ requests: 1, ...tokens(4), modelMs: 1000, unknownTokens: 0, unknownMs: 0 });
+    expect(steps.fix?.usage).toMatchObject({ requests: 1, ...tokens(2) });
+    expect(steps.none).toMatchObject({ runs: 4, unknownRuns: 1, usage: { requests: 3, ...tokens(10) } });
+
+    // The review is its goal's item's, and so is the run that continued the worker in a new session.
+    expect((await service.stats(1, "item")).rows).toMatchObject([
+      { item: "feature", chain: "main", runs: 4, usage: { requests: 5, ...tokens(15) },
+        context: { peakPct: { p50: 70, p90: 100, max: 100 }, worn: 1, unknownPeak: 1, compactedRuns: 1, compactions: 1, compactedAtMin: { p50: 7, max: 7 }, handoffs: 1 } },
+      { item: "unknown", runs: 3, unknownRuns: 1 },
+    ]);
+    // A lead's session resumed by a launch with no role is still the lead's.
+    expect((await service.stats(1, "role")).rows.find((r) => r.role === "lead")).toMatchObject({ runs: 2, context: { peakPct: "unknown", unknownPeak: 2 } });
+
+    const top = await service.stats(1, "run", 2);
+    expect(top).toMatchObject({ total: 7, rows: [{ run: { id: "next", handoff: "the old session compacted 1 time" } }, { run: { id: "review", compactAt: 180_000, ms: 5 * min, compactions: [] } }] });
+    expect((await service.stats(1, "run")).rows.find((r) => r.run?.id === "work")?.run?.compactions).toEqual([{ min: 7, before: 180_500 }]);
   });
 });
 

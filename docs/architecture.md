@@ -39,6 +39,7 @@ src/
                importing @earendil-works/pi-*; events.ts
                (Pi → Pier event translation), system-prompt.ts (the
                transcript's system messages replayed, cut by structure),
+               usage.ts (a transcript's tokens and compactions),
                listing.ts (on-disk sessions,
                indexed in pier.db), config.ts, config-sync.ts (the credential-blind
                configuration projection), credentials.ts (sealed store +
@@ -77,7 +78,8 @@ src/
                ui/ (form.ts + dom.ts shared vocabulary; code.ts file viewer)
   tasks/       types, outbox (delivery: proof, backoff, ceiling), definitions,
                runs, groups, agent (child-run runner), execution, callbacks,
-               messages, command, service, store, open-items (main's
+               messages, command, service, store, stats (`pier task
+               stats`: runs grouped, their tokens and context), open-items (main's
                markers joined to the ledger), operations (the `/task`
                route: who may ask for what, by the session's role),
                cli (`pier task`: argv → the params object over the socket),

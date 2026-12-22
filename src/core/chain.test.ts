@@ -56,7 +56,7 @@ function rig({
     find: async (id: string) => (onDisk.has(id) ? { id, cwd: home, createdAt: 0 } : undefined),
     search: async () => [],
     readHistory: async (id: string) => sessions.get(id)?.history(),
-    readSystemPrompt: async () => undefined,
+    readSystemPrompt: async () => undefined, readUsage: async () => new Map(),
   } satisfies AgentFactory;
   const ledger: { ids: string[]; since: number; workers: boolean }[] = [];
   const launcherAsked: string[] = [];

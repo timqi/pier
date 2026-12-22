@@ -4,7 +4,7 @@
 
 import { execFile } from "node:child_process";
 import { stat } from "node:fs/promises";
-import { MODEL_TIERS, type AgentFactory, type BackgroundRun, type LedgerRun, type ModelTier } from "../core/types.js";
+import type { AgentFactory, BackgroundRun, LedgerRun, ModelTier } from "../core/types.js";
 import { ChatCommandRefused, ItemNotFound, type MainChain } from "../core/chain.js";
 import type { Chains } from "../core/chains.js";
 import type { EventHub } from "../core/hub.js";
@@ -22,9 +22,10 @@ import { assertNotReplaced, planHandoff, type Handoff } from "./handoff.js";
 import { TaskMessenger } from "./messages.js";
 import { dispatchItem, doneOld, itemRuns, itemUnfinished, openItems, openItemsStatus, recordOpenItems, revivedItems, staleItems, staleNote, unmatchedNote } from "./open-items.js";
 import { TaskRunQueue, type RunProvenance } from "./runs.js";
-import { INTERRUPTED, namesKey, type GoalStatsRow, type LedgerScope, type StatsRow, type TaskStore } from "./store.js";
+import { stats, type Stats } from "./stats.js";
+import { INTERRUPTED, namesKey, type GoalStatsRow, type LedgerScope, type TaskStore } from "./store.js";
 import { handleTask } from "./operations.js";
-import type { CallbackMode, Goal, GroupJoinMode, ItemRun, OpenItems, ParkedMessage, ReviewRisk, SystemActions, TaskDefinition, TaskGroup, TaskMessage, TaskRun } from "./types.js";
+import type { CallbackMode, Goal, GroupJoinMode, ItemRun, OpenItems, ParkedMessage, ReviewRisk, StatsBy, SystemActions, TaskDefinition, TaskGroup, TaskMessage, TaskRun } from "./types.js";
 import { isTerminal, REVIEW_RISKS } from "./types.js";
 
 const log = logger("tasks");
@@ -44,8 +45,6 @@ type ResumeProvenance = Pick<RunProvenance, "invokedBySessionId" | "callbackSess
 /** The continuous conversation's chains as tasks see them: a chain's members launch and receive as one. */
 export type TaskChain = Pick<MainChain, "chainOf" | "members" | "headOf" | "firstHead" | "heads" | "isHead">;
 type Waiter = (run: TaskRun) => void;
-
-const TIER_ORDER: StatsRow["tier"][] = [...MODEL_TIERS, "named"];
 
 /** How often the kinds' history is read again. */
 const EXPECTED_TTL_MS = 10 * 60_000;
@@ -463,16 +462,17 @@ export class TaskService {
     return this.store.ledgerRuns(sessionIds, since, scope).map(ledgerRun);
   }
 
-  /** Dispatched runs of the last `days` by launch tier, role and the model the
-   *  session settled on; a run with no role is the head's own, not dispatch.
-   *  `goals` is the goals ended in them by stated risk and reviews chosen. */
-  stats(days: number): { days: number; rows: StatsRow[]; goals: GoalStatsRow[] } {
+  /** Dispatched runs of the last `days` grouped by `by` (stats.ts); a run with
+   *  no role is the head's own, not dispatch. `goals` is the goals ended in them
+   *  by stated risk and reviews chosen, whatever `by` is. */
+  async stats(days: number, by: StatsBy = "model", limit?: number): Promise<Stats & { goals: GoalStatsRow[] }> {
     const since = Date.now() - days * 86_400_000;
     const riskOrder = (risk: GoalStatsRow["risk"]): number => (risk === "unstated" ? REVIEW_RISKS.length : REVIEW_RISKS.indexOf(risk));
     const goals = this.store.goalStats(since).sort((a, b) => riskOrder(a.risk) - riskOrder(b.risk) || a.rounds - b.rounds);
-    const sorted = this.store.agentRunStats(since).sort((a, b) =>
-      TIER_ORDER.indexOf(a.tier) - TIER_ORDER.indexOf(b.tier) || a.role.localeCompare(b.role) || b.runs - a.runs);
-    return { days, rows: sorted, goals };
+    const runs = this.store.statsRuns(since);
+    const sessions = await this.factory.readUsage(runs.flatMap((r) => r.sessionId ?? []));
+    const itemOf = by === "item" || by === "run" ? this.store.itemLookup() : () => undefined;
+    return { ...stats(days, by, runs, sessions, itemOf, limit), goals };
   }
 
   unmatchedDone(chainId: string): readonly string[] { return this.unmatched.get(chainId) ?? []; }

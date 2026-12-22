@@ -31,7 +31,7 @@ function rig() {
     find: async (id) => ({ id, cwd, createdAt: 1 }),
     search: async () => [],
     readHistory: async () => undefined,
-    readSystemPrompt: async () => undefined,
+    readSystemPrompt: async () => undefined, readUsage: async () => new Map(),
   };
   const members = ["h1", "h0"];
   const chain = fakeChains({ main: members, design: ["d1"] });
@@ -176,7 +176,7 @@ describe("tasks under the continuous conversation", () => {
     const factory: AgentFactory = {
       availableModels: async () => [], create: async () => m1, resume: async (id) => (id === "h0" ? h0 : m1),
       list: async () => [], find: async (id) => ({ id, cwd: "/", createdAt: 0 }), search: async () => [],
-      readHistory: async () => undefined, readSystemPrompt: async () => undefined,
+      readHistory: async () => undefined, readSystemPrompt: async () => undefined, readUsage: async () => new Map(),
     };
     const chain = new MainChain(db, {
       factory, router: new Router(new EventHub(), (key) => factory.resume(key.conversationId)),

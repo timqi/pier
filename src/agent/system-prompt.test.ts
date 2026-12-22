@@ -59,6 +59,10 @@ describe("a session's system prompt", () => {
     const first = await factory.readSystemPrompt(session.id);
     expect(sent).toHaveLength(1);
     expect(first?.text).toBe(sent[0]);
+    // The same file answers for its usage: the refused request, its tokens never reported.
+    const usage = await factory.readUsage([session.id, "no-such-session"]);
+    expect([...usage.keys()]).toEqual([session.id]);
+    expect(usage.get(session.id)).toMatchObject({ requests: [{ tokens: null }], compactions: [] });
     expect(first?.tokens).toBe(Math.ceil(sent[0]!.length / 4));
     expect(first?.blocks.map((b) => [b.label, b.path])).toEqual([
       ["Pier baseline", undefined],

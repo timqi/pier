@@ -246,7 +246,7 @@ function setup(
     find: vi.fn(async (id: string) => (await factory.list()).find((s) => s.id === id)),
     search: vi.fn(async () => []),
     readHistory: vi.fn(async () => undefined),
-    readSystemPrompt: vi.fn(async () => undefined),
+    readSystemPrompt: vi.fn(async () => undefined), readUsage: vi.fn(async () => new Map()),
   };
   const hub = new EventHub();
   const router = new Router(hub, () => factory.resume("s1"));
@@ -2378,7 +2378,7 @@ describe("the continuous conversation's routes", () => {
       search: vi.fn(async () => []),
       readHistory: vi.fn(async (id: string): Promise<ChatTurn[] | undefined> =>
         sessions.has(id) ? [{ role: "user", text: `on disk: ${id}` }, { role: "assistant", text: "ok" }] : undefined),
-      readSystemPrompt: vi.fn(async () => undefined),
+      readSystemPrompt: vi.fn(async () => undefined), readUsage: vi.fn(async () => new Map()),
     } satisfies AgentFactory;
     const hub = new EventHub();
     const router = new Router(hub, (key) => factory.resume(key.conversationId));

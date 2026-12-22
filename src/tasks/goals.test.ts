@@ -86,7 +86,7 @@ function rig(script: Record<string, Reply[]>, menu: { provider: string; id: stri
     find: async (id) => (sessions.has(id) ? { id, cwd, createdAt: 1 } : undefined),
     search: async () => [],
     readHistory: async () => undefined,
-    readSystemPrompt: async () => undefined,
+    readSystemPrompt: async () => undefined, readUsage: async () => new Map(),
   };
   const hub = new EventHub();
   const router = new Router(hub, (key) => factory.resume(key.conversationId));
@@ -714,7 +714,7 @@ describe("a goal", () => {
     store.saveGoal({ ...old, id: "old", rootRunId: "gone" });
     store.saveGoal({ ...old, id: "live", rootRunId: "live", finishedAt: null });
     store.saveGoal({ ...old, id: "past", rootRunId: "past", finishedAt: Date.now() - 31 * 86_400_000 });
-    expect(service.stats(30).goals).toEqual([
+    expect((await service.stats(30)).goals).toEqual([
       { risk: "low", rounds: 1, goals: 1, reviews: 1, names: ["build it"] },
       { risk: "high", rounds: 3, goals: 1, reviews: 2, names: ["build it"] },
       { risk: "unstated", rounds: 1, goals: 1, reviews: 1, names: [] },

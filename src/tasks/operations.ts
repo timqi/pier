@@ -12,7 +12,7 @@ import { clipResult } from "./callbacks.js";
 import { type TaskDefinitions, parseLaunch, record, requiredString } from "./definitions.js";
 import type { TaskChain, TaskService } from "./service.js";
 import type { TaskStore } from "./store.js";
-import { createdRole, isTerminal, REVIEW_RISKS, type CallbackFields, type CallbackMode, type Goal, type TaskDefinition, type TaskGroup, type TaskResult, type TaskRun } from "./types.js";
+import { createdRole, isTerminal, REVIEW_RISKS, STATS_BY, type CallbackFields, type CallbackMode, type Goal, type StatsBy, type TaskDefinition, type TaskGroup, type TaskResult, type TaskRun } from "./types.js";
 
 const log = logger("tasks");
 
@@ -90,7 +90,10 @@ function runsOf(host: TaskService, launchers: string[] | null, input: Record<str
 function readLedger(host: TaskService, launchers: string[] | null, input: Record<string, unknown>): unknown {
   if (input.operation === "runs") return runsOf(host, launchers, input);
   if (typeof input.days !== "number" || !Number.isInteger(input.days) || input.days < 1) throw new Error("days must be a positive whole number");
-  return host.stats(input.days);
+  const { by, limit } = input;
+  if (by !== undefined && !(STATS_BY as readonly unknown[]).includes(by)) throw new Error(`by must be one of ${STATS_BY.join(", ")}`);
+  if (limit !== undefined && !(typeof limit === "number" && Number.isInteger(limit) && limit > 0)) throw new Error("limit must be a positive whole number");
+  return host.stats(input.days, by as StatsBy | undefined, limit);
 }
 
 /** Every new goal says why it takes the reviews it does; checked before a worktree is made. */

@@ -4,8 +4,9 @@
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 import { pierDb, statements, transact } from "../db.js";
 import { arrowOf, type OpenItemMarker } from "../core/reply.js";
-import { TASK_RUN_STATES, type AgentRole, type LeadPhase, type ModelTier, type TaskRunState } from "../core/types.js";
+import { TASK_RUN_STATES, type AgentRole, type LeadPhase, type TaskRunState } from "../core/types.js";
 import type { KindFields } from "./expected.js";
+import type { ItemRef, StatsRun } from "./stats.js";
 import { createdPhase, createdRole, type Goal, type ItemRecord, type ReviewRisk, type TaskDefinition, type TaskGroup, type TaskMessage, type TaskRun } from "./types.js";
 
 interface JsonRow {
@@ -16,22 +17,6 @@ interface JsonRow {
 export interface LedgerScope {
   states?: readonly TaskRunState[];
   workers?: boolean;
-}
-
-/** One row of `pier task stats`: `named` is a launch with no tier. */
-export interface StatsRow {
-  tier: ModelTier | "named";
-  role: AgentRole;
-  provider: string;
-  id: string;
-  thinking?: string;
-  runs: number;
-  cancelled: number;
-  names: string[];
-  /** The rows' recorded tool calls. */
-  toolCalls: number;
-  /** Runs with no recorded count (`TaskRun.toolCalls`), outside the one above. */
-  uncounted: number;
 }
 
 /** One row of `pier task stats`'s `goals`: `unstated` is a goal from before a risk was asked for. */
@@ -270,33 +255,61 @@ export class TaskStore {
     return this.getRun(own)?.targetSessionId ?? own;
   }
 
-  /** `pier task stats`'s rows, one statement over opened agent runs a session
-   *  or the user fired that settled at or after `since`; skipped runs never ran.
-   *  `role` is `createdRole`'s rule, the head's own runs (no role) left out.
-   *  MATERIALIZED: unshared, each group's subquery re-parses every row's JSON. */
-  agentRunStats(since: number): StatsRow[] {
-    const rows = this.sql(`
-      WITH r AS MATERIALIZED (
-        SELECT *, json_array(tier, role, provider, model, thinking) AS k FROM (SELECT id, state,
-          json ->> '$.finishedAt' AS at, json ->> '$.context.definition.name' AS name,
-          json ->> '$.toolCalls' AS calls,
-          coalesce(json ->> '$.context.definition.action.launch.tier', 'named') AS tier,
-          iif(json ->> '$.context.definition.action.launch.role' = 'lead', 'lead', iif(json ->> '$.invokedBySessionId' IS NULL, NULL, 'worker')) AS role,
-          json ->> '$.context.model.provider' AS provider, json ->> '$.context.model.id' AS model, json ->> '$.context.thinking' AS thinking
-        FROM task_runs
-        WHERE state IN ('succeeded', 'failed', 'cancelled', 'interrupted')
-          AND json ->> '$.triggerSource' IN ('agent', 'manual', 'goal') AND json ->> '$.context.definition.action.type' = 'agent'
-          AND json -> '$.context.model' IS NOT NULL AND json ->> '$.finishedAt' >= ?)
-      )
-      SELECT tier, role, provider, model, thinking,
-        sum(state IN ('succeeded', 'failed')) AS runs, sum(state IN ('cancelled', 'interrupted')) AS cancelled,
-        coalesce(sum(calls), 0) AS toolCalls, sum(calls IS NULL) AS uncounted,
-        (SELECT json_group_array(name ORDER BY at DESC) FROM (SELECT name, max(at) AS at FROM r n WHERE n.k = g.k GROUP BY name ORDER BY at DESC LIMIT 5)) AS names
-      FROM r g WHERE role IS NOT NULL GROUP BY k
-    `).all(since) as unknown as (Omit<StatsRow, "id" | "thinking" | "names"> & { model: string; thinking: string | null; names: string })[];
-    return rows.map(({ model, thinking, names, ...row }) => ({
-      ...row, id: model, ...(thinking ? { thinking } : {}), names: JSON.parse(names) as string[],
-    }));
+  /** The runs `pier task stats` groups: opened agent runs a session or the user fired that settled
+   *  at or after `since`; skipped runs never ran. `role` is `createdRole`'s rule, on a lead's session
+   *  the lead's whoever resumed it (`creatorOf`); the head's own runs (no role) are left out. */
+  statsRuns(since: number): StatsRun[] {
+    return this.sql(`
+      SELECT * FROM (SELECT r.id, r.state, r.json ->> '$.context.definition.name' AS name,
+        r.json ->> '$.startedAt' AS startedAt, r.json ->> '$.finishedAt' AS finishedAt,
+        coalesce(r.json ->> '$.context.definition.action.launch.tier', 'named') AS tier,
+        iif('lead' IN (r.json ->> '$.context.definition.action.launch.role', (
+          SELECT c.json ->> '$.context.definition.action.launch.role' FROM task_runs c
+          WHERE json_extract(c.json, '$.targetSessionId') = json_extract(r.json, '$.targetSessionId') AND json_extract(c.json, '$.sessionMode') = 'fresh'
+          ORDER BY c.queued_at LIMIT 1)), 'lead', iif(r.json ->> '$.invokedBySessionId' IS NULL, NULL, 'worker')) AS role,
+        r.json ->> '$.context.model.provider' AS provider, r.json ->> '$.context.model.id' AS model, r.json ->> '$.context.thinking' AS thinking,
+        CASE WHEN r.json ->> '$.goalId' IS NULL THEN 'none' WHEN r.json ->> '$.triggerSource' <> 'goal' THEN 'work'
+          WHEN r.json ->> '$.sessionMode' = 'fresh' THEN 'review' ELSE 'fix' END AS step,
+        r.json ->> '$.targetSessionId' AS sessionId, r.json ->> '$.invokedBySessionId' AS invokedBy,
+        root.json ->> '$.targetSessionId' AS goalSession,
+        r.json ->> '$.toolCalls' AS toolCalls, r.json ->> '$.peakTokens' AS peakTokens, r.json ->> '$.compactAt' AS compactAt,
+        r.json ->> '$.handoff.reason' AS handoff
+      FROM task_runs r LEFT JOIN goals g ON g.id = r.json ->> '$.goalId' LEFT JOIN task_runs root ON root.id = g.root_run_id
+      WHERE r.state IN ('succeeded', 'failed', 'cancelled', 'interrupted')
+        AND r.json ->> '$.triggerSource' IN ('agent', 'manual', 'goal') AND r.json ->> '$.context.definition.action.type' = 'agent'
+        AND r.json -> '$.context.model' IS NOT NULL AND r.json ->> '$.finishedAt' >= ?)
+      WHERE role IS NOT NULL
+    `).all(since) as unknown as StatsRun[];
+  }
+
+  /** The item a run was for, open or closed: the one naming it, else the one holding its session, its goal's
+   *  or its launcher's (a lead's worker's), a session continued in a new one (handoff.ts) being one with it.
+   *  Two items holding one: the open one, else the one written last. */
+  itemLookup(): (run: StatsRun) => ItemRef | undefined {
+    const continued = new Map((this.sql(`
+      SELECT json_extract(json, '$.targetSessionId') AS id, json_extract(json, '$.handoff.fromSessionId') AS prior FROM task_runs
+      WHERE json_extract(json, '$.handoff.fromSessionId') IS NOT NULL AND json_extract(json, '$.targetSessionId') IS NOT NULL
+    `).all() as { id: string; prior: string }[]).map((r) => [r.id, r.prior]));
+    const first = (id: string): string => {
+      let at = id;
+      for (let prior = continued.get(at); prior; prior = continued.get(at)) at = prior;
+      return at;
+    };
+    const items = new Map<string, ItemRef>();
+    for (const row of this.sql(`
+      SELECT i.chain_id AS chain, i.problem AS item, n.value AS runId, json_extract(r.json, '$.targetSessionId') AS sessionId
+      FROM open_items i JOIN json_each(i.run_ids) n LEFT JOIN task_runs r ON r.id = n.value
+      ORDER BY i.closed_at IS NULL DESC, i.updated_at DESC
+    `).all() as { chain: string; item: string; runId: string; sessionId: string | null }[]) {
+      for (const key of [row.runId, ...(row.sessionId ? [first(row.sessionId)] : [])]) {
+        if (!items.has(key)) items.set(key, { chain: row.chain, item: row.item });
+      }
+    }
+    return (run) => {
+      const sessions = [run.sessionId, run.goalSession, run.invokedBy].flatMap((id) => (id ? [first(id)] : []));
+      const key = [run.id, ...sessions].find((id) => items.has(id));
+      return key === undefined ? undefined : items.get(key);
+    };
   }
 
   /** The goals ended at or after `since`, by stated risk and reviews allowed. A goal at `work`

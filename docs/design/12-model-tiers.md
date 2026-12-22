@@ -59,8 +59,8 @@ JSON:
 - `names` lets the reader judge the kind against the tier without opening
   runs: five reviews under `hardest` is the question the table exists to
   raise. The judging is the operator's; the verb prints no verdict.
-- No duration, tokens or cost: none of them says whether a tier was
-  chosen; cost is the operator's own evaluation, outside this.
+- Tokens, model time and the other groupings: [09](09-tasks-cli.md) §`stats`.
+  No cost: that is the operator's own evaluation, outside this.
 
 `tasks/operations.ts` parses (`stats` beside `runs`); the host answers from
 `tasks/service.ts` with one query over `task_runs`. ~50 lines plus the

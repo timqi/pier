@@ -14,7 +14,7 @@ socket ([08-cli-socket.md](08-cli-socket.md)), served by `handleTask`
 | `list` | stored definitions, as JSON, each with `nextRun` and `lastRun` (§`list`) |
 | `pause` · `resume` · `archive` | `--task-id <id>`: a definition's schedule off, on, or retired (§Schedule verbs) |
 | `runs` | the run ledger, as JSON (§`runs`) |
-| `stats` | dispatched runs by launch tier, role and model, and ended goals by risk and rounds, as JSON (§`stats`) |
+| `stats` | dispatched runs by launch tier, role and model, or by one other key, with tokens and context pressure, and ended goals by risk and rounds, as JSON (§`stats`) |
 | `cancel` | `--run <id>` or `--group <id>`, descendants included |
 | `recover` | `--run`/`--group` + `--reason`: the full result after its callback settled; never a progress check |
 
@@ -225,24 +225,43 @@ on the same id; a non-agent run cut by the restart ends `interrupted`.
 ## `stats`
 
 ```
-pier task stats [--days <n>]
+pier task stats [--days <n>] [--by model|role|tier|step|item|run] [--limit <n>]
 ```
 
-Any session, a delegated run's included, over the whole instance. Receipt: `{ days, rows, goals }`, `days` a positive whole number
-(default 30; else an argv error, and the server refuses it again). One row
-per (tier, role, provider, id, thinking) over the agent-action runs a
-session or the user fired (`triggerSource` agent/manual) that opened a
-session and finished in the window: `tier` is `launch.tier` or `named` for a
-launch with no tier (a model the caller named, or a run from before
-`launch.tier` existed); `role` is lead or worker, a run with no role being
-the head's own; `runs` counts succeeded + failed, `cancelled` cancelled +
-interrupted; `names` the five most recently finished distinct task names;
-`toolCalls` the sum of the runs' own counts — each run records, as it ends,
-the tool calls its turn made (`TaskRun.toolCalls`), so runs resuming one
-session count apart; `uncounted` the runs with no count (finished before
-counts were recorded, or resumed after a restart, whose calls before the
-stop were never saved), outside `toolCalls`. One SQL
-statement over the run rows; no transcript is read.
+Any session, a delegated run's included, over the whole instance. Receipt:
+`{ days, by, total, rows, goals }` (`Stats`, `tasks/stats.ts`), `days` a positive
+whole number (default 30; else an argv error, and the server refuses it
+again), `total` the groups before `--limit`. It covers, in `rows`, the agent-action runs
+a session, the user or a goal fired (`triggerSource` agent/manual/goal) that
+opened a session and finished in the window.
+
+- `--by model` (default) is one row per (tier, role, provider, id, thinking),
+  in tier order. Every other key sorts by uncached tokens (input + output +
+  cacheWrite); `item` and `run` answer 20 rows unless `--limit`.
+- `tier` is `launch.tier`, `named` for a launch with no tier. `role` is lead or
+  worker, a lead's session the lead's whoever resumed it; a run with no role is
+  the head's own and left out.
+- `step` is `work`, `review` or `fix` of a goal, `none` for a run of no goal.
+- `item` is the open or closed item naming the run, or holding its session, its
+  goal's or its launcher's; `unknown` when none does.
+- `runs` counts succeeded + failed, `cancelled` cancelled + interrupted;
+  `names` the five most recently finished distinct task names; `toolCalls` the
+  runs' own counts (`TaskRun.toolCalls`), `uncounted` the runs with none.
+- `usage` sums the requests in each run's session transcript that started
+  between the run's start and finish (`AgentFactory.readUsage`): tokens as the
+  provider reported them, not a bill, and `modelMs`, the requests' own time.
+  `unknownRuns` have no readable transcript, `unknownTokens` and `unknownMs`
+  are requests that recorded none; all three are outside the sums, and `usage`
+  is `unknown` when every run is.
+- `usage.compaction` is what writing the summaries spent, outside the sums; Pi
+  records no time for it, so its `modelMs` is `unknown`.
+- `context` is the pressure: `peakPct` the runs' `peakTokens` over their
+  `compactAt`, `worn` the runs past the handoff threshold, `unknownPeak` those
+  that recorded none, `compactions` in `compactedRuns` runs, `compactedAtMin`
+  the minutes from a run's start to each, `handoffs` the runs that continued a
+  session in a new one.
+- `--by run` adds `run`: its id, state, finish and duration, its `compactAt`,
+  each compaction's minute and size, and its handoff's reason.
 Rows in tier order then lead before worker then `runs` descending. A row is
 a question for the reader (five reviews under `hardest`), never a verdict;
 the verb prints no duration, tokens or cost.
