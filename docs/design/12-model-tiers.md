@@ -39,33 +39,8 @@ when a model was named), the role. After Change 1 that is the whole
 question — every fresh launch is a tier or a name — so nothing new is
 recorded.
 
-**Change 2**: `pier task stats [--days 30]`, one verb on the CLI socket,
-JSON:
-
-```
-{ days, rows: [{ tier: ModelTier | "named", role: "lead" | "worker",
-                 provider, id, thinking, runs, cancelled,
-                 names: [<up to 5 most recent task names>] }] }
-```
-
-- Agent-action runs, `triggerSource` agent/manual, finished in the window;
-  `runs` is `succeeded` + `failed`, `cancelled` with `interrupted` apart.
-- One row per (tier, role, provider, id, thinking): a tier whose model is
-  not the menu's pin for it shows as its own row — the menu changed
-  mid-window, or the tier was named and then a model overrode it. The menu
-  itself is `pier task run --model ?`, not repeated here.
-- `named` is a run with no `tier`; runs from before the badge land there
-  too, and age out of the window within a month. The skill says so.
-- `names` lets the reader judge the kind against the tier without opening
-  runs: five reviews under `hardest` is the question the table exists to
-  raise. The judging is the operator's; the verb prints no verdict.
-- Tokens, model time and the other groupings: [09](09-tasks-cli.md) §`stats`.
-  No cost: that is the operator's own evaluation, outside this.
-
-`tasks/operations.ts` parses (`stats` beside `runs`); the host answers from
-`tasks/service.ts` with one query over `task_runs`. ~50 lines plus the
-test, on the fixtures `service.test.ts` already seeds runs with; `tasks/`
-is at 3039 of 3.2k.
+**Change 2**: `pier task stats`, one verb on the CLI socket; its flags, receipt
+and row order are [09](09-tasks-cli.md) §`stats`.
 
 ## Reading it
 
@@ -105,7 +80,7 @@ not, and the build's own runs are the first rows step 4 reads.
 
 ## Out of scope
 
-Benchmarks, prices, tokens, suggestions, any menu write; a human "wrong
+Benchmarks, prices, suggestions, any menu write; a human "wrong
 tier" verdict; judging result quality. `named` cannot tell the user's
 override ("用 luna 跑") from the agent's own pick; the `names` column is the
 reader's tell. A review's builder is not linked to it; same tell.

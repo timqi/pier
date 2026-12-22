@@ -236,7 +236,7 @@ a session, the user or a goal fired (`triggerSource` agent/manual/goal) that
 opened a session and finished in the window.
 
 - `--by model` (default) is one row per (tier, role, provider, id, thinking),
-  in tier order. Every other key sorts by uncached tokens (input + output +
+  in tier order, then lead before worker, then `runs` descending. Every other key sorts by uncached tokens (input + output +
   cacheWrite), `outside`'s included; `item` and `run` answer 20 rows unless `--limit`.
 - `tier` is `launch.tier`, `named` for a launch with no tier. `role` is lead or
   worker, a lead's session the lead's whoever resumed it; a run with no role is
@@ -259,7 +259,9 @@ opened a session and finished in the window.
   `compactAt`, `worn` the runs past the handoff threshold, `unknownPeak` those
   that recorded none, `compactions` in `compactedRuns` runs, `compactedAtMin`
   the minutes from a run's start to each, `handoffs` the runs that continued a
-  session in a new one.
+  session in a new one. Without a transcript the count is the ledger's
+  (`TaskRun.compactions`), its minutes left out; `unknownCompactions` are the
+  runs with neither, and both counts are `unknown` when every run is.
 - `outside` is a run-created session's turns outside every run of it: a lead
   woken by a worker's result while others are out, or a user speaking there.
   Each goes with the run before it, `--days` included, in that run's row, and is
@@ -269,10 +271,11 @@ opened a session and finished in the window.
   minutes from that run's start. Absent when there were none; a run in
   `unknownRuns` may have had some.
 - `--by run` adds `run`: its id, state, finish and duration, its `compactAt`,
-  each compaction's minute and size, and its handoff's reason.
-Rows in tier order then lead before worker then `runs` descending. A row is
-a question for the reader (five reviews under `hardest`), never a verdict;
-the verb prints no duration, tokens or cost.
+  each compaction's minute and size (`unknown` without a transcript, unless the
+  ledger counted none), and its handoff's reason.
+
+A row is a question for the reader (five reviews under `hardest`), never a
+verdict; the verb prints no cost.
 
 `goals` has one row per (risk, rounds) over the goals ended in the window:
 `risk` the `--risk` stated, `unstated` for a goal stored before it was asked

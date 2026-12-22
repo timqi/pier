@@ -2371,6 +2371,27 @@ describe("pier task stats", () => {
     expect((await service.stats(1, "run")).rows.find((r) => r.run?.id === "work")?.run?.compactions).toEqual([{ min: 7, before: 180_500 }]);
   });
 
+  it("counts compactions off the ledger where the transcript is gone, and calls them unknown where neither has them", async () => {
+    const { cwd, service, store } = setup();
+    const base = await service.create(bashDraft(cwd, "true"));
+    const task: TaskDefinition = { ...base, action: { type: "agent", session: { mode: "fresh", cwd }, prompt: "go", launch: { tier: "balanced" } } };
+    const seed = (id: string, compactions?: number) => {
+      store.saveRun(storedRun(id, task, Date.now(), {
+        invokedBySessionId: "head", sessionMode: "fresh", targetSessionId: `s-${id}`, context: { definition: task, model: { provider: "anthropic", id: "opus" } },
+        ...(compactions === undefined ? {} : { compactions }),
+      }));
+    };
+    seed("uncounted");
+    expect((await service.stats(1)).rows).toMatchObject([{ usage: "unknown", context: { compactedRuns: "unknown", compactions: "unknown", unknownCompactions: 1 } }]);
+    seed("twice", 2);
+    seed("never", 0);
+    const [row] = (await service.stats(1)).rows;
+    expect(row).toMatchObject({ unknownRuns: 3, context: { compactedRuns: 1, compactions: 2, unknownCompactions: 1 } });
+    expect(row?.context).not.toHaveProperty("compactedAtMin");
+    const facts = Object.fromEntries((await service.stats(1, "run")).rows.map((r) => [r.run?.id, r.run?.compactions]));
+    expect(facts).toEqual({ uncounted: "unknown", twice: "unknown", never: [] });
+  });
+
   it("reports a lead's turns outside its runs beside them, each with the run before it", async () => {
     const { cwd, service, store, factory } = setup();
     const base = await service.create(bashDraft(cwd, "true"));

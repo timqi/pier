@@ -35,6 +35,8 @@ export interface StatsRun {
   toolCalls: number | null;
   peakTokens: number | null;
   compactAt: number | null;
+  /** The ledger's own count (`TaskRun.compactions`), read where the transcript is gone. */
+  compactions: number | null;
   handoff: string | null;
 }
 
@@ -56,9 +58,12 @@ interface Pressure {
   worn: number;
   /** Runs that recorded no peak, outside the two above. */
   unknownPeak: number;
-  /** Runs that compacted, their compactions, and the minutes from a run's start to each. */
-  compactedRuns: number;
-  compactions: number;
+  /** Runs that compacted, and their compactions: off the transcript, else the ledger's count. */
+  compactedRuns: number | typeof UNKNOWN;
+  compactions: number | typeof UNKNOWN;
+  /** Runs with neither, outside the two above. */
+  unknownCompactions: number;
+  /** The minutes from a run's start to each compaction its transcript holds. */
   compactedAtMin?: { p50: number; max: number };
 }
 
@@ -92,7 +97,7 @@ export interface StatsRow {
   toolCalls: number;
   /** Runs with no recorded count (`TaskRun.toolCalls`), outside the one above. */
   uncounted: number;
-  /** Runs whose transcript is gone or unreadable: outside `usage` and the compactions. */
+  /** Runs whose transcript is gone or unreadable: outside `usage`. */
   unknownRuns: number;
   usage: Usage | typeof UNKNOWN;
   context: Context;
@@ -100,7 +105,7 @@ export interface StatsRow {
    *  the run before it and outside every figure above; absent when there were none. */
   outside?: Outside;
   /** With `by: "run"` only. */
-  run?: { id: string; state: TaskRunState; finishedAt: number; ms: number | null; compactAt: number | null; compactions: { min: number; before: number }[]; handoff?: string };
+  run?: { id: string; state: TaskRunState; finishedAt: number; ms: number | null; compactAt: number | null; compactions: { min: number; before: number }[] | typeof UNKNOWN; handoff?: string };
 }
 
 export interface Stats {
@@ -169,13 +174,15 @@ const minutesIn = (run: StatsRun, at: number): number => Math.round((at - run.st
 function pressureOf(parts: { run: StatsRun; peak: number | null; spent: SessionUsage | undefined }[]): Pressure {
   const shares = ascending(parts.flatMap(({ run, peak }) => (peak && run.compactAt ? [peak / run.compactAt] : [])));
   const pct = (share: number): number => Math.round(share * 100);
+  const counts = parts.flatMap(({ run, spent }) => spent?.compactions.length ?? run.compactions ?? []);
   const minutes = ascending(parts.flatMap(({ run, spent }) => spent?.compactions.map((c) => minutesIn(run, c.at)) ?? []));
   return {
     peakPct: shares.length ? { p50: pct(rank(shares, 0.5)), p90: pct(rank(shares, 0.9)), max: pct(shares.at(-1)!) } : UNKNOWN,
     worn: shares.filter((s) => s > WORN_SHARE).length,
     unknownPeak: parts.length - shares.length,
-    compactedRuns: parts.filter(({ spent }) => spent?.compactions.length).length,
-    compactions: minutes.length,
+    compactedRuns: counts.length ? counts.filter((n) => n > 0).length : UNKNOWN,
+    compactions: counts.length ? counts.reduce((sum, n) => sum + n, 0) : UNKNOWN,
+    unknownCompactions: parts.length - counts.length,
     ...(minutes.length ? { compactedAtMin: { p50: rank(minutes, 0.5), max: minutes.at(-1)! } } : {}),
   };
 }
@@ -264,6 +271,6 @@ const runFacts = (run: StatsRun, spent: SessionUsage | undefined): NonNullable<S
   finishedAt: run.finishedAt,
   ms: run.startedAt === null ? null : run.finishedAt - run.startedAt,
   compactAt: run.compactAt,
-  compactions: spent?.compactions.map((c) => ({ min: minutesIn(run, c.at), before: c.before })) ?? [],
+  compactions: spent?.compactions.map((c) => ({ min: minutesIn(run, c.at), before: c.before })) ?? (run.compactions === 0 ? [] : UNKNOWN),
   ...(run.handoff === null ? {} : { handoff: run.handoff }),
 });

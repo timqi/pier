@@ -277,7 +277,7 @@ export class TaskStore {
           WHEN r.json ->> '$.sessionMode' = 'fresh' THEN 'review' ELSE 'fix' END AS step,
         r.json ->> '$.targetSessionId' AS sessionId, r.json ->> '$.invokedBySessionId' AS invokedBy,
         root.json ->> '$.targetSessionId' AS goalSession,
-        r.json ->> '$.toolCalls' AS toolCalls, r.json ->> '$.peakTokens' AS peakTokens, r.json ->> '$.compactAt' AS compactAt,
+        r.json ->> '$.toolCalls' AS toolCalls, r.json ->> '$.peakTokens' AS peakTokens, r.json ->> '$.compactAt' AS compactAt, r.json ->> '$.compactions' AS compactions,
         r.json ->> '$.handoff.reason' AS handoff
       FROM task_runs r LEFT JOIN goals g ON g.id = r.json ->> '$.goalId' LEFT JOIN task_runs root ON root.id = g.root_run_id
       WHERE r.state IN ('succeeded', 'failed', 'cancelled', 'interrupted')
