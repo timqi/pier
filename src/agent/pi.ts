@@ -261,11 +261,11 @@ export const chatCommandsOffContext = (pi: ExtensionAPI) => {
 const branchMessages = (sessionManager: SessionManager): PiMessage[] =>
   sessionManager.getBranch().flatMap((entry) => sessionEntryToContextMessages(entry)) as PiMessage[];
 
-/** Where a session compacts — a main session, a worker and a lead (children
- *  never rotate); above 200K input, 1M-context models price higher, so the
- *  lead, whose state is its doc, stops at that tier. */
-const MAIN_COMPACTION_CAP = 100_000;
-const CHILD_COMPACTION_CAP = { worker: 180_000, lead: 200_000 } as const;
+/** Where a session compacts — a main session, and a worker or lead (children
+ *  never rotate) — each at most `MAX_WINDOW_SHARE` of the model's window. */
+const MAIN_COMPACTION_CAP = 140_000;
+const CHILD_COMPACTION_CAP = 260_000;
+const MAX_WINDOW_SHARE = 0.8;
 
 /** Read per request by the runtime wrapper in `open()`, so a task can
  *  downgrade the cache TTL after the session is open. */
@@ -374,7 +374,7 @@ export class PiSession implements AgentSession {
     const settings = this.pi.settingsManager;
     if (this.cap === undefined) return settings.getCompactionSettings().reserveTokens;
     this.instanceReserve ??= settings.getCompactionSettings().reserveTokens;
-    return Math.max(window - this.cap, this.instanceReserve);
+    return Math.max(window - Math.min(this.cap, Math.floor(window * MAX_WINDOW_SHARE)), this.instanceReserve);
   }
 
   skills(): { name: string; description: string }[] {
@@ -901,7 +901,7 @@ export class PiAgentFactory implements AgentFactory, ProviderManager, WebAuth {
     // The home is where the continuous conversation's sessions run: only they
     // dispatch, and they compact at main's cap. A role is a run's, never main's.
     const main = !role && realPath(cwd) === realPath(pierPath("home"));
-    const cap = main ? MAIN_COMPACTION_CAP : role ? CHILD_COMPACTION_CAP[role] : undefined;
+    const cap = main ? MAIN_COMPACTION_CAP : role ? CHILD_COMPACTION_CAP : undefined;
     // A locked store is a refusal with a reason here, not "provider not
     // configured" later. Before appendSessionInfo, so nothing is written.
     await this.credentials?.assertUnlocked();

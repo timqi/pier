@@ -753,7 +753,7 @@ describe("the continuous conversation's seam", () => {
     }
   });
 
-  it("compacts a main session at 100K, a worker at 180K and a lead at 200K, and no other session", async () => {
+  it("compacts a main session at 140K, a worker and a lead at 260K, and no other session", async () => {
     const home = join(process.env.PIER_HOME!, "home");
     const path = () => join(mkdtempSync(join(tmpdir(), "pier-cap-")), "f.jsonl");
     const factory = new PiAgentFactory(() => "", [], undefined, undefined, undefined,
@@ -765,11 +765,11 @@ describe("the continuous conversation's seam", () => {
       await (await open).dispose();
       return opened.at(-1)!.overrides;
     };
-    const main = [{ compaction: { reserveTokens: 300_000 } }];
+    const main = [{ compaction: { reserveTokens: 260_000 } }];
     expect(await reserves(factory.create({ cwd: home }))).toEqual(main);
-    expect(await reserves(factory.create({ cwd: "/tmp/wt", role: "lead" }))).toEqual([{ compaction: { reserveTokens: 200_000 } }]);
-    expect(await reserves(factory.create({ cwd: home, role: "worker" }))).toEqual([{ compaction: { reserveTokens: 220_000 } }]);
-    expect(await reserves(factory.resume("worker-1"))).toEqual([{ compaction: { reserveTokens: 220_000 } }]);
+    expect(await reserves(factory.create({ cwd: "/tmp/wt", role: "lead" }))).toEqual([{ compaction: { reserveTokens: 140_000 } }]);
+    expect(await reserves(factory.create({ cwd: home, role: "worker" }))).toEqual([{ compaction: { reserveTokens: 140_000 } }]);
+    expect(await reserves(factory.resume("worker-1"))).toEqual([{ compaction: { reserveTokens: 140_000 } }]);
     // Decided by what the session is, not by who opens it: a run reusing a
     // chain member leaves it at main's cap, and a user's session uncapped.
     expect(await reserves(factory.resume("member"))).toEqual(main);
@@ -783,6 +783,7 @@ describe("the continuous conversation's seam", () => {
     const overrides: unknown[] = [];
     const models: Record<string, { provider: string; id: string; contextWindow: number }> = {
       big: { provider: "p", id: "big", contextWindow: 1_000_000 },
+      mid: { provider: "p", id: "mid", contextWindow: 272_000 },
       small: { provider: "p", id: "small", contextWindow: 64_000 },
     };
     Object.assign(fake.pi, {
@@ -799,13 +800,15 @@ describe("the continuous conversation's seam", () => {
   }
 
   it("turns a cap into a reserve for the model's window, and recomputes it on a model switch", async () => {
-    const { s, overrides } = capped(400_000, 100_000);
-    expect(overrides).toEqual([{ compaction: { reserveTokens: 300_000 } }]);
+    const { s, overrides } = capped(400_000, 260_000);
+    expect(overrides).toEqual([{ compaction: { reserveTokens: 140_000 } }]);
     await s.setModel({ provider: "p", id: "big" });
-    // A window no larger than the cap keeps the instance's reserve, never compacting later than it would.
+    // A window the cap would nearly fill compacts at 80% of itself, and never later than the instance's reserve.
+    await s.setModel({ provider: "p", id: "mid" });
     await s.setModel({ provider: "p", id: "small" });
     expect(overrides.slice(1)).toEqual([
-      { compaction: { reserveTokens: 900_000 } },
+      { compaction: { reserveTokens: 740_000 } },
+      { compaction: { reserveTokens: 54_400 } },
       { compaction: { reserveTokens: 16_384 } },
     ]);
   });

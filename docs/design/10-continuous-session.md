@@ -210,10 +210,10 @@ other thread it is prose. `chatCommand` returns `{ command, args }`.
   asked, while scheduled reports alone still let it roll over; `/new`
   rotates the current chain.
 - Compaction, decided at open (`agent/pi.ts`): a
-  session in the home at 100K, a worker's at 180K, a lead's at 200K (the
-  price tier; a lead's state is its doc), any other at the instance's
-  setting; `reserveTokens = window − cap`, never later than the instance's
-  reserve, recomputed on `setModel`. Children never rotate.
+  session in the home at 140K, a worker's or a lead's at 260K, each at most
+  80% of the model's window, any other at the instance's setting;
+  `reserveTokens = window − cap`, never later than the instance's reserve,
+  recomputed on `setModel`. Children never rotate.
 - `ContextUsage.compactAt` is that point, and a child's header reads against
   it; the head's bar shows the used tokens, Session info `used/rotateAt` (`CHAIN_FULL_TOKENS`).
 
