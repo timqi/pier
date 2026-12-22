@@ -440,8 +440,10 @@ function initSwipe(): void {
     from = null; // a second finger's too: a pinch is not a swipe
     const [touch, second] = ev.touches;
     if (!touch || second || !deps.list() || modalOpen() || window.matchMedia(DOCKED).matches) return;
+    // An open sheet's backdrop closes it by its click, which a refused touch would not send.
+    if (document.querySelector(".popover[data-presentation='sheet']:not([data-closing])")) return;
     const target = ev.target as Element;
-    const edge = touch.clientX < EDGE && !target.closest("a, button, input, textarea, summary");
+    const edge = touch.clientX < EDGE && !target.closest("a, button, input, textarea, summary, [role=button], .thumb");
     if (edge && "standalone" in navigator) ev.preventDefault(); // iOS alone has the property
     if (opened ? target === scrim || (rail.contains(target) && !target.closest("input")) : edge) from = { x: touch.clientX, y: touch.clientY };
   }, { passive: false });

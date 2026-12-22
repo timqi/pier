@@ -657,7 +657,20 @@ it("swipes the drawer in from the left edge and out to the left in the installed
   swipe(page, 5, [8, 30], [90, 40]);
   swipe(page, 5, [55, 0]);
   expect(swipe(fake(document.querySelector("#chat-title")), 5, [90, 0])).toBe(false);
+  const el = (cls: string, attr: string, value: string) => {
+    const made = fake(document.createElement("div"));
+    made.className = cls;
+    made.setAttribute(attr, value);
+    fake(document.body).append(made);
+    return made;
+  };
+  expect(swipe(el("", "role", "button"), 5, [90, 0])).toBe(false);
+  expect(swipe(el("thumb", "alt", ""), 5, [90, 0])).toBe(false);
+  // Under an open sheet the edge is its backdrop's; one fading out no longer counts.
+  const sheet = el("popover", "data-presentation", "sheet");
+  expect(swipe(page, 5, [90, 0])).toBe(false);
   expect(open()).toBe(false);
+  sheet.setAttribute("data-closing", "");
   expect(swipe(page, 5, [30, 2], [70, 4], [140, 6])).toBe(true);
   expect(open()).toBe(true);
   // Rightwards or down it stays; leftwards it closes, from a slot or the scrim.
