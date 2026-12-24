@@ -26,9 +26,8 @@ vi.mock("./drawer.js", () => ({
   // drawer.test.ts owns, rather than spelling its own second copy.
 }));
 const chains = vi.hoisted(() => ({
-  openSidebar: vi.fn(), toggleSidebar: vi.fn(), SIDEBAR_KEY: "b", sidebarDocked: vi.fn(() => false),
+  openSidebar: vi.fn(), sidebarDocked: vi.fn(() => false),
   botFace: vi.fn(() => Object.assign(document.createElement("span"), { className: "bot-face" })),
-  currentBotMenu: vi.fn((_c: unknown, _a: unknown) => ["Rename…", "Appearance…", "Charter…", "Archive"].map((label) => ({ label, onSelect: vi.fn() }))),
 }));
 vi.mock("./chains.js", () => chains);
 const systemPrompt = vi.hoisted(() => ({ openSystemPrompt: vi.fn() }));
@@ -206,20 +205,6 @@ it("titles the conversation by its chain, the title opening the sidebar", async 
   expect(openPanel).toHaveBeenCalled();
 });
 
-// No Chain mode in ⋯: the sidebar's entry is always live, with ⌘B's label, whether the list is read or not.
-it("offers the sidebar in the ⋯ menu always, and no Chain mode", async () => {
-  conversation = true;
-  current = session(0);
-  header.renderHeader();
-  const items = await menuItems();
-  expect(items.find((i) => i.label === "Chain mode")).toBeUndefined();
-  const sidebar = items.find((i) => i.label === "Sidebar")!;
-  expect(sidebar).toMatchObject({ chord: "⌘B", separatorBefore: true });
-  expect(sidebar).not.toHaveProperty("disabled");
-  sidebar.onSelect();
-  expect(chains.toggleSidebar).toHaveBeenCalledOnce();
-});
-
 async function menuItems() {
   const { openMenu } = await import("./menu.js");
   fake(document.querySelector("#chat-menu")).onclick?.();
@@ -231,11 +216,11 @@ it("offers the same ⋯ items on the conversation and on a child", async () => {
   current = session(0);
   header.renderHeader();
   const items = await menuItems();
-  const labels = ["Session info", "System prompt", "Browse files", "Model & reasoning…", "Sidebar", "Settings"];
+  const labels = ["Session info", "System prompt", "Browse files", "Model & reasoning…", "Settings"];
   expect(items.map((i) => i.label)).toEqual(labels);
   items[1]!.onSelect();
   expect(systemPrompt.openSystemPrompt).toHaveBeenCalledWith(current);
-  items[5]!.onSelect();
+  items[4]!.onSelect();
   expect(openSettings).toHaveBeenCalledOnce();
 
   conversation = false;
@@ -243,24 +228,16 @@ it("offers the same ⋯ items on the conversation and on a child", async () => {
   expect((await menuItems()).map((i) => i.label)).toEqual(labels);
 });
 
-// The bot's own four entries are its slot's menu: offered in its conversation only, before its first reply too.
-it("offers the bot's slot menu in its conversation, not on a child", async () => {
+// The bot's own actions are the Bots tab's and its slot's, the sidebar the bar button's.
+it("offers no bot action or sidebar entry in a bot's conversation, whose title wears its face", async () => {
   chain = { id: "c1", name: "Parsers", createdAt: 0, unread: false, waiting: 0, accent: "amber" };
   conversation = true;
   header.renderHeader();
   const items = await menuItems();
-  expect(items.map((i) => i.label)).toEqual(["Session info", "System prompt", "Browse files", "Model & reasoning…",
-    "Rename…", "Appearance…", "Charter…", "Archive", "Sidebar", "Settings"]);
-  expect(chains.currentBotMenu).toHaveBeenLastCalledWith(chain, document.querySelector("#chat-menu"));
-  expect(items.map((i) => i.separatorBefore === true)).toEqual([false, false, false, true, true, false, false, false, false, false]);
-  // The bar's title wears the bot's face before its name.
+  expect(items.map((i) => i.label)).toEqual(["Session info", "System prompt", "Browse files", "Model & reasoning…", "Settings"]);
+  expect(items.map((i) => i.separatorBefore === true)).toEqual([false, false, false, true, true]);
   expect(chains.botFace).toHaveBeenLastCalledWith(chain);
   expect(fake(title().firstElementChild).className).toBe("bot-face");
-
-  conversation = false;
-  current = session(0);
-  header.renderHeader();
-  expect((await menuItems()).map((i) => i.label)).not.toContain("Charter…");
 });
 
 // Before the conversation's first reply there is no session to describe or

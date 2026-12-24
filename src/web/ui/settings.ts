@@ -4,6 +4,7 @@
 
 import { X } from "lucide";
 import { failure, getJson, sendJson } from "./api.js";
+import { createBotsPane } from "./bots.js";
 import { createChannelsView } from "./channels.js";
 import { createConfigView } from "./config.js";
 import { $, agoLabel, consoleView, h, type ConsoleView } from "./dom.js";
@@ -18,13 +19,14 @@ import { createTasksPane } from "./tasks.js";
 import { createVaultPane } from "./vault.js";
 import { offerVoice } from "./voice-input.js";
 
-type Topic = "instance" | "models" | "channels" | "vault" | "tasks" | "files" | "security";
+type Topic = "instance" | "models" | "bots" | "channels" | "vault" | "tasks" | "files" | "security";
 // Setup order: what you need first sits first — what to run on, then what the
-// agent is made of, then where it talks and what it may use, then what it
+// agent is made of, then the bots it is, then where it talks and what it may use, then what it
 // made, then the instance's own facts.
 const TOPICS: [Topic, string][] = [
   ["models", "Models"],
   ["files", "Agent"],
+  ["bots", "Bots"],
   ["channels", "Channels"],
   ["vault", "Vault"],
   ["tasks", "Tasks"],
@@ -99,7 +101,7 @@ export function createSettingsView(
       theme,
       closeBtn,
     );
-    // Seven tabs outrun a phone's strip: the open one, which Settings may reopen on, is brought into it.
+    // The tabs outrun a phone's strip: the open one, which Settings may reopen on, is brought into it.
     head.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
@@ -538,6 +540,8 @@ export function createSettingsView(
   const modelsPane = wrap(h("div", "flex flex-col gap-6", providersBox, modelMenu.el));
   const securityPane = wrap(securityColumn);
   const vaultHost = wrap(vaultPane.el);
+  const botsPane = createBotsPane();
+  const botsHost = wrap(botsPane.el);
   const tasksPane = createTasksPane();
   const tasksHost = wrap(tasksPane.el);
   // The query is the route's: only Vault reads one (`?name=X` prefills its add row).
@@ -547,12 +551,13 @@ export function createSettingsView(
       void openProviders(providersBox);
       modelMenu.load();
     }],
+    ["bots", botsHost, botsPane.show],
     ["vault", vaultHost, (query) => vaultPane.show(query)],
     ["tasks", tasksHost, tasksPane.show],
     ["security", securityPane, () => void loadSecurity()],
   ];
 
-  root.append(head, instancePane, modelsPane, channelsHost, vaultHost, tasksHost, filesHost, securityPane);
+  root.append(head, instancePane, modelsPane, botsHost, channelsHost, vaultHost, tasksHost, filesHost, securityPane);
 
   function show(arg?: string, query?: string): void {
     if (isTopic(arg)) topic = arg;

@@ -461,7 +461,7 @@ html[data-theme="dark"] .open-item-bot .bot-face[data-emoji] { filter: drop-shad
 .open-item button { cursor: pointer; }
 .open-item button:focus-visible { outline: 2px solid var(--color-indigo-500); outline-offset: 2px; border-radius: 4px; }
 @media (pointer: coarse) {
-  :is(.open-item .session-open, .open-item .item-more, .open-item .item-undo, .open-item .open-item-reopen, .rail-need, #status-item, #chat-title, #chat-menu) { min-height: 44px; min-width: 44px; }
+  :is(.open-item .session-open, .open-item .item-more, .open-item .item-undo, .open-item .open-item-reopen, .rail-need, #status-item, #chat-title, #chat-menu, #sidebar-toggle) { min-height: 44px; min-width: 44px; }
   /* The hold is the row's card, not the platform's selection or callout; a mouse still selects its text. */
   .open-item .session-open { -webkit-touch-callout: none; user-select: none; }
   /* A row with no ⋯ keeps its time in the ⋯ rows' column, left of the 44px ⋯ and its 2px gap. */
@@ -472,7 +472,6 @@ html[data-theme="dark"] .open-item-bot .bot-face[data-emoji] { filter: drop-shad
 /* The bot grid (chains.ts): a face over a one-line
    name, as many to a line as fit. Hover is the neutral plate; the current slot's
    ring and the focus ring are its own ramp, the badges amber and sky whatever it is. */
-.chain-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .bot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(3.5rem, 1fr)); gap: 2px; }
 .bot-slot {
   display: flex; flex-direction: column; align-items: center; gap: 0.25rem; min-width: 0;
@@ -505,6 +504,7 @@ html[data-theme="dark"] :is(.bot-face, .bot-count) { color: var(--color-neutral-
 #chat-title .bot-face { --face: 1.25rem; margin-right: 0.5rem; vertical-align: middle; }
 .bot-empty { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; margin-block: 2rem 1rem; font-weight: 600; color: var(--color-neutral-900); }
 .bot-empty .bot-face { --face: 3rem; }
+.bot-row .bot-face { --face: 2rem; }
 /* Ringed in the surface under them, so an amber badge still parts from an amber face. */
 .bot-badge { position: absolute; right: -0.125rem; box-shadow: 0 0 0 2px var(--slot-surface, var(--color-white)); border-radius: 9999px; }
 #chain-rail { --slot-surface: var(--workbench-chrome); }

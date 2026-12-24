@@ -10,7 +10,7 @@ import { $, agoLabel, copyBtn, h, stampTime, untitled } from "./dom.js";
 import { headSession, phaseTag, stateDot, type SessionInfo } from "./drawer.js";
 import { closeMenu, openMenu, openPanel, type MenuItem } from "./menu.js";
 import { modelPicker } from "./model-picker.js";
-import { botFace, currentBotMenu, openSidebar, SIDEBAR_KEY, sidebarDocked, toggleSidebar } from "./chains.js";
+import { botFace, openSidebar, sidebarDocked } from "./chains.js";
 import type { ChainInfo } from "../types.js";
 import { openSystemPrompt } from "./system-prompt.js";
 import { chord, chordLabel, escapeKey, modalOpen } from "./shortcut.js";
@@ -482,16 +482,9 @@ function barMenu(anchor: HTMLElement): void {
       onSelect: () => s && void pickModel(anchor, s.id, true),
       ...later,
     },
-    // The bot's, so only in its conversation: its slot's menu.
-    ...(chain ? currentBotMenu(chain, anchor).map((entry, i) => ({ ...entry, separatorBefore: i === 0 })) : []),
-    {
-      label: "Sidebar",
-      separatorBefore: !chain,
-      chord: chordLabel(SIDEBAR_KEY),
-      onSelect: toggleSidebar,
-    },
     {
       label: "Settings",
+      separatorBefore: true,
       onSelect: () => {
         closeMenu();
         deps.openSettings();

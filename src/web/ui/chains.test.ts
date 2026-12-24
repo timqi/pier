@@ -1,4 +1,4 @@
-// The sidebar: the bot grid's slots and badges, the slot menu, rename, Appearance, archive's confirm, the archived fold,
+// The sidebar: the bot grid's slots and badges, the slot menu, rename, Appearance, archive's confirm, the bar's button,
 // the chords, and the drawer it is below 64rem.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ChainInfo, ChainList } from "../types.js";
@@ -39,7 +39,7 @@ vi.mock("./menu.js", async (actual) => ({ ...(await actual<typeof import("./menu
 const api = vi.hoisted(() => ({ sendJson: vi.fn<(url: string, body: unknown, method?: string) => Promise<Response>>() }));
 vi.mock("./api.js", async (actual) => ({ ...(await actual<typeof import("./api.js")>()), sendJson: api.sendJson }));
 const chords = vi.hoisted(() => new Map<string, () => void>());
-vi.mock("./shortcut.js", () => ({ chord: (key: string, run: () => void) => chords.set(key, run), modalOpen: () => false }));
+vi.mock("./shortcut.js", () => ({ chord: (key: string, run: () => void) => chords.set(key, run), chordLabel: (key: string) => key, hint: vi.fn(), modalOpen: () => false }));
 const charter = vi.hoisted(() => ({ openCharter: vi.fn() }));
 vi.mock("./charter.js", () => charter);
 
@@ -91,7 +91,6 @@ const sidebar = (): FakeElement => fake(document.querySelector("#chain-rail"));
 const names = (root: FakeElement) => root.querySelector("[data-list]")!.querySelectorAll(".bot-name").map((n) => n.textContent);
 const slot = (id: string, root = sidebar()) => root.querySelector(`[data-chain="${id}"]`)!;
 const marks = (id: string) => slot(id).querySelectorAll(".bot-badge").map((b) => b.className.replace("bot-badge ", ""));
-const button = (root: FakeElement, text: string) => root.querySelectorAll("button").find((b) => b.textContent === text)!;
 const settled = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
 const key = (input: FakeElement, k: string) => input.onkeydown?.({ key: k, isComposing: false, preventDefault: vi.fn(), stopPropagation: vi.fn() });
 const press = (el: FakeElement, type: string, x = 0, pointerType = "touch") => {
@@ -123,7 +122,8 @@ it("lays the active bots out in the server's order with their faces, the rail on
   // A lone code point is asked for its emoji form; a sequence is left as written.
   expect(["⚓", "🌉", "🧑‍💻"].map((glyph) => chains.botFace({ name: "x", glyph }).textContent)).toEqual(["⚓\uFE0F", "🌉\uFE0F", "🧑‍💻"]);
   expect(slot("ops").dataset.accent).toBe("amber");
-  expect(button(sidebar(), "Archived · 1").getAttribute("aria-expanded")).toBe("false");
+  // An archived bot is the Bots tab's (bots.ts), not the sidebar's.
+  expect(sidebar().textContent).not.toMatch(/old|Archived/);
   slot("ops").onclick?.();
   expect(go).toHaveBeenCalledWith("ops");
   expect(menu.closeMenu).toHaveBeenCalled();
@@ -140,7 +140,7 @@ it("has no way to create a bot from the browser", () => {
   const root = sidebar();
   expect(root.textContent).not.toContain("New");
   expect(root.querySelector("input")).toBeNull();
-  expect(root.querySelectorAll("button").filter((b) => !b.dataset.chain).map((b) => b.textContent)).toEqual(["Archived · 1"]);
+  expect(root.querySelectorAll("button").filter((b) => !b.dataset.chain).map((b) => b.textContent)).toEqual([]);
   expect(chords.has("shift+o")).toBe(false);
 });
 
@@ -289,14 +289,6 @@ it("opens a slot's menu on a held finger and eats the click it would have been, 
   }
 });
 
-// The bar's ⋯ carries the current bot's four entries: the same menu, asked from the bar.
-it("gives the bar's ⋯ the slot menu's entries", () => {
-  const items = chains.currentBotMenu(list!.chains[0]!, fake(document.querySelector("#chat-title")) as unknown as HTMLElement);
-  expect(items.map((i) => i.label)).toEqual(["Rename…", "Appearance…", "Charter…", "Archive"]);
-  items[2]!.onSelect();
-  expect(charter.openCharter).toHaveBeenCalledWith(list!.chains[0]);
-});
-
 // Appearance…: each change written at once; the face redraws from the list the change event re-reads.
 it("writes a face's letter or emoji and colour at once, the preview following the list", async () => {
   chains.renderChains();
@@ -345,17 +337,30 @@ it("writes a face's letter or emoji and colour at once, the preview following th
   expect(api.sendJson).toHaveBeenLastCalledWith("/api/chains/main", { glyph: null }, "PATCH");
 });
 
-it("folds the archived chains under Archived · N, each with Unarchive", async () => {
+// Safari leaves a clicked button unfocused, so the drawer returns the focus to the button by name.
+it("toggles the sidebar from the bar's button, which says whether it is on screen", () => {
+  const toggle = fake(document.querySelector("#sidebar-toggle"));
+  const state = () => [toggle.disabled, toggle.getAttribute("aria-expanded")];
+  expect(state()).toEqual([true, "false"]);
   chains.renderChains();
-  button(sidebar(), "Archived · 1").onclick?.();
-  const back = sidebar().querySelector("[aria-label='Unarchive old']")!;
-  api.sendJson.mockResolvedValueOnce(Response.json(chain("old")));
-  back.onclick?.();
-  await settled();
-  expect(api.sendJson).toHaveBeenLastCalledWith("/api/chains/old", { archived: false }, "PATCH");
-  expect(refresh).toHaveBeenCalled();
-  api.sendJson.mockResolvedValueOnce(Response.json({ error: "no chain old" }, { status: 404 }));
-  expect(await chains.unarchive("old")).toBe("no chain old");
+  expect(state()).toEqual([false, "true"]);
+  toggle.focus();
+  toggle.click();
+  expect(state()).toEqual([false, "false"]);
+  expect(stored.get("pier.rail")).toBe("off");
+  expect(document.activeElement).toBe(toggle);
+  toggle.click();
+  expect(state()).toEqual([false, "true"]);
+  docked = false;
+  crossed();
+  expect(state()).toEqual([false, "false"]);
+  toggle.blur();
+  toggle.click();
+  expect(sidebar().hasAttribute("data-open")).toBe(true);
+  expect(state()).toEqual([false, "true"]);
+  scrim().onclick?.();
+  expect(state()).toEqual([false, "false"]);
+  expect(document.activeElement).toBe(toggle);
 });
 
 it("cycles the active chains with ⌘⇧[ and ⌘⇧], wrapping, and stays on a lone one", () => {

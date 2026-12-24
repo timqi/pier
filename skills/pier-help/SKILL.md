@@ -51,7 +51,7 @@ truth.
   by that chain's heads only, from the next session (`/new` starts one) —
   sooner when Pier reopens the current one: after a restart, `pier reload`
   or 30 idle minutes.
-  Edited from the web's Charter… (the ⋯ menu, a chain row's ⋯) or by asking
+  Edited from the web's Charter (Settings → Bots, a bot's right-click or long-press menu) or by asking
   the head; no `/chain` command writes it.
 - Recall: `rg <words> memory chains/*/memory`; `pier search --in main <words>`
   over what the user and Pier said, `--in chain:<name>` in one chain;

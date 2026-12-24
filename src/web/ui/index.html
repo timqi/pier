@@ -58,12 +58,14 @@
       <button type="button" id="theme-toggle" aria-label="Theme"
         class="icon-btn text-[13px]"></button>
     </section>
-    <!-- The one bar, at every width: the way back, the title (Session info) or
+    <!-- The one bar, at every width: the sidebar's button (chains.ts), the way back, the title (Session info) or
          the item view's problem and its ×, the phase tag, then the lead (the most urgent row's status glyph
          and the open-row count, drawer.ts), the meta chips and ⋯ (session-header.ts). Flat
          children, so below md the urgent meta row can wrap to a line of its own
          (style.css). -->
     <header id="bar" class="flex flex-none items-center gap-1.5 px-1.5 md:px-3">
+      <button type="button" id="sidebar-toggle" aria-label="Sidebar" aria-controls="chain-rail" aria-expanded="false" disabled
+        class="icon-btn text-neutral-500 disabled:cursor-default disabled:opacity-45 disabled:hover:bg-transparent"><span data-icon="PanelLeft" class="h-4 w-4"></span></button>
       <button type="button" id="bar-back" aria-label="Back to the conversation" title="Back to the conversation"
         class="icon-btn hidden h-11 w-11 gap-0.5 text-neutral-500"></button>
       <button type="button" id="chat-title" class="min-w-0 truncate text-left font-medium"></button>

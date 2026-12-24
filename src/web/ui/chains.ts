@@ -6,7 +6,7 @@ import { $, h, HOLD_SLOP, onHold } from "./dom.js";
 import { input, field as labelled, swatches, textInput } from "./form.js";
 import { closeMenu, listStep, openMenu, openPanel, walkGrid, walkRows, type MenuItem } from "./menu.js";
 import { EDGE, eatNextClick, SWIPE_AT } from "./row-gestures.js";
-import { chord, modalOpen } from "./shortcut.js";
+import { chord, chordLabel, hint, modalOpen } from "./shortcut.js";
 import { openCharter } from "./charter.js";
 import type { ChainInfo, ChainList } from "../types.js";
 
@@ -36,8 +36,9 @@ const rail = $("#chain-rail");
 /** The rail's bot section; its items sections are drawer.ts's (`renderDrawer`). */
 const railChains = $("#rail-chains");
 const scrim = $("#rail-scrim");
-/** ⌘B, the sidebar's key; the ⋯ menu's Sidebar row teaches it (session-header.ts). */
-export const SIDEBAR_KEY = "b";
+/** The bar's sidebar button, at every width; its hover card teaches ⌘B. */
+const toggle = $<HTMLButtonElement>("#sidebar-toggle");
+const SIDEBAR_KEY = "b";
 /** `off` while ⌘B has hidden the docked rail; absent is shown, the default. */
 const RAIL = "pier.rail";
 /** Where the reading column and the sidebar both fit: `--read-w` 46rem + two
@@ -49,17 +50,21 @@ let opened: { opener: HTMLElement | null; held: HTMLElement[] } | null = null;
 
 // A grid with a focused field is not redrawn under it.
 let renaming: { id: string; value: string; error?: string } | null = null;
-let archivedOpen = false;
-/** A refused archive or unarchive, said where it was asked. */
+/** A refused archive, said under the grid it was asked from. */
 let notice: string | null = null;
 /** The open Appearance panel's preview, repainted as the list changes under it. */
 let appearance: { id: string; preview: HTMLElement } | null = null;
 
 const active = (): ChainInfo[] => deps.list()?.chains.filter((c) => c.archivedAt === undefined) ?? [];
-const archived = (): ChainInfo[] => deps.list()?.chains.filter((c) => c.archivedAt !== undefined) ?? [];
 const byId = (id: string | undefined): ChainInfo | undefined => deps.list()?.chains.find((c) => c.id === id);
 
-const SMALL = "cursor-pointer rounded-md px-2 py-1 text-[0.8125rem] text-neutral-600 hover:bg-(--row-hover) pointer-coarse:min-h-11";
+/** Every chain, archived included, for the Console's Bots tab (bots.ts); null before the list is read. */
+export const allChains = (): ChainInfo[] | null => deps.list()?.chains ?? null;
+/** Told of every list render, so the Bots tab repaints with the grid. */
+let rendered: () => void = () => {};
+export const onChainsRendered = (fn: typeof rendered): void => {
+  rendered = fn;
+};
 
 const segmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
 /** The name's first grapheme, capitalised: `Pier dev` → `P`, `审计` → `审`. */
@@ -165,28 +170,25 @@ function wireSlot(slot: HTMLElement): void {
   });
 }
 
-/** A bot's menu, on its slot and, for the current one, in the bar's ⋯ (session-header.ts). */
+/** A slot's menu; the Bots tab (bots.ts) offers the same as buttons. */
 function botMenu(c: ChainInfo, anchor: HTMLElement): MenuItem[] {
   return [
     { label: "Rename…", onSelect: () => { closeMenu(); renaming = { id: c.id, value: c.name }; draw(true); focusField(); } },
     { label: "Appearance…", onSelect: () => openAppearance(c, anchor) },
     { label: "Charter…", onSelect: () => { closeMenu(); openCharter(c); } },
-    { label: "Archive", onSelect: () => { closeMenu(); void archive(c); } },
+    { label: "Archive", onSelect: () => { closeMenu(); void archiveSlot(c); } },
   ];
 }
 
-/** The bar's ⋯ for the current bot: what a slot's menu offers. */
-export const currentBotMenu = botMenu;
-
-/** Rename's field under the grid: ↵ saves, Esc puts the grid back as it was. */
-function nameField(value: string, label: string, save: (v: string) => void, edit: (v: string) => void, cancel: () => void): HTMLElement {
+/** Rename's field, under the grid or in a Bots tab row: ↵ saves, Esc cancels. */
+export function nameField(value: string, label: string, save: (v: string) => void, edit: (v: string) => void, cancel: () => void): HTMLElement {
   const input = textInput(value, "Name", edit);
   input.maxLength = 40;
   input.setAttribute("aria-label", label);
   input.onkeydown = (ev) => {
     if (ev.isComposing) return;
     if (ev.key === "Enter" && input.value.trim()) { ev.preventDefault(); save(input.value.trim()); }
-    // The field's own Esc: the sidebar stays open, the grid goes back to what it was.
+    // The field's own Esc: the sidebar or Settings around it stays open.
     if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); cancel(); }
   };
   return labelled("Name", input);
@@ -194,14 +196,7 @@ function nameField(value: string, label: string, save: (v: string) => void, edit
 
 const error = (text: string): HTMLElement => h("p", "px-2 pt-1 text-xs text-red-600", text);
 
-function archivedRow(c: ChainInfo): HTMLElement {
-  const back = h("button", SMALL, "Unarchive");
-  back.setAttribute("aria-label", `Unarchive ${c.name}`);
-  back.onclick = () => void unarchiveRow(c);
-  return h("li", "flex items-center gap-2 py-1 pl-2 pr-2", h("span", "chain-name min-w-0 flex-1 text-sm text-neutral-500", c.name), back);
-}
-
-/** The grid: active bots by creation, Rename's field under them, then the archived, folded. */
+/** The grid: active bots by creation, Rename's field under them. */
 function fill(): void {
   const grid = h("div", "bot-grid", ...active().map(slotOf));
   grid.dataset.list = ""; // the arrows' walk (`initChains`), two ways (menu.ts `walkGrid`)
@@ -216,14 +211,6 @@ function fill(): void {
       ...(r.error ? [error(r.error)] : [])));
   }
   if (notice) parts.push(error(notice));
-  const old = archived();
-  if (old.length) {
-    const fold = h("button", `${SMALL} w-full text-left text-xs`, `Archived · ${old.length}`);
-    fold.setAttribute("aria-expanded", String(archivedOpen));
-    fold.onclick = () => { archivedOpen = !archivedOpen; draw(true); };
-    // The Items section under it opens on a line of its own, so the fold is the grid's plain tail.
-    parts.push(fold, ...(archivedOpen ? [h("ul", "", ...old.map(archivedRow))] : []));
-  }
   railChains.replaceChildren(...parts);
 }
 
@@ -247,7 +234,15 @@ export function renderChains(): void {
   entering.clear();
   const shownFace = appearance?.preview.isConnected ? byId(appearance.id) : undefined;
   if (shownFace) appearance?.preview.replaceChildren(botFace(shownFace));
+  rendered();
+  paintToggle();
   if (sidebarDocked() !== was) deps.docked();
+}
+
+/** The button says whether the sidebar is on screen, docked or as the drawer. */
+function paintToggle(): void {
+  toggle.disabled = !sidebarReady();
+  toggle.setAttribute("aria-expanded", String(sidebarDocked() || opened !== null));
 }
 
 /** The sidebar is on screen beside the column, so the chain list needs no
@@ -257,13 +252,13 @@ export const sidebarDocked = (): boolean => rail.hasAttribute("data-on") && wind
 /** The list is read, so `openSidebar` opens it: until then the bar's lead is disabled (drawer.ts). */
 export const sidebarReady = (): boolean => deps?.list() != null;
 
-/** ⌘B and the ⋯ menu's Sidebar: one key for "the sidebar" — the docked rail
+/** ⌘B and the bar's button: one action for "the sidebar" — the docked rail
  *  where it is laid out (its choice kept in `pier.rail`), the drawer below
  *  64rem. Nothing before the list is read. */
-export function toggleSidebar(): void {
+function toggleSidebar(opener = document.activeElement): void {
   closeMenu(); // a slot's is anchored in what this hides
   if (!deps.list()) return;
-  if (!window.matchMedia(DOCKED).matches) return opened ? closeSidebar() : openSidebar(document.activeElement);
+  if (!window.matchMedia(DOCKED).matches) return opened ? closeSidebar() : openSidebar(opener);
   // Focus on the surface this takes away goes to the list's other way in: the title, or the rail's current row.
   const held = rail.contains(document.activeElement) || deps.anchor() === document.activeElement;
   if (localStorage.getItem(RAIL) === "off") localStorage.removeItem(RAIL);
@@ -273,7 +268,7 @@ export function toggleSidebar(): void {
   if (held) (sidebarDocked() ? rail.querySelector<HTMLElement>("[aria-current]") : deps.anchor())?.focus();
 }
 
-/** Rename's field, opened from a slot or the bar's ⋯: the sidebar comes on screen to hold it. */
+/** Rename's field, opened from a slot: the sidebar comes on screen to hold it. */
 const focusField = (): void => openSidebar(null, () => railChains.querySelector("input"));
 
 /** Rename's field gone, saved or cancelled: the focus it held goes back to its bot's slot, not to the page. */
@@ -314,6 +309,7 @@ export function openSidebar(opener: Element | null, to = (): HTMLElement | null 
     rail.setAttribute("aria-modal", "true");
     scrim.hidden = false;
     if (opener?.getAttribute("aria-controls") === rail.id) opener.setAttribute("aria-expanded", "true");
+    paintToggle();
     deps.shown();
   }
   (to() ?? rail.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true });
@@ -330,6 +326,7 @@ export function closeSidebar(): void {
   rail.removeAttribute("aria-modal");
   scrim.hidden = true;
   if (opener?.getAttribute("aria-controls") === rail.id) opener.removeAttribute("aria-expanded");
+  paintToggle();
   // Picked or dismissed, the focus left in the drawer goes back; the title may have been redrawn meanwhile.
   if (rail.contains(document.activeElement) || document.activeElement === document.body)
     (opener?.isConnected ? opener : deps.anchor()).focus({ preventScroll: true });
@@ -337,7 +334,7 @@ export function closeSidebar(): void {
 
 /** Appearance…: the face, its letter or emoji and its colour, each change written at
  *  once; the preview and the grid follow the list the change event re-reads. */
-function openAppearance(c: ChainInfo, anchor: HTMLElement): void {
+export function openAppearance(c: ChainInfo, anchor: HTMLElement): void {
   const preview = h("span", "flex");
   appearance = { id: c.id, preview };
   preview.append(botFace(c));
@@ -345,10 +342,9 @@ function openAppearance(c: ChainInfo, anchor: HTMLElement): void {
   said.setAttribute("role", "alert");
   const write = async (body: { accent?: string; glyph?: string | null }): Promise<boolean> => {
     said.textContent = "";
-    const res = await sendJson(`/api/chains/${c.id}`, body, "PATCH");
-    if (!res.ok) said.textContent = await failure(res, "Could not change the bot");
-    else deps.refresh();
-    return res.ok;
+    const why = await patch(c.id, body, "Could not change the bot");
+    said.textContent = why ?? "";
+    return why === null;
   };
   // The server judges "one grapheme"; a refusal stays said until the next keystroke.
   // An IME's composition is not a pick: its end is.
@@ -371,30 +367,44 @@ function openAppearance(c: ChainInfo, anchor: HTMLElement): void {
   openPanel(anchor, content, "Appearance").setAttribute("aria-label", `Appearance of ${c.name}`);
 }
 
-async function rename(c: ChainInfo, name: string): Promise<void> {
-  const res = await sendJson(`/api/chains/${c.id}`, { name }, "PATCH");
-  if (!res.ok) {
-    renaming = { id: c.id, value: name, error: await failure(res, "Could not rename the bot") };
-    draw(true);
-    return focusField();
-  }
-  closeField(c.id);
+/** One write to a bot, the list re-read after it; the refusal, null once written. */
+async function patch(id: string, body: unknown, failed: string): Promise<string | null> {
+  const res = await sendJson(`/api/chains/${id}`, body, "PATCH");
+  if (!res.ok) return failure(res, failed);
   deps.refresh();
+  return null;
+}
+
+export const renameChain = (id: string, name: string): Promise<string | null> => patch(id, { name }, "Could not rename the bot");
+
+async function rename(c: ChainInfo, name: string): Promise<void> {
+  const why = await renameChain(c.id, name);
+  if (why === null) return closeField(c.id);
+  renaming = { id: c.id, value: name, error: why };
+  draw(true);
+  focusField();
 }
 
 /** Open items ask first (§归档): the server says how many, the confirm repeats it.
- *  A refusal is said under the grid, the sidebar brought on screen for it. */
-async function archive(c: ChainInfo): Promise<void> {
-  notice = null;
-  let res = await sendJson(`/api/chains/${c.id}`, { archived: true }, "PATCH");
+ *  True once archived; a refusal goes to `refused`, a declined confirm nowhere. */
+export async function archive(c: ChainInfo, refused: (why: string) => void): Promise<boolean> {
+  const res = await sendJson(`/api/chains/${c.id}`, { archived: true }, "PATCH");
+  let why: string | null = null;
   if (res.status === 409) {
-    const { error: why, open } = (await res.json()) as { error: string; open?: number };
-    if (open === undefined) return say(why);
-    if (!window.confirm(`Archive ${c.name}? It has ${open} open item${open === 1 ? "" : "s"}; they stay in the sidebar, tagged archived.`)) return;
-    res = await sendJson(`/api/chains/${c.id}`, { archived: true, force: true }, "PATCH");
-  }
-  if (!res.ok) return say(await failure(res, "Could not archive the bot"));
-  deps.refresh();
+    const { error, open } = (await res.json()) as { error: string; open?: number };
+    if (open === undefined) why = error;
+    else if (!window.confirm(`Archive ${c.name}? It has ${open} open item${open === 1 ? "" : "s"}; they stay in the sidebar, tagged archived.`)) return false;
+    else why = await patch(c.id, { archived: true, force: true }, "Could not archive the bot");
+  } else if (!res.ok) why = await failure(res, "Could not archive the bot");
+  else deps.refresh();
+  if (why !== null) refused(why);
+  return why === null;
+}
+
+/** From a slot: a refusal is said under the grid, the sidebar brought on screen for it. */
+async function archiveSlot(c: ChainInfo): Promise<void> {
+  notice = null;
+  if (!(await archive(c, say))) return;
   // The pane leaves an archived chain for the first one, as `/chain archive` does.
   const next = active().find((x) => x.id !== c.id);
   if (c.id === deps.current() && next) deps.go(next.id);
@@ -402,17 +412,7 @@ async function archive(c: ChainInfo): Promise<void> {
 }
 
 /** Back into the active list. */
-export async function unarchive(id: string): Promise<string | null> {
-  const res = await sendJson(`/api/chains/${id}`, { archived: false }, "PATCH");
-  if (!res.ok) return failure(res, "Could not unarchive the bot");
-  deps.refresh();
-  return null;
-}
-
-async function unarchiveRow(c: ChainInfo): Promise<void> {
-  const why = await unarchive(c.id);
-  if (why) say(why);
-}
+export const unarchive = (id: string): Promise<string | null> => patch(id, { archived: false }, "Could not unarchive the bot");
 
 function say(text: string): void {
   // Laid out: display:none below 64rem until the drawer opens, and while ⌘B hides it.
@@ -485,9 +485,12 @@ export function initChains(d: ChainsDeps): void {
   initSwipe();
   chord("shift+[", () => cycle(-1), modalOpen);
   chord("shift+]", () => cycle(1), modalOpen);
-  chord(SIDEBAR_KEY, toggleSidebar, modalOpen);
+  chord(SIDEBAR_KEY, () => toggleSidebar(), modalOpen);
+  hint(toggle, "Sidebar", chordLabel(SIDEBAR_KEY));
+  // Named, not read from the focus: Safari does not focus a clicked button.
+  toggle.onclick = () => toggleSidebar(toggle);
   // A window resized across 64rem docks the sidebar or takes it away, an open drawer with it; the title follows.
-  window.matchMedia(DOCKED).addEventListener("change", () => { closeSidebar(); deps.docked(); });
+  window.matchMedia(DOCKED).addEventListener("change", () => { closeSidebar(); paintToggle(); deps.docked(); });
   // A route taken from outside it — Back, a notification — is not shown behind its scrim.
   window.addEventListener("hashchange", closeSidebar);
 }

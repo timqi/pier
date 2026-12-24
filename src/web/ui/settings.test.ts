@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fake, FakeElement, installPage } from "./dom.testkit.js";
 
 const pane = () => ({ el: document.createElement("div"), show: vi.fn(), hide: vi.fn(), load: vi.fn(async () => false) });
+vi.mock("./bots.js", () => ({ createBotsPane: pane }));
 vi.mock("./channels.js", () => ({ createChannelsView: pane }));
 vi.mock("./config.js", () => ({ createConfigView: pane }));
 vi.mock("./model-menu.js", () => ({ createModelMenuPane: pane }));

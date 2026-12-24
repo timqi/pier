@@ -40,7 +40,7 @@ const CARD =
 
 /** Hover card naming a control and its chord. Follows the anchor, clamped to
  *  the viewport the way menu.ts clamps its panel. */
-function hint(el: HTMLElement, label: string, chord: string): void {
+export function hint(el: HTMLElement, label: string, chord: string): void {
   el.removeAttribute("title"); // two tooltips for one control is one too many
   let card: HTMLElement | null = null;
   const hide = (): void => {
@@ -119,7 +119,7 @@ export function letterKey(
 /** Capture phase and `preventDefault` first: the browser owns most ⌘ chords
  *  (⌘I is Firefox's Page Info), and a focused composer must not swallow the chord. `unless` is how an open
  *  surface takes the chord back, checked before `preventDefault`. No hover
- *  card: the affordance is a menu row. Never unbound. */
+ *  card: the affordance is a menu row, or a control given its own `hint`. Never unbound. */
 export function chord(spec: string, run: () => void, unless?: () => boolean): void {
   const { key, shift } = parse(spec);
   // A shifted bracket arrives as the character Shift makes of it (`{`).
