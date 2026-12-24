@@ -3,6 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ChainInfo } from "../types.js";
 import { button, fake, type FakeElement, installPage, labelled } from "./dom.testkit.js";
 
+// The sanitizer wants a real DOM.
+vi.mock("dompurify", () => ({ default: { sanitize: (html: string) => html } }));
 const api = vi.hoisted(() => ({ sendJson: vi.fn<(url: string, body: unknown, method?: string) => Promise<Response>>() }));
 vi.mock("./api.js", async (actual) => ({ ...(await actual<typeof import("./api.js")>()), ...api }));
 const menu = vi.hoisted(() => ({ openPanel: vi.fn((_anchor: unknown, content: HTMLElement, _title?: string) => content), closeMenu: vi.fn() }));
@@ -66,7 +68,7 @@ it("renames in the row, a refusal said there with the text kept, a list read lea
   api.sendJson.mockResolvedValueOnce(Response.json({ error: 'chain: "main" exists' }, { status: 409 }));
   type("main", "Enter");
   await settled();
-  expect(alerts()).toBe('chain: "main" exists');
+  expect(alerts()).toBe('"main" exists');
   chains.renderChains();
   expect(pane.querySelector("input")).toBe(field);
   expect([field.value, document.activeElement]).toEqual(["main", field]);
@@ -80,6 +82,17 @@ it("renames in the row, a refusal said there with the text kept, a list read lea
   expect(pane.querySelector("input")).toBeNull();
   expect(document.activeElement).toBe(at("Rename main"));
   expect(api.sendJson).toHaveBeenCalledTimes(2);
+});
+
+it("says a refusal in bots, a name holding the word chain untouched", async () => {
+  for (const [error, said] of [
+    ['chain: "chain: is the only active chain" exists', '"chain: is the only active chain" exists'],
+    ['chain: "new" is a /chain verb — pick another name', '"new" is a reserved word — pick another name'],
+    ["chain: no chain c9", "no bot c9"],
+  ]) {
+    api.sendJson.mockResolvedValueOnce(Response.json({ error }, { status: 400 }));
+    expect(await chains.renameChain("ops", "x")).toBe(said);
+  }
 });
 
 it("opens Appearance on its button and the charter, for an archived bot too", () => {
@@ -108,7 +121,7 @@ it("archives after the open count's confirm without leaving Settings, and unarch
   api.sendJson.mockResolvedValueOnce(Response.json({ error: "chain: ops is the only active chain" }, { status: 400 }));
   at("Archive ops").click();
   await settled();
-  expect(alerts()).toBe("chain: ops is the only active chain");
+  expect(alerts()).toBe("ops is the only active bot");
   api.sendJson.mockResolvedValueOnce(Response.json({}));
   at("Unarchive old").click();
   await settled();

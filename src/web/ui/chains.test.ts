@@ -222,7 +222,7 @@ it("opens a slot's menu, renames under the grid, opens the charter, and archives
   input.value = "ops";
   key(input, "Enter");
   await settled();
-  expect(sidebar().textContent).toContain('chain: "ops" exists');
+  expect(sidebar().textContent).toContain('"ops" exists');
   api.sendJson.mockResolvedValueOnce(Response.json(chain("main", { name: "Home" })));
   const again = sidebar().querySelector("input")!;
   again.value = "Home";
@@ -255,11 +255,11 @@ it("opens a slot's menu, renames under the grid, opens the charter, and archives
   menu.items.get("Archive")!();
   await settled();
   expect(api.sendJson).toHaveBeenCalledTimes(5);
-  api.sendJson.mockResolvedValueOnce(Response.json({ error: "chain: ops is the last active chain" }, { status: 400 }));
+  api.sendJson.mockResolvedValueOnce(Response.json({ error: "chain: ops is the only active chain" }, { status: 400 }));
   menu.closeMenu();
   menu.items.get("Archive")!();
   await settled();
-  expect(sidebar().textContent).toContain("chain: ops is the last active chain");
+  expect(sidebar().textContent).toContain("ops is the only active bot");
 });
 
 it("opens a slot's menu on a held finger and eats the click it would have been, not on a moved one or a mouse", () => {
@@ -321,7 +321,7 @@ it("writes a face's letter or emoji and colour at once, the preview following th
   await settled();
   expect(api.sendJson).toHaveBeenLastCalledWith("/api/chains/main", { accent: "rose" }, "PATCH");
   // Refused: said in the panel, the pick back on what the list holds.
-  expect(panel.querySelector("[role='alert']")!.textContent).toBe("chain: accent must be one of indigo");
+  expect(panel.querySelector("[role='alert']")!.textContent).toBe("accent must be one of indigo");
   expect(panel.querySelector("[aria-label='indigo']")!.getAttribute("aria-checked")).toBe("true");
 
   // The change event's list redraws the preview.

@@ -3,7 +3,7 @@
 
 import { allChains, archive, botFace, nameField, onChainsRendered, openAppearance, renameChain, unarchive } from "./chains.js";
 import { openCharter } from "./charter.js";
-import { agoLabel, h } from "./dom.js";
+import { agoLabel, h, prose } from "./dom.js";
 import { button, card, empty } from "./form.js";
 import type { ChainInfo } from "../types.js";
 
@@ -103,7 +103,7 @@ export function createBotsPane(): { el: HTMLElement; show(): void } {
 
   return {
     el: h("div", "mx-auto flex max-w-3xl flex-col gap-6",
-      card("Bots", "Each bot is a conversation of its own, with its own memory and charter. A new one is made by `/chain new <name>` in the composer.", active),
+      card("Bots", prose("Each bot is a conversation of its own, with its own memory and charter. A new one is made by `/chain new <name>` in the composer."), active),
       card("Archived", "Out of the sidebar and taking no messages; Open reads its history.", archived)),
     show: paint,
   };

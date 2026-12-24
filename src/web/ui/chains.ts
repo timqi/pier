@@ -367,10 +367,17 @@ export function openAppearance(c: ChainInfo, anchor: HTMLElement): void {
   openPanel(anchor, content, "Appearance").setAttribute("aria-label", `Appearance of ${c.name}`);
 }
 
+/** A refusal in the browser's word, bot: the server's (core/chains.ts) is shared with IM and the CLI.
+ *  Matched at its ends only, so a name holding "chain" stays as it is. */
+const inBots = (why: string): string => why
+  .replace(/^chain: (?:no chain (?=\S+$))?/, (head) => (head === "chain: " ? "" : "no bot "))
+  .replace(/ is the only active chain$/, " is the only active bot")
+  .replace(/ is a \/chain verb — pick another name$/, " is a reserved word — pick another name");
+
 /** One write to a bot, the list re-read after it; the refusal, null once written. */
 async function patch(id: string, body: unknown, failed: string): Promise<string | null> {
   const res = await sendJson(`/api/chains/${id}`, body, "PATCH");
-  if (!res.ok) return failure(res, failed);
+  if (!res.ok) return inBots(await failure(res, failed));
   deps.refresh();
   return null;
 }
@@ -392,10 +399,10 @@ export async function archive(c: ChainInfo, refused: (why: string) => void): Pro
   let why: string | null = null;
   if (res.status === 409) {
     const { error, open } = (await res.json()) as { error: string; open?: number };
-    if (open === undefined) why = error;
+    if (open === undefined) why = inBots(error);
     else if (!window.confirm(`Archive ${c.name}? It has ${open} open item${open === 1 ? "" : "s"}; they stay in the sidebar, tagged archived.`)) return false;
     else why = await patch(c.id, { archived: true, force: true }, "Could not archive the bot");
-  } else if (!res.ok) why = await failure(res, "Could not archive the bot");
+  } else if (!res.ok) why = inBots(await failure(res, "Could not archive the bot"));
   else deps.refresh();
   if (why !== null) refused(why);
   return why === null;
