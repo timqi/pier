@@ -1158,6 +1158,10 @@ dialog[open]:not(#image-dialog) { animation: surface-fade 160ms ease-out; }
   main { --bar-h: 3rem; --head-h: var(--bar-h); }
   main:has(#bar:not(.hidden)):has(#session-meta[data-urgent]:not([data-inline]):not(.hidden)) { --bar-h: 4rem; }
   #bar { flex-wrap: wrap; align-content: center; row-gap: 0; height: var(--bar-h); }
+  /* The title and the lead open the drawer here. */
+  #sidebar-toggle { display: none; }
+  /* First in the bar, the title starts on the reading column's edge; #bar's own inset is 0.375rem. */
+  :is(#bar-back.hidden + #chat-title, #bar[data-item] #chat-title) { margin-left: calc(var(--col-pad) - 0.375rem); }
   /* A wrapping row breaks at the title's full width before it would shrink it,
      pushing ⋯ and the meta past the declared height; from zero it only grows. */
   #bar #chat-title { flex: 1 1 0; max-width: max-content; }

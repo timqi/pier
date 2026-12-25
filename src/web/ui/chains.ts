@@ -36,7 +36,7 @@ const rail = $("#chain-rail");
 /** The rail's bot section; its items sections are drawer.ts's (`renderDrawer`). */
 const railChains = $("#rail-chains");
 const scrim = $("#rail-scrim");
-/** The bar's sidebar button, at every width; its hover card teaches ⌘B. */
+/** The bar's sidebar button, hidden below 48rem (style.css); its hover card teaches ⌘B. */
 const toggle = $<HTMLButtonElement>("#sidebar-toggle");
 const SIDEBAR_KEY = "b";
 /** `off` while ⌘B has hidden the docked rail; absent is shown, the default. */
