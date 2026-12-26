@@ -173,6 +173,8 @@ interface WebDeps {
   stopItem?: (chainId: string, problem: string) => number;
   /** `TaskService.itemRuns`: an item row menu's run list in the sidebar. */
   itemRuns?: (chainId: string, problem: string) => ItemRun[];
+  /** `TaskService.workerRuns`: a lead's workers under its Sessions row. */
+  workerRuns?: (sessionId: string) => ItemRun[];
   /** The session a task run's own session was launched from, for the chain its `‹` returns to. */
   invokedBy?: (sessionId: string) => string | undefined;
   /** `TaskStore.markOpenItems` with no marker: the head a message stamped `[item: <key>]`
@@ -247,6 +249,7 @@ export function createServer(
     closeItem,
     stopItem,
     itemRuns,
+    workerRuns,
     itemSent,
     invokedBy,
     channelOf,
@@ -390,6 +393,9 @@ export function createServer(
     const chain = continuous.chainOf(invokedBy?.(id) ?? "")?.chainId;
     return c.json({ ...present(summary, state.flags().get(id), activeRuns(), leads?.() ?? new Map()), ...launchedChain(chain) });
   });
+
+  // A lead's workers, read while its row in the sidebar is open.
+  guarded(app, "GET", "/api/sessions/:id/workers", 400, async (c) => c.json(workerRuns?.(c.req.param("id")) ?? []));
 
   app.post("/api/sessions/:id/read", (c) => {
     const id = c.req.param("id");

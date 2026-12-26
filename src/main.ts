@@ -430,6 +430,7 @@ app.route("/", createServer({
   closeItem: (chainId, problem) => tasks.closeItem(chainId, problem, Date.now(), true),
   stopItem: (chainId, problem) => tasks.stopItem(chainId, problem),
   itemRuns: (chainId, problem) => tasks.itemRuns(chainId, problem),
+  workerRuns: (id) => tasks.workerRuns(id),
   invokedBy: (id) => taskStore.creatorOf(id)?.invokedBySessionId ?? undefined,
   itemSent: (item, sessionId) => {
     taskStore.markOpenItems([], Date.now(), sessionId, chain.chainOf(sessionId)?.chainId ?? chains.first().id, { topic: item });

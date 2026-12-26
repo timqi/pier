@@ -555,6 +555,13 @@ export class TaskService {
     return itemRuns(this.store, this.openRunIds(chainId, problem));
   }
 
+  /** A lead's workers, for its row in the sidebar's Sessions: one row a session, newest first, those launched before its
+   *  handoff too (`itemRuns`). */
+  workerRuns(sessionId: string): ItemRun[] {
+    const own = this.store.latestRunForTarget(sessionId);
+    return own ? itemRuns(this.store, [own.id]).filter((r) => r.worker) : [];
+  }
+
   private openRunIds(chainId: string, problem: string): string[] {
     const item = this.store.openItems(chainId).find((i) => i.problem === problem);
     if (!item) throw new ItemNotFound(`no open item "${problem}"`);

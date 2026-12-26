@@ -315,6 +315,9 @@ describe("the open items", () => {
     // Its menu's list: the lead, then every worker, finished ones too.
     expect(service.itemRuns("main", "feature").map((r) => [r.runId, r.worker])).toEqual([["L1", undefined], ["w0", true], ["w2", true], ["w1", true]]);
     expect(() => service.itemRuns("main", "feat")).toThrow(ItemNotFound);
+    // The lead's Sessions row lists the workers alone; a session no run targets has none.
+    expect(service.workerRuns("lead1").map((r) => r.runId)).toEqual(["w0", "w2", "w1"]);
+    expect(service.workerRuns("h0")).toEqual([]);
     expect(() => service.stopItem("other", "feature")).toThrow('no open item "feature"');
   });
 

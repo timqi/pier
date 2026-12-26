@@ -160,8 +160,8 @@ it("lists the items, then every session — an item's run's too — under their 
   expect(sections().querySelectorAll(".row-status")).toHaveLength(0);
   expect(sections().querySelectorAll(".topic-dot")).toHaveLength(0);
   expect(phrase("session:free")).toBe("turn finished — not viewed yet");
-  // An item's row has its menu's ⋯ beside the row's one control; a run's or a session's has nothing else.
-  expect(sections().querySelectorAll(".open-item").map((li) => li.querySelectorAll("button").length)).toEqual([2, 2, 2, 2, 1, 1, 1, 1, 1]);
+  // An item's row has its menu's ⋯ beside the row's one control; a run's or a session's has nothing else, a lead's its workers' toggle.
+  expect(sections().querySelectorAll(".open-item").map((li) => li.querySelectorAll("button").length)).toEqual([2, 2, 2, 2, 1, 1, 1, 1, 2]);
   expect(tip(item("item:原始完整问题").querySelector(".session-open"))).toBe("needs you · 10m · 是否合并？授权只限本分支。\n稳定标题");
   expect(tip(item("item:auth").querySelector(".session-open"))).toBe("in progress · 2 active · 实现中 · usually ~8m\nauth review\nopen 10m \u00b7 elapsed 5m \u00b7 7 runs behind this item, 2 active \u2014 its own and the ones they launched");
   expect(tip(item("item:merged").querySelector(".session-open"))).toBe("done · restart pending");
@@ -1051,4 +1051,50 @@ it("times a waiting item from its wait and a streaming session from its turn, a 
   expect(idle.streamingSince).toBe(30 * 60_000);
   drawer.enterState(sessions[0]!, "idle");
   expect(sessions[0]).not.toHaveProperty("streamingSince");
+});
+
+// A lead's workers fold out under its Sessions row, closed at first; they are neither rows of their own nor counted as such.
+it("folds a lead's workers out under its row, re-reads them with the list and opens one's session", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(10 * 60_000);
+  const worker = (runId: string, over: object = {}) => ({ ...run(runId, { queuedAt: 6 * 60_000, ...over }), worker: true as const });
+  let answer: () => Response = () => Response.json([worker("w2", { name: "tests" }), worker("w1", { name: "api", state: "failed", finishedAt: 9 * 60_000 }),
+    worker("w0", { state: "queued", targetSessionId: null })]);
+  const fetched = vi.fn(async (_url: string) => answer());
+  vi.stubGlobal("fetch", fetched);
+  sessions = [row("lead", { phase: "build", activeRuns: 2 }), row("plain", { state: "streaming" })];
+  drawer.renderDrawer();
+  const keys = () => railSessions().querySelectorAll("li").map((li) => li.dataset.rowKey ?? li.textContent);
+  const toggle = () => railSessions().querySelector(".workers-toggle")!;
+  expect(railSessions().querySelectorAll(".workers-toggle")).toHaveLength(1);
+  expect([toggle().textContent, toggle().getAttribute("aria-expanded"), toggle().getAttribute("aria-label")]).toEqual(["2", "false", "Workers of lead · 2 active"]);
+  expect(keys()).toEqual(["session:lead", "session:plain"]);
+  expect(fetched).not.toHaveBeenCalled();
+
+  toggle().onclick?.();
+  expect(keys()).toEqual(["session:lead", "Loading workers…", "session:plain"]);
+  await vi.waitFor(() => expect(keys()).toEqual(["session:lead", "tests4m", "apifailed3m", "w0queued4m", "session:plain"]));
+  expect(fetched.mock.calls.map(([url]) => url)).toEqual(["/api/sessions/lead/workers"]);
+  expect([toggle().getAttribute("aria-expanded"), shown("#rail-sessions-head"), shown("#status-item-count")]).toEqual(["true", "Sessions \u00b7 2", "2"]);
+  const [first, , queued] = railSessions().querySelectorAll(".worker-open");
+  expect([first!.disabled, queued!.disabled]).toEqual([false, true]);
+  first!.onclick?.();
+  expect(openItem).toHaveBeenCalledWith({ problem: "tests", runs: [{ runId: "w2", targetSessionId: "s-w2" }], direct: true });
+  expect(sidebar.closeSidebar).toHaveBeenCalled();
+
+  // The lead's row becomes its run's while its turn is live: still open, its nodes kept, no worker left counted.
+  answer = () => Response.json([worker("w2", { name: "tests", state: "succeeded", finishedAt: 8 * 60_000 })]);
+  sessions = [row("lead", { phase: "build", runLive: true })];
+  open = { items: [], unlisted: [run("L", { targetSessionId: "lead", workers: { queued: 0, running: 0, succeeded: 1, failed: 0, cancelled: 0, interrupted: 0, skipped: 0 } })] };
+  drawer.renderDrawer();
+  await vi.waitFor(() => expect(keys()).toEqual(["run:L", "tests2m"]));
+  expect(railSessions().querySelector(".worker-open")).toBe(first);
+  expect(toggle().textContent).toBe("");
+
+  // A failed re-read says so over the rows it had.
+  answer = () => Response.json({ error: "ledger gone" }, { status: 400 });
+  sessions = [...sessions];
+  drawer.renderDrawer();
+  await vi.waitFor(() => expect(keys()).toEqual(["run:L", expect.stringContaining("ledger gone"), "tests2m"]));
+  toggle().onclick?.();
+  expect([keys(), toggle().getAttribute("aria-expanded")]).toEqual([["run:L"], "false"]);
 });

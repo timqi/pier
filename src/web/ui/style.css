@@ -466,8 +466,25 @@ html[data-theme="dark"] .open-item-bot .bot-face[data-emoji] { filter: drop-shad
   .open-item .session-open { -webkit-touch-callout: none; user-select: none; }
   /* A row with no ⋯ keeps its time in the ⋯ rows' column, left of the 44px ⋯ and its 2px gap. */
   .open-item:not(:has(.item-more)) .open-item-time { margin-inline-end: calc(44px + 2px); }
-  /* Its face and lead glyph too, in the sidebar, the one place a row without a ⋯ wears them. */
-  #chain-rail .open-item:not(:has(.item-more)) :is(.open-item-bot:not(:empty), .open-item-bot:empty + .open-item-role) { margin-inline-end: calc(44px + 2px); }
+  /* Its face and lead glyph too, in the sidebar, the one place a row without a ⋯ wears them; a workers' toggle stands in that column itself. */
+  #chain-rail .open-item:not(:has(.item-more, .workers-toggle)) :is(.open-item-bot:not(:empty), .open-item-bot:empty + .open-item-role) { margin-inline-end: calc(44px + 2px); }
+}
+/* A lead's Sessions row has a standing toggle at its right end; its workers are rows under it, their glyph on its title's edge. */
+.open-item:has(.workers-toggle) { display: flex; align-items: center; gap: 2px; }
+.workers-toggle:hover { background: var(--row-hover); color: var(--color-neutral-900); }
+.workers-toggle svg { transition: transform 150ms var(--ease-surface); }
+.workers-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+.worker-open { display: flex; align-items: center; gap: 0.375rem; width: 100%; padding: 0.1875rem 0.5rem 0.1875rem 1.875rem; border-radius: 0.5rem; text-align: left; font-size: 0.8125rem; color: var(--color-neutral-700); }
+.worker-open:not(:disabled) { cursor: pointer; }
+.worker-open:not(:disabled):hover { background: var(--row-hover); }
+.worker-open[aria-current] { background: var(--color-indigo-50); color: var(--color-indigo-700); }
+.worker-open:focus-visible { outline: 2px solid var(--color-indigo-500); outline-offset: -2px; }
+.worker-state { display: inline-flex; flex: none; justify-content: center; width: 0.875rem; }
+.worker-said { padding: 0.1875rem 0.5rem 0.1875rem 1.875rem; font-size: 0.8125rem; }
+.worker-said:not(.text-red-600) { color: var(--color-neutral-500); }
+@media (pointer: coarse) {
+  .workers-toggle { min-width: 44px; min-height: 44px; }
+  .worker-open { min-height: 44px; -webkit-touch-callout: none; user-select: none; }
 }
 /* The bot grid (chains.ts): a face over a one-line
    name, as many to a line as fit. Hover is the neutral plate; the current slot's

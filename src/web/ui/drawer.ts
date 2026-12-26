@@ -14,6 +14,7 @@ import { waitsOnYou } from "../../core/reply.js";
 import type { ChainMember, LeadPhase, OpenItemPresentation, OpenItemTarget, SessionState } from "../../core/types.js";
 import type { ItemChain, ItemRun, OpenItem, OpenItems, OpenRun } from "../../tasks/types.js";
 import type { ChainInfo } from "../types.js";
+import { initWorkerRuns, paintWorkersToggle, refreshWorkers, workerRows, workersKey } from "./worker-runs.js";
 
 /** GET /api/sessions row: summary + live workspace state. */
 export interface SessionInfo {
@@ -278,7 +279,7 @@ function listed(now: number): Listed & { sessions: SessionInfo[]; dropped: strin
 }
 
 /** The row nodes for the item rows and `loose`, reused by key; a node whose row left is dropped. */
-function rowsOf({ ordered, loose, chainOf, bots, leads, times }: Listed): { items: HTMLElement[]; loose: HTMLElement[] } {
+function rowsOf({ ordered, loose, chainOf, bots, leads, times }: Listed): { items: HTMLElement[]; loose: HTMLElement[]; leads: string[] } {
   const keys = new Set([...ordered, ...loose].map((p) => p.key));
   for (const [key, node] of rowNodes) if (!keys.has(key)) { node.remove(); rowNodes.delete(key); }
   for (const [key, node] of undoNodes) if (!pending.has(key)) { node.remove(); undoNodes.delete(key); }
@@ -305,7 +306,16 @@ function rowsOf({ ordered, loose, chainOf, bots, leads, times }: Listed): { item
     rowNodes.set(p.key, node);
     return node;
   };
-  return { items: ordered.filter((p) => !p.direct).map(drawn), loose: loose.map(drawn) };
+  const shownLeads: string[] = [];
+  const withWorkers = (p: OpenItemPresentation): HTMLElement[] => {
+    const node = drawn(p);
+    const session = leads.has(p.key) ? p.runs[0]?.targetSessionId ?? null : null;
+    paintWorkersToggle(node, session, p.title, deps.sessions().find((s) => s.id === session)?.activeRuns ?? 0);
+    if (!session) return [node];
+    shownLeads.push(session);
+    return [node, ...workerRows(session, deps.currentId())];
+  };
+  return { items: ordered.filter((p) => !p.direct).map(drawn), loose: loose.flatMap(withWorkers), leads: shownLeads };
 }
 
 function undoRow(p: OpenItemPresentation): HTMLElement {
@@ -359,18 +369,31 @@ railSessionsHead.id = "rail-sessions-head";
 const railLoose = h("ul", "");
 railLoose.dataset.list = "";
 const railLooseEmpty = h("p", "rail-empty", "No sessions");
+/** The section's nodes, an open lead's workers among them, and how many of them are rows of their own. */
 let railLooseRows: HTMLElement[] = [];
+let looseCount = 0;
 /** The last rail Close's or Stop's refusal, atop its list until the next Close or Stop. */
 let railError: HTMLElement | null = null;
 
 /** Short-circuit: a rebuild replaces every node, and
  *  one landing between mousedown and mouseup swallows the click. */
 const renderKey = (): string =>
-  `${Math.floor(Date.now() / 60_000)}\n${[...closing].join("\0")}\n${[...pending.keys()].join("\0")}\n${deps.currentId() ?? ""}\n${JSON.stringify(deps.chain())}\n${JSON.stringify(deps.chains())}\n${sidebarReady()}${deps.listFailed()}\n${JSON.stringify(deps.sessions())}\n${JSON.stringify(deps.open())}`;
+  `${Math.floor(Date.now() / 60_000)}\n${[...closing].join("\0")}\n${[...pending.keys()].join("\0")}\n${deps.currentId() ?? ""}\n${JSON.stringify(deps.chain())}\n${JSON.stringify(deps.chains())}\n${sidebarReady()}${deps.listFailed()}\n${JSON.stringify(deps.sessions())}\n${JSON.stringify(deps.open())}\n${workersKey()}`;
 
 let drawn = "";
+/** The leads whose rows the last render drew, and the session list their workers were last read with. */
+let shownLeads: string[] = [];
+let readWith: SessionInfo[] | null = null;
 
 export function renderDrawer(): void {
+  paintDrawer();
+  // Every re-list — a run's change, a reconnect, the page shown again — replaces the array: the open leads' workers follow it.
+  if (deps.sessions() === readWith) return;
+  readWith = deps.sessions();
+  refreshWorkers(shownLeads);
+}
+
+function paintDrawer(): void {
   const key = renderKey();
   if (key === drawn) return;
   drawn = key;
@@ -380,7 +403,8 @@ export function renderDrawer(): void {
   // A row waiting on its Close is no longer what the bar leads with or counts.
   ordered = got.ordered.filter((p) => !pending.has(p.key));
   const sessions = got.sessions;
-  ({ items: railRows, loose: railLooseRows } = rowsOf(got));
+  ({ items: railRows, loose: railLooseRows, leads: shownLeads } = rowsOf(got));
+  looseCount = got.loose.length;
   // A refusal stands while its row does: an item closed another way takes its sentence with it.
   railError = standing(railError);
   // The app icon counts a turn to look at — an unread one —
@@ -413,7 +437,7 @@ function fillRail(): void {
   railNeed.classList.toggle("hidden", !need);
   fill(railList, [...(railError ? [railError] : []), ...railRows]);
   fill(railItems, [railHead, railRows.length || railError ? railList : railEmpty]);
-  railSessionsHead.textContent = railLooseRows.length ? `Sessions \u00b7 ${railLooseRows.length}` : "Sessions";
+  railSessionsHead.textContent = looseCount ? `Sessions \u00b7 ${looseCount}` : "Sessions";
   fill(railLoose, railLooseRows);
   fill(railSessions, [railSessionsHead, railLooseRows.length ? railLoose : railLooseEmpty]);
 }
@@ -572,6 +596,7 @@ const showRows = (opener: Element | null): void => {
 
 export function initDrawer(d: DrawerDeps): void {
   deps = d;
+  initWorkerRuns({ changed: renderDrawer, open: (target) => { leave(); deps.openItem(target); } });
   lead.onclick = () => showRows(lead);
   // Stands down under a modal: it is in the top layer, so the sidebar would open behind it.
   chord("shift+p", () => showRows(document.activeElement), modalOpen);

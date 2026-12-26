@@ -2352,6 +2352,7 @@ describe("the continuous conversation's routes", () => {
       closeItem?: (chainId: string, problem: string) => string;
       stopItem?: (chainId: string, problem: string) => number;
       itemRuns?: (chainId: string, problem: string) => ItemRun[];
+      workerRuns?: (sessionId: string) => ItemRun[];
       itemSent?: (item: string, sessionId: string) => void;
       invokedBy?: (sessionId: string) => string | undefined;
       openCount?: (chainId: string) => number;
@@ -2472,6 +2473,15 @@ describe("the continuous conversation's routes", () => {
     expect([gone.status, await gone.json()]).toEqual([404, { error: 'no open item "gone"' }]);
     const nowhere = await app.request("/api/continuous/items/c9/x/runs");
     expect([nowhere.status, await nowhere.json()]).toEqual([404, { error: "chain: no chain c9" }]);
+  });
+
+  it("answers a lead's workers by its session", async () => {
+    const runs: ItemRun[] = [{ runId: "w1", name: "tests", state: "running", targetSessionId: "ws1", cwd: null, queuedAt: 1, finishedAt: null, worker: true }];
+    const workerRuns = vi.fn(() => runs);
+    const { app } = chainRig(undefined, undefined, { workerRuns });
+    const res = await app.request("/api/sessions/lead/workers");
+    expect([res.status, await res.json()]).toEqual([200, runs]);
+    expect(workerRuns).toHaveBeenCalledWith("lead");
   });
 
   it("answers an item's rows across its sessions oldest first, the head's up to its cursor, and 404 for no item", async () => {
